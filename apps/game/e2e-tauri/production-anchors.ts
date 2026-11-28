@@ -130,6 +130,12 @@ export const anchors = {
   mapRegionSelector: "[data-map-region]",
   mapOverviewSelector: "[data-map-overview]",
   mapOverviewControl: "返回全景地圖",
+  // HPA-852 compact scene navigation: the chip row and its last control,
+  // shared by the readiness probe and the trusted pointer input.
+  sceneNav: {
+    chips: ".explore-hud .chips",
+    lastChip: "button:last-child",
+  },
   firstMapWrapper: "investigation_scene_map_01",
   firstMapDestination: "rain_bell_cafe",
   firstGateSuccessor: "investigation_scene_3",
