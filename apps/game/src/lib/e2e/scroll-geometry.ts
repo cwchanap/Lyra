@@ -235,52 +235,103 @@ export function probeScrollGeometryDom(
                 [0.75, 0.75],
               ]
             : [[0.5, 0.5]];
-        for (const [fx, fy] of sampleFractions) {
-          const px = visibleRect.left + visibleRect.width * fx;
-          const py = visibleRect.top + visibleRect.height * fy;
-          if (typeof document.elementsFromPoint === "function") {
-            const stack = document.elementsFromPoint(px, py);
-            const boundIndex = stack.indexOf(boundImage);
-            const coverLimit = boundIndex >= 0 ? boundIndex : stack.length;
-            const occluder = stack.slice(0, coverLimit).find((candidate) => {
-              if (
-                candidate === boundImage ||
-                boundImage.contains(candidate) ||
-                candidate.contains(boundImage)
-              ) {
-                return false;
-              }
-              const candidateStyle = getComputedStyle(candidate);
-              if (candidateStyle.visibility === "hidden") return false;
-              if (candidateStyle.opacity !== "") {
-                const candidateOpacity = Number.parseFloat(
-                  candidateStyle.opacity,
-                );
-                if (
-                  Number.isFinite(candidateOpacity) &&
-                  candidateOpacity <= 0
-                ) {
-                  return false;
-                }
-              }
-              return true;
-            });
-            if (occluder) {
-              hiddenReason = `occluded-by:${occluder.tagName.toLowerCase()}`;
-              break;
-            }
-          } else if (typeof document.elementFromPoint === "function") {
-            const top = document.elementFromPoint(px, py);
+        const alphaOf = (color: string): number => {
+          if (color === "" || color === "transparent") return 0;
+          const match = /rgba?\(([^)]+)\)/.exec(color);
+          if (!match) return 1;
+          const parts = (match[1] ?? "").split(/[\s,/]+/).filter(Boolean);
+          return parts.length >= 4 ? Number.parseFloat(parts[3] ?? "1") : 1;
+        };
+        // Only elements that actually paint can hide the image; a transparent
+        // hit-test target over it must not be reported as an occluder.
+        const paints = (candidate: Element): boolean => {
+          const style = getComputedStyle(candidate);
+          if (style.display === "none") return false;
+          if (style.visibility !== "" && style.visibility !== "visible") {
+            return false;
+          }
+          if (style.opacity !== "") {
+            const opacity = Number.parseFloat(style.opacity);
+            if (Number.isFinite(opacity) && opacity <= 0) return false;
+          }
+          if (
+            [
+              "IMG",
+              "CANVAS",
+              "VIDEO",
+              "SVG",
+              "IFRAME",
+              "OBJECT",
+              "EMBED",
+            ].includes(candidate.tagName)
+          ) {
+            return true;
+          }
+          if (
+            style.backgroundImage !== "" &&
+            style.backgroundImage !== "none"
+          ) {
+            return true;
+          }
+          if (alphaOf(style.backgroundColor) > 0) return true;
+          const backdropFilter = style.getPropertyValue("backdrop-filter");
+          if (backdropFilter !== "" && backdropFilter !== "none") return true;
+          for (const child of Array.from(candidate.childNodes)) {
             if (
-              top &&
-              top !== boundImage &&
-              !boundImage.contains(top) &&
-              !top.contains(boundImage)
+              child.nodeType === 3 &&
+              (child.textContent ?? "").trim().length > 0
             ) {
-              hiddenReason = `occluded-by:${top.tagName.toLowerCase()}`;
-              break;
+              return true;
             }
           }
+          return false;
+        };
+        // Hit testing skips `pointer-events: none`, so an opaque cover with
+        // that style would otherwise be invisible to this probe. Force every
+        // element hit-testable for the duration of the synchronous samples.
+        const pointerEventsOverride = document.createElement("style");
+        pointerEventsOverride.textContent =
+          "* { pointer-events: auto !important; }";
+        (document.head ?? document.documentElement).append(
+          pointerEventsOverride,
+        );
+        try {
+          for (const [fx, fy] of sampleFractions) {
+            const px = visibleRect.left + visibleRect.width * fx;
+            const py = visibleRect.top + visibleRect.height * fy;
+            if (typeof document.elementsFromPoint === "function") {
+              const stack = document.elementsFromPoint(px, py);
+              const boundIndex = stack.indexOf(boundImage);
+              const coverLimit = boundIndex >= 0 ? boundIndex : stack.length;
+              const occluder = stack
+                .slice(0, coverLimit)
+                .find(
+                  (candidate) =>
+                    candidate !== boundImage &&
+                    !boundImage.contains(candidate) &&
+                    !candidate.contains(boundImage) &&
+                    paints(candidate),
+                );
+              if (occluder) {
+                hiddenReason = `occluded-by:${occluder.tagName.toLowerCase()}`;
+                break;
+              }
+            } else if (typeof document.elementFromPoint === "function") {
+              const top = document.elementFromPoint(px, py);
+              if (
+                top &&
+                top !== boundImage &&
+                !boundImage.contains(top) &&
+                !top.contains(boundImage) &&
+                paints(top)
+              ) {
+                hiddenReason = `occluded-by:${top.tagName.toLowerCase()}`;
+                break;
+              }
+            }
+          }
+        } finally {
+          pointerEventsOverride.remove();
         }
       }
     }
