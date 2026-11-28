@@ -429,7 +429,7 @@ describe("probeScrollGeometryDom — the actual serialized WDIO page script", ()
 
     document.body.innerHTML = `
       <img class="evidence-image" src="/assets/evidence/cctv.png">
-      <div class="cover"></div>
+      <div class="cover" style="background: #ff1144;"></div>
     `;
     const covered = document.querySelector("img.evidence-image")!;
     const cover = document.querySelector("div.cover")!;
@@ -453,6 +453,18 @@ describe("probeScrollGeometryDom — the actual serialized WDIO page script", ()
           PIN,
         )?.imageVisibility,
       ).toEqual({ visible: false, reason: "occluded-by:div" });
+
+      cover.removeAttribute("style");
+      expect(
+        probeScrollGeometryDom(
+          "img.evidence-image",
+          false,
+          "img.evidence-image",
+          src,
+          PIN,
+        )?.imageVisibility,
+      ).toEqual({ visible: true });
+      expect(document.head.querySelectorAll("style")).toHaveLength(0);
     } finally {
       if (originalElementsFromPoint) {
         Object.defineProperty(

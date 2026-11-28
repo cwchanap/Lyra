@@ -271,7 +271,7 @@ describe("Case File packaged flow", () => {
         img.style.removeProperty("opacity");
         const rect = img.getBoundingClientRect();
         const cover = document.createElement("div");
-        cover.dataset.testOpaqueCover = "1";
+        cover.dataset.testCover = "opaque";
         cover.style.position = "fixed";
         cover.style.left = `${rect.left}px`;
         cover.style.top = `${rect.top}px`;
@@ -293,11 +293,61 @@ describe("Case File packaged flow", () => {
 
       await browser.execute((selector: string) => {
         document
-          .querySelectorAll("[data-test-opaque-cover]")
+          .querySelectorAll("[data-test-cover]")
           .forEach((node) => node.remove());
         const img = document.querySelector<HTMLImageElement>(selector);
-        img?.parentElement?.style.removeProperty("background");
+        if (!img) throw new Error("missing case file image");
+        const rect = img.getBoundingClientRect();
+        const cover = document.createElement("div");
+        cover.dataset.testCover = "pointer-events-none";
+        cover.style.position = "fixed";
+        cover.style.left = `${rect.left}px`;
+        cover.style.top = `${rect.top}px`;
+        cover.style.width = `${rect.width}px`;
+        cover.style.height = `${rect.height}px`;
+        cover.style.zIndex = "9999";
+        cover.style.pointerEvents = "none";
+        cover.style.background =
+          "linear-gradient(135deg, #22cc66, #cc22aa, #2266ff)";
+        document.body.appendChild(cover);
       }, anchors.caseFileRecordImageSelector);
+
+      let pointerEventsNoneError = "";
+      try {
+        await runCrop("occluded-pointer-events-none");
+      } catch (error) {
+        pointerEventsNoneError = String(error);
+      }
+      expect(pointerEventsNoneError).toContain("occluded-by:div");
+
+      await browser.execute((selector: string) => {
+        document
+          .querySelectorAll("[data-test-cover]")
+          .forEach((node) => node.remove());
+        const img = document.querySelector<HTMLImageElement>(selector);
+        if (!img) throw new Error("missing case file image");
+        const rect = img.getBoundingClientRect();
+        const cover = document.createElement("div");
+        cover.dataset.testCover = "transparent";
+        cover.style.position = "fixed";
+        cover.style.left = `${rect.left}px`;
+        cover.style.top = `${rect.top}px`;
+        cover.style.width = `${rect.width}px`;
+        cover.style.height = `${rect.height}px`;
+        cover.style.zIndex = "9999";
+        document.body.appendChild(cover);
+      }, anchors.caseFileRecordImageSelector);
+
+      const transparentResult = await runCrop("transparent-cover");
+      expect(transparentResult.metrics.distinctBuckets).toBeGreaterThanOrEqual(
+        4,
+      );
+
+      await browser.execute(() => {
+        document
+          .querySelectorAll("[data-test-cover]")
+          .forEach((node) => node.remove());
+      });
 
       const visibleResult = await runCrop("visible");
       expect(visibleResult.metrics.distinctBuckets).toBeGreaterThanOrEqual(4);
@@ -305,7 +355,7 @@ describe("Case File packaged flow", () => {
       await browser
         .execute((selector: string) => {
           document
-            .querySelectorAll("[data-test-opaque-cover]")
+            .querySelectorAll("[data-test-cover]")
             .forEach((node) => node.remove());
           const img = document.querySelector<HTMLImageElement>(selector);
           img?.style.removeProperty("opacity");
