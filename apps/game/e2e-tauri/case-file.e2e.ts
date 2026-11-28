@@ -269,6 +269,9 @@ describe("Case File packaged flow", () => {
         const img = document.querySelector<HTMLImageElement>(selector);
         if (!img) throw new Error("missing case file image");
         img.style.removeProperty("opacity");
+        // Drop the colorful control backdrop so the positive crops can only
+        // pass on the evidence image's own painted pixels.
+        img.parentElement?.style.removeProperty("background");
         const rect = img.getBoundingClientRect();
         const cover = document.createElement("div");
         cover.dataset.testCover = "opaque";

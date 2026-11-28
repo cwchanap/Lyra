@@ -374,6 +374,14 @@ export const anchors = {
   // they cannot import this file back.
   logButtonSelector: ".log-button",
   characterTargetSelector: ".character-target",
+  // InvestigationSceneSurface: a sprite character's button renders its name
+  // alone until the portrait asset resolves; the loaded portrait lives inside
+  // the CrossfadeImage preview.
+  investigationCharacter: {
+    preview: ".character-preview-crop",
+    portrait: ".character-preview-crop img.visible",
+    loading: ".portrait-loading",
+  },
   topicPopoverButtonSelector: ".topic-popover button",
   topicActionButtonSelector: ".topic-actions button",
   portraitImageSelector: "img.portrait",
