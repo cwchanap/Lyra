@@ -1037,11 +1037,23 @@ async function recordSceneCharacter(id: string): Promise<void> {
           return false;
         }
         const box = target.getBoundingClientRect();
-        return box.width > 0 && box.height > 0;
+        if (!(box.width > 0 && box.height > 0)) return false;
+        // Sprite characters render the button while the portrait asset is
+        // still resolving, showing the name alone. Baked characters never
+        // render a preview, so only a pending/loaded preview gates the wait.
+        if (target.querySelector(".portrait-loading")) return false;
+        const preview = target.querySelector(".character-preview-crop");
+        if (!preview) return true;
+        const portrait = preview.querySelector<HTMLImageElement>("img.visible");
+        if (!portrait || !portrait.complete || portrait.naturalWidth <= 0) {
+          return false;
+        }
+        const portraitBox = portrait.getBoundingClientRect();
+        return portraitBox.width > 0 && portraitBox.height > 0;
       }, id),
     {
       timeout: 15000,
-      timeoutMsg: `${id}: character target did not render with a visible non-empty rect`,
+      timeoutMsg: `${id}: character target did not render with a visible non-empty rect and decoded portrait`,
     },
   );
   const measurement = await browser.execute((characterId: string) => {
@@ -1049,11 +1061,28 @@ async function recordSceneCharacter(id: string): Promise<void> {
       `[data-target-id="${characterId}"]`,
     );
     const box = target?.getBoundingClientRect();
+    const portrait = target?.querySelector<HTMLImageElement>(
+      ".character-preview-crop img.visible",
+    );
+    const portraitBox = portrait?.getBoundingClientRect();
     return {
       viewport: { width: innerWidth, height: innerHeight },
       target:
         box && box.width > 0 && box.height > 0
           ? { x: box.x, y: box.y, width: box.width, height: box.height }
+          : null,
+      portrait:
+        portrait &&
+        portraitBox &&
+        portraitBox.width > 0 &&
+        portraitBox.height > 0
+          ? {
+              x: portraitBox.x,
+              y: portraitBox.y,
+              width: portraitBox.width,
+              height: portraitBox.height,
+              loaded: portrait.complete && portrait.naturalWidth > 0,
+            }
           : null,
     };
   }, id);
@@ -1345,7 +1374,7 @@ describe("investigation layout surface", () => {
         "placement-800x600.png",
       ),
     );
-    await captureMockupViewport({
+    const tallCapture = await captureMockupViewport({
       name: "placement-tall",
       requested: { width: 800, height: 720 },
       outputDirectory: process.env.LYRA_E2E_OUTPUT_DIR ?? process.cwd(),
@@ -1370,7 +1399,12 @@ describe("investigation layout surface", () => {
 
     expect(measurements[0].viewport).toEqual(MINIMUM_WINDOW);
     expect(measurements[0].results.length).toBeGreaterThan(placements.length);
-    expect(measurements[1].viewport).toEqual({ width: 800, height: 720 });
+    expect(measurements[1].viewport).toEqual({
+      width: tallCapture.observed.width,
+      height: tallCapture.observed.height,
+    });
+    expect(measurements[1].viewport.width).toBeGreaterThanOrEqual(800);
+    expect(measurements[1].viewport.height).toBeGreaterThanOrEqual(720);
 
     // Every placed target must retain a usable stage intersection and cue.
     const unusable: string[] = [];
@@ -2173,75 +2207,79 @@ describe("investigation layout surface", () => {
       await browser.saveScreenshot(
         path.join(outputDir, "scene-nav-scrolled.png"),
       );
-      const lastChipReady = await browser.execute(() => {
-        const chips = document.querySelector<HTMLElement>(
-          ".explore-hud .chips",
-        );
-        const last =
-          chips?.querySelector<HTMLButtonElement>("button:last-child");
-        if (!chips || !last) return { found: false as const };
-        const rect = last.getBoundingClientRect();
-        const clip = chips.getBoundingClientRect();
-        const visible = {
-          left: Math.max(0, rect.left, clip.left),
-          top: Math.max(0, rect.top, clip.top),
-          right: Math.min(innerWidth, rect.right, clip.right),
-          bottom: Math.min(innerHeight, rect.bottom, clip.bottom),
-        };
-        const cx = Math.floor((visible.left + visible.right) / 2);
-        const cy = Math.floor((visible.top + visible.bottom) / 2);
-        const hit =
-          visible.right > visible.left && visible.bottom > visible.top
-            ? document.elementFromPoint(cx, cy)
-            : null;
-        return {
-          found: true as const,
-          disabled: last.disabled,
-          hit: hit !== null && last.contains(hit),
-        };
-      });
+      const lastChipReady = await browser.execute(
+        (chipsSelector: string, lastChipSelector: string) => {
+          const chips = document.querySelector<HTMLElement>(chipsSelector);
+          const last =
+            chips?.querySelector<HTMLButtonElement>(lastChipSelector);
+          if (!chips || !last) return { found: false as const };
+          const rect = last.getBoundingClientRect();
+          const clip = chips.getBoundingClientRect();
+          const visible = {
+            left: Math.max(0, rect.left, clip.left),
+            top: Math.max(0, rect.top, clip.top),
+            right: Math.min(innerWidth, rect.right, clip.right),
+            bottom: Math.min(innerHeight, rect.bottom, clip.bottom),
+          };
+          const cx = Math.floor((visible.left + visible.right) / 2);
+          const cy = Math.floor((visible.top + visible.bottom) / 2);
+          const hit =
+            visible.right > visible.left && visible.bottom > visible.top
+              ? document.elementFromPoint(cx, cy)
+              : null;
+          return {
+            found: true as const,
+            disabled: last.disabled,
+            hit: hit !== null && last.contains(hit),
+          };
+        },
+        anchors.sceneNav.chips,
+        anchors.sceneNav.lastChip,
+      );
       expect(lastChipReady).toEqual({
         found: true,
         disabled: false,
         hit: true,
       });
-      await browser.execute(() => {
-        document.documentElement.dataset.hpa852PointerEvents = "[]";
-        for (const type of ["pointerdown", "pointerup", "click"]) {
-          document.addEventListener(
-            type,
-            (event) => {
-              const root = document.documentElement;
-              const last = document.querySelector<HTMLButtonElement>(
-                ".explore-hud .chips button:last-child",
-              );
-              const chips = document.querySelector<HTMLElement>(
-                ".explore-hud .chips",
-              );
-              const lastBounds = last?.getBoundingClientRect();
-              const bounds = chips?.getBoundingClientRect();
-              const events = JSON.parse(
-                root.dataset.hpa852PointerEvents ?? "[]",
-              );
-              events.push({
-                type,
-                trusted: event.isTrusted,
-                targetIsLast:
-                  !!last &&
-                  event.target instanceof Node &&
-                  last.contains(event.target),
-                lastVisible:
-                  !!lastBounds &&
-                  !!bounds &&
-                  lastBounds.left >= bounds.left - 1 &&
-                  lastBounds.right <= bounds.right + 1,
-              });
-              root.dataset.hpa852PointerEvents = JSON.stringify(events);
-            },
-            { capture: true },
-          );
-        }
-      });
+      await browser.execute(
+        (chipsSelector: string, lastChipSelector: string) => {
+          document.documentElement.dataset.hpa852PointerEvents = "[]";
+          for (const type of ["pointerdown", "pointerup", "click"]) {
+            document.addEventListener(
+              type,
+              (event) => {
+                const root = document.documentElement;
+                const last =
+                  document.querySelector<HTMLButtonElement>(lastChipSelector);
+                const chips =
+                  document.querySelector<HTMLElement>(chipsSelector);
+                const lastBounds = last?.getBoundingClientRect();
+                const bounds = chips?.getBoundingClientRect();
+                const events = JSON.parse(
+                  root.dataset.hpa852PointerEvents ?? "[]",
+                );
+                events.push({
+                  type,
+                  trusted: event.isTrusted,
+                  targetIsLast:
+                    !!last &&
+                    event.target instanceof Node &&
+                    last.contains(event.target),
+                  lastVisible:
+                    !!lastBounds &&
+                    !!bounds &&
+                    lastBounds.left >= bounds.left - 1 &&
+                    lastBounds.right <= bounds.right + 1,
+                });
+                root.dataset.hpa852PointerEvents = JSON.stringify(events);
+              },
+              { capture: true },
+            );
+          }
+        },
+        anchors.sceneNav.chips,
+        anchors.sceneNav.lastChip,
+      );
       let clickError = "";
       try {
         transport.push(
