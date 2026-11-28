@@ -1215,9 +1215,10 @@
   }
 
   /* Always-visible cue on targets the player has not finished, so the auto
-     outro's remaining work can be found without hovering every prop. It
-     sits where the inspected check appears and, like it, never extends the
-     hit area.
+     outro's remaining work can be found without hovering every prop. The cue
+     stays at the authored target edge instead of following .hotspot-check
+     onto the minimum-sized hit box, so it marks the object itself; like the
+     check, it never extends the hit area.
      A minimum-size target can extend beyond the stage. The cue keeps its
      preferred corner but is clamped into the part of its target that is
      inside the stage; the offset comes from the plane size and layout ratios. A

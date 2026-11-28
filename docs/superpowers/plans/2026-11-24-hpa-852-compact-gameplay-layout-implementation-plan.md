@@ -1,12 +1,19 @@
 # HPA-852 — 800×600 Gameplay UI 實作計劃
 
-**狀態：Draft / 尚未實作（第二輪 review 修訂）**  
-**基準：** main @ `1349831b8ab56db1c025c2ea360a0bef9bc82ac8`  
-**設計：** [HPA-852 design](../specs/2026-11-24-hpa-852-compact-gameplay-layout-design.md)  
-**Linear：** [HPA-852](https://linear.app/cwchanap/issue/HPA-852/targets-and-faces-hidden-off-screen-or-under-the-hud-at-the-default)  
+**狀態：Implemented / PR #141 驗收記錄同步**
+**基準：** main @ `1349831b8ab56db1c025c2ea360a0bef9bc82ac8`
+**設計：** [HPA-852 design](../specs/2026-11-24-hpa-852-compact-gameplay-layout-design.md)
+**Linear：** [HPA-852](https://linear.app/cwchanap/issue/HPA-852/targets-and-faces-hidden-off-screen-or-under-the-hud-at-the-default)
 **Review：** [第一輪](https://github.com/cwchanap/Lyra/pull/141#pullrequestreview-6050179714) · [第二輪](https://github.com/cwchanap/Lyra/pull/141#pullrequestreview-6050378018)
 
-一個 ticket → **同一個 Draft PR #141**。先做便宜且獨立的 end/title/menu，再處理 geometry；每一段先通過自己的 checks，最後所有驗收通過才 ready。以下不是多個 PR。Contain 已定案，不先全面重跑兩章來選方案。
+一個 ticket → **同一個 PR #141**。先做便宜且獨立的 end/title/menu，再處理 geometry；每一段先通過自己的 checks，最後所有驗收通過才 ready。以下不是多個 PR。Contain 已定案，不先全面重跑兩章來選方案。
+
+## 目前實作與驗證狀態（2026-11-28）
+
+- 實作已落在 PR #141；下列 checklist 是原始施工 contract，不再以 Draft/尚未實作描述本輪狀態。
+- hosted E2E Full `46115971851` 通過於 `08c4d003`，早於之後的 production `SublocationNav` 修正、Case File negative compositor controls、actual-target/portrait gates 與 navigation fixes；PR CI 的 packaged smoke 也不執行這些 gameplay specs，因此它不是最新 head 的 gameplay 證據。
+- 最新 head 的 gameplay acceptance 必須用既有 guarded runner 在 private Xvfb 中執行：`LYRA_E2E_XVFB_TRUSTED_KEYS=1 xvfb-run -a node apps/game/scripts/run-save-e2e.mjs --suite gameplay --attempts 2`。實際 commit、run id、結果與 artifact path 記錄在 PR #141；不把舊 Full run 或 smoke 宣稱為最新證據。
+- 剩餘限制保持明確：trusted input 只限已授權的 Linux private-Xvfb scope；不做第二平台 native acceptance；negative compositor PNG 是 control evidence，不是 image-proof receipt。
 
 ## Task 1 — End-card CTA / Title scroll（先完成）
 

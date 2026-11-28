@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { escapeClaimed } from "$lib/state/escape-coordinator";
+
   let {
     disabled = false,
     onOpen,
@@ -11,7 +13,7 @@
 <button
   type="button"
   data-game-menu-trigger=""
-  {disabled}
+  disabled={disabled || escapeClaimed()}
   onclick={(event) => onOpen?.(event.currentTarget)}
 >
   遊戲選單

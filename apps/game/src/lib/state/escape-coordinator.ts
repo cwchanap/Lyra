@@ -1,3 +1,5 @@
+import { createSubscriber } from "svelte/reactivity";
+
 /**
  * Escape-key priority coordinator.
  *
@@ -41,10 +43,23 @@
 type Closer = () => void;
 
 interface ClaimEntry {
+  id: number;
   closer: Closer;
 }
 
 let stack: ClaimEntry[] = [];
+let nextClaimId = 0;
+let updateClaimSubscribers: (() => void) | undefined;
+const subscribeClaims = createSubscriber((update) => {
+  updateClaimSubscribers = update;
+  return () => {
+    if (updateClaimSubscribers === update) updateClaimSubscribers = undefined;
+  };
+});
+
+function notifyClaimsChanged() {
+  updateClaimSubscribers?.();
+}
 
 /**
  * Register an overlay's close handler. Returns a release function that
@@ -54,35 +69,50 @@ let stack: ClaimEntry[] = [];
  * happens to share the same closer function reference.
  */
 export function claimEscape(closer: Closer): () => void {
-  const entry: ClaimEntry = { closer };
+  const entry: ClaimEntry = { id: nextClaimId++, closer };
   stack.push(entry);
+  notifyClaimsChanged();
   let released = false;
   return () => {
     if (released) return;
     released = true;
     const idx = stack.indexOf(entry);
-    if (idx !== -1) stack.splice(idx, 1);
+    if (idx !== -1) {
+      stack.splice(idx, 1);
+      notifyClaimsChanged();
+    }
   };
 }
 
 /** True when at least one overlay is currently claiming Escape. */
 export function escapeClaimed(): boolean {
+  subscribeClaims();
   return stack.length > 0;
+}
+
+/**
+ * A monotonic boundary at the current end of the claim sequence. Unlike a
+ * stack length, this does not move when older claims release, so a layer can
+ * distinguish claims registered after it opened from claims it covers.
+ */
+export function escapeClaimWatermark(): number {
+  return nextClaimId;
 }
 
 /**
  * Close the topmost overlay. Returns `true` if an overlay was closed (so the
  * caller should consume the Escape and not toggle the menu), `false` if no
  * overlay claimed it (so the caller may fall through to its own Escape
- * behavior). The closer is expected to clear its own open condition so that
- * its claim is released — either synchronously inside the closer, or via
- * `$effect` cleanup on the next reactive flush (as CaseFilePanel does). If
- * the claim is never released, a stale entry would keep consuming Escape,
- * which is the documented caller contract.
+ * behavior). When `sinceWatermark` is supplied, claims registered before that
+ * boundary are left untouched. The closer is expected to clear its own open
+ * condition so that its claim is released — either synchronously inside the
+ * closer, or via `$effect` cleanup on the next reactive flush (as
+ * CaseFilePanel does). If the claim is never released, a stale entry would
+ * keep consuming Escape, which is the documented caller contract.
  */
-export function closeTopmostEscapeClaim(): boolean {
+export function closeTopmostEscapeClaim(sinceWatermark = 0): boolean {
   const top = stack[stack.length - 1];
-  if (!top) return false;
+  if (!top || top.id < sinceWatermark) return false;
   top.closer();
   return true;
 }
@@ -90,4 +120,6 @@ export function closeTopmostEscapeClaim(): boolean {
 /** Test-only: clear all claims between tests. */
 export function resetEscapeCoordinator(): void {
   stack = [];
+  nextClaimId = 0;
+  notifyClaimsChanged();
 }

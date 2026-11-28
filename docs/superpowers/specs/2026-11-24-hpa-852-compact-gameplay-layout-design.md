@@ -1,19 +1,23 @@
 # HPA-852 — 預設 800×600 視窗：可操作調查舞台、人物與安全返回標題
 
-**狀態：Draft design / 待實作（已納入第二輪 design review）**  
-**日期：2026-11-24**  
-**Linear：** [HPA-852](https://linear.app/cwchanap/issue/HPA-852/targets-and-faces-hidden-off-screen-or-under-the-hud-at-the-default)  
-**程式基準：** [main @ 1349831b8ab56db1c025c2ea360a0bef9bc82ac8](https://github.com/cwchanap/Lyra/commit/1349831b8ab56db1c025c2ea360a0bef9bc82ac8)  
-**Review：** [第一輪](https://github.com/cwchanap/Lyra/pull/141#pullrequestreview-6050179714) · [第二輪](https://github.com/cwchanap/Lyra/pull/141#pullrequestreview-6050378018)  
+**狀態：Implemented design / PR #141 驗收記錄同步**
+**日期：2026-11-24**
+**Linear：** [HPA-852](https://linear.app/cwchanap/issue/HPA-852/targets-and-faces-hidden-off-screen-or-under-the-hud-at-the-default)
+**程式基準：** [main @ 1349831b8ab56db1c025c2ea360a0bef9bc82ac8](https://github.com/cwchanap/Lyra/commit/1349831b8ab56db1c025c2ea360a0bef9bc82ac8)
+**Review：** [第一輪](https://github.com/cwchanap/Lyra/pull/141#pullrequestreview-6050179714) · [第二輪](https://github.com/cwchanap/Lyra/pull/141#pullrequestreview-6050378018)
 **相關：** HPA-853/#136、HPA-1143、HPA-705/#138、HPA-830/#133、HPA-831/#140；HPA-712/#139 獨立進行。
 
 ## 1. 目標與現況
 
-HPA-853 已完成 72 個 Chapter 2 配置，並將 HUD 與調查舞台分離；不重做其成果。HPA-852 的原始 UAT 是舊 build 的觀察，尚未在本輪執行 packaged app 驗證。以既有測試補上可重現的 assertion，而不是先全面重跑兩章才決定設計。
+HPA-853 已完成 72 個 Chapter 2 配置，並將 HUD 與調查舞台分離；不重做其成果。HPA-852 的原始 UAT 是舊 build 的觀察；目前驗證以 PR #141 的 packaged evidence 為準。以既有測試補上可重現的 assertion，而不是先全面重跑兩章才決定設計。
 
 - 800×600 **實際 WebView viewport** 下兩章已配置調查目標的 authored center 都在舞台內、維持可點及提示可見；HUD 不遮臉或必要互動；五地點不折行。
 - 結案/未完待續首屏可安全返回標題，不意外開始新遊戲；標題首次開啟不自行捲走。
 - 滑鼠可開既有遊戲選單；保持鍵盤、存檔、程序、story 與畫風。
+
+### 實作與驗證現況（2026-11-28）
+
+本 design 已由 PR #141 實作。驗收記錄以 PR 為準：hosted E2E Full `46115971851` 只證明 `08c4d003`，不涵蓋之後的 production navigation/image gates；最新 head 需要一次 opt-in private-Xvfb gameplay run，run id/result/artifact path 記錄在 PR。限制不變：trusted input 只限授權 scope、無第二平台 native acceptance、negative compositor capture 只作 control evidence。
 
 ## 2. 設計（決策已收斂）
 
@@ -88,4 +92,4 @@ Linear 無 mockup；使用現有風格與原圖比對。以既有 packaged WDIO 
 
 ## 4. Scope / review 決策
 
-一個 ticket、一張 PR；先完成 end/title/menu 局部 tests，再做 contain/nav/portrait/sidecar，最後完成全部驗收，不另開 PR、不提前 merge。WDIO CLI 是唯一 harness；保留使用者的 MCP 執行/取證要求，不需要專用 server。第一輪的 contain/固定 basis/單 PR/既有 sweep 保留；第二輪採納 compact chrome、雙欄、縮圖 contain 分支、150px 預算、精確 menu wiring；不採分成兩 PR 或取消 MCP 驗收。HPA-832 標籤/話題、HPA-706 analysis layout、HPA-851 font、HPA-708 chapter transition、HPA-707/912 persistence 其他需求不併入；不改故事、生成資產、save migration、原生 IPC、逐角色調位或逐場景 checkpoint。尚未執行遊戲/測試，以上為待實作合約。
+一個 ticket、一張 PR；先完成 end/title/menu 局部 tests，再做 contain/nav/portrait/sidecar，最後完成全部驗收，不另開 PR、不提前 merge。WDIO CLI 是唯一 harness；保留使用者的 MCP 執行/取證要求，不需要專用 server。第一輪的 contain/固定 basis/單 PR/既有 sweep 保留；第二輪採納 compact chrome、雙欄、縮圖 contain 分支、150px 預算、精確 menu wiring；不採分成兩 PR 或取消 MCP 驗收。HPA-832 標籤/話題、HPA-706 analysis layout、HPA-851 font、HPA-708 chapter transition、HPA-707/912 persistence 其他需求不併入；不改故事、生成資產、save migration、原生 IPC、逐角色調位或逐場景 checkpoint。實作後以 PR #141 verification record 為準；未完成的限制須逐項列明。

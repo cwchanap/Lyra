@@ -36,6 +36,7 @@ import {
 } from "../scripts/e2e-x11-trusted-input.mjs";
 import {
   anchors,
+  investigationDomSelectors,
   DIALOGUE_DRAIN_CAP,
   STORY_CLEARED_STORAGE_KEY,
 } from "./production-anchors";
@@ -456,67 +457,75 @@ export async function sendXvfbTrustedInvestigationPointer(
     action,
     readState: getPackagedGameState,
     measureTarget: (approvedId: string) =>
-      browser.execute((targetId: string) => {
-        const candidates = Array.from(
-          document.querySelectorAll<HTMLButtonElement>(
-            ".scene-coordinate-plane button.hotspot-target",
-          ),
-        ).filter((button) => button.dataset.targetId === targetId);
-        if (candidates.length !== 1) {
-          throw new Error("Named investigation target is absent or ambiguous");
-        }
-        const button = candidates[0];
-        if (button.disabled || button.closest("[inert]")) {
-          throw new Error("Named investigation target is disabled or inert");
-        }
-        const plane = button.closest<HTMLElement>(".scene-coordinate-plane");
-        if (!plane) throw new Error("Named investigation plane is missing");
-        const planeRect = plane.getBoundingClientRect();
-        const ratios = ["--x", "--y", "--w", "--h"].map((name) => {
-          const value = button.style.getPropertyValue(name);
-          if (!/^\d+(?:\.\d+)?%$/.test(value)) {
+      browser.execute(
+        (targetId: string, dom: typeof investigationDomSelectors) => {
+          const candidates = Array.from(
+            document.querySelectorAll<HTMLButtonElement>(
+              dom.surface.planeHotspot,
+            ),
+          ).filter((button) => button.dataset.targetId === targetId);
+          if (candidates.length !== 1) {
             throw new Error(
-              "Named investigation target has invalid authored ratios",
+              "Named investigation target is absent or ambiguous",
             );
           }
-          return Number.parseFloat(value) / 100;
-        });
-        const [x, y, width, height] = ratios;
-        if (
-          x < 0 ||
-          y < 0 ||
-          width <= 0 ||
-          height <= 0 ||
-          x + width > 1.000001 ||
-          y + height > 1.000001
-        ) {
-          throw new Error(
-            "Named investigation target has invalid authored bounds",
-          );
-        }
-        const rect = button.getBoundingClientRect();
-        const bounds = {
-          left: Math.max(0, rect.left),
-          top: Math.max(0, rect.top),
-          right: Math.min(innerWidth, rect.right),
-          bottom: Math.min(innerHeight, rect.bottom),
-        };
-        if (bounds.right <= bounds.left || bounds.bottom <= bounds.top) {
-          throw new Error("Named investigation target is outside the viewport");
-        }
-        const point = {
-          x: Math.floor(planeRect.left + (x + width / 2) * planeRect.width),
-          y: Math.floor(planeRect.top + (y + height / 2) * planeRect.height),
-        };
-        const hit = document.elementFromPoint(point.x, point.y);
-        return {
-          point,
-          bounds,
-          viewport: { width: innerWidth, height: innerHeight },
-          devicePixelRatio,
-          hitTarget: hit && button.contains(hit) ? targetId : null,
-        };
-      }, approvedId),
+          const button = candidates[0];
+          if (button.disabled || button.closest("[inert]")) {
+            throw new Error("Named investigation target is disabled or inert");
+          }
+          const plane = button.closest<HTMLElement>(dom.surface.plane);
+          if (!plane) throw new Error("Named investigation plane is missing");
+          const planeRect = plane.getBoundingClientRect();
+          const ratios = ["--x", "--y", "--w", "--h"].map((name) => {
+            const value = button.style.getPropertyValue(name);
+            if (!/^\d+(?:\.\d+)?%$/.test(value)) {
+              throw new Error(
+                "Named investigation target has invalid authored ratios",
+              );
+            }
+            return Number.parseFloat(value) / 100;
+          });
+          const [x, y, width, height] = ratios;
+          if (
+            x < 0 ||
+            y < 0 ||
+            width <= 0 ||
+            height <= 0 ||
+            x + width > 1.000001 ||
+            y + height > 1.000001
+          ) {
+            throw new Error(
+              "Named investigation target has invalid authored bounds",
+            );
+          }
+          const rect = button.getBoundingClientRect();
+          const bounds = {
+            left: Math.max(0, rect.left),
+            top: Math.max(0, rect.top),
+            right: Math.min(innerWidth, rect.right),
+            bottom: Math.min(innerHeight, rect.bottom),
+          };
+          if (bounds.right <= bounds.left || bounds.bottom <= bounds.top) {
+            throw new Error(
+              "Named investigation target is outside the viewport",
+            );
+          }
+          const point = {
+            x: Math.floor(planeRect.left + (x + width / 2) * planeRect.width),
+            y: Math.floor(planeRect.top + (y + height / 2) * planeRect.height),
+          };
+          const hit = document.elementFromPoint(point.x, point.y);
+          return {
+            point,
+            bounds,
+            viewport: { width: innerWidth, height: innerHeight },
+            devicePixelRatio,
+            hitTarget: hit && button.contains(hit) ? targetId : null,
+          };
+        },
+        approvedId,
+        investigationDomSelectors,
+      ),
     resolveTarget: resolveXvfbTrustedTarget,
     run: (args: string[]) => execBounded("xdotool", args),
     pointerState: xvfbPointerState(),
@@ -2054,34 +2063,7 @@ function intersectCssRects(a: CssRectLike, b: CssRectLike): CssRectLike {
   };
 }
 
-/**
- * The shared compositor proof: save a WDIO screenshot, decode the PNG in the
- * Node test process, map `selector`'s CSS rect into image pixels by the real
- * scale ratio, and assert the cropped region has distinguishable,
- * non-single-color content. The screenshot and its metrics JSON are written
- * BEFORE the assertion so a failing paint keeps its evidence on disk.
- * Callers pass the painted element: `.acquisition-card .visual` for the
- * popup, `img.case-file-record-image` for Case File.
- *
- * Every geometry read is BOUND to the exact image the source proof
- * inspected: `imageSelector` must resolve to the one image whose effective
- * URL is exactly `expectedImageSrc` (the URL pinned by
- * `inspectImageElement`), `pin` must resolve to that same live node, and the
- * node must be the target itself or live inside it. A missing, replaced,
- * duplicated, lookalike-URL or wrapper-foreign image throws before the
- * screenshot, so a crop can never certify a different element than the one
- * whose pixels were just proven. Identity and geometry are re-read AFTER the
- * screenshot too: a replacement, retarget or move while the capture was
- * pending invalidates the capture (throw + `-invalidation.json`) and can
- * therefore never produce a receipt.
- *
- * `scrollIntoView` is for elements inside a scrollable container (the Case
- * File submenu's `.game-menu-extra` at 800x600): the element is scrolled
- * into view, its rect is re-read until stable, and the crop is intersected
- * with the nearest scrollport's rect — the only painted image area — so a
- * below-the-fold record can't sample clipped-away or unrelated pixels.
- */
-export async function assertScreenshotRegionPainted(input: {
+type ScreenshotRegionCaptureInput = {
   selector: string;
   /** Selector of the image the geometry must bind to. */
   imageSelector: string;
@@ -2096,7 +2078,35 @@ export async function assertScreenshotRegionPainted(input: {
   /** Scroll the element into view and intersect the crop with its nearest
    * y-scrollable ancestor. Required for elements inside a scrollport. */
   scrollIntoView?: boolean;
-}): Promise<ScreenshotRegionPaintResult> {
+};
+
+type ScreenshotVisibilityContract =
+  | { kind: "image-proof" }
+  | { kind: "negative-compositor-control"; expectedReason: string };
+
+function visibilityDescription(
+  visibility: ScrollGeometryProbe["imageVisibility"],
+): string {
+  if (visibility === null) return "unknown";
+  return visibility.visible ? "visible" : visibility.reason;
+}
+
+function visibilityMatchesContract(
+  visibility: ScrollGeometryProbe["imageVisibility"],
+  contract: ScreenshotVisibilityContract,
+): boolean {
+  if (contract.kind === "image-proof") return visibility?.visible === true;
+  return (
+    visibility !== null &&
+    !visibility.visible &&
+    visibility.reason === contract.expectedReason
+  );
+}
+
+async function captureScreenshotRegion(
+  input: ScreenshotRegionCaptureInput,
+  visibilityContract: ScreenshotVisibilityContract,
+): Promise<ScreenshotRegionPaintResult> {
   // The serialized page script lives in src/lib/e2e/scroll-geometry.ts so
   // the identical function WebDriver serializes is exercised by vitest.
   const readTarget = (scroll: boolean) =>
@@ -2131,10 +2141,17 @@ export async function assertScreenshotRegionPainted(input: {
           `pinned image for ${input.expectedImageSrc}`,
       );
     }
-    if (probe.imageVisibility?.visible !== true) {
+    if (!visibilityMatchesContract(probe.imageVisibility, visibilityContract)) {
+      if (visibilityContract.kind === "image-proof") {
+        throw new Error(
+          `${input.label}: the inspected image ${input.expectedImageSrc} is not ` +
+            `visibly painted (${visibilityDescription(probe.imageVisibility)})`,
+        );
+      }
       throw new Error(
-        `${input.label}: the inspected image ${input.expectedImageSrc} is not ` +
-          `visibly painted (${probe.imageVisibility?.reason ?? "unknown"})`,
+        `${input.label}: expected hidden or occluded state ` +
+          `${visibilityContract.expectedReason} before negative-control ` +
+          `capture (actual=${visibilityDescription(probe.imageVisibility)})`,
       );
     }
     return probe.imageRect;
@@ -2166,6 +2183,7 @@ export async function assertScreenshotRegionPainted(input: {
               scrollport: before.scrollport,
               imageRect: before.imageRect,
               imageBinding: before.imageBinding,
+              imageVisibility: before.imageVisibility,
             },
             after,
             screenshotPath: input.screenshotPath,
@@ -2304,9 +2322,13 @@ export async function assertScreenshotRegionPainted(input: {
       },
     );
   }
-  if (afterCapture.imageVisibility?.visible !== true) {
+  if (
+    !visibilityMatchesContract(afterCapture.imageVisibility, visibilityContract)
+  ) {
     invalidate(
-      `the inspected image became hidden or occluded while the screenshot was pending (${afterCapture.imageVisibility?.reason ?? "unknown"})`,
+      visibilityContract.kind === "image-proof"
+        ? `the inspected image became hidden or occluded while the screenshot was pending (${visibilityDescription(afterCapture.imageVisibility)})`
+        : `the negative-control visibility state changed while the screenshot was pending (expected=${visibilityContract.expectedReason}, actual=${visibilityDescription(afterCapture.imageVisibility)})`,
       target,
       {
         rect: afterCapture.rect,
@@ -2361,14 +2383,20 @@ export async function assertScreenshotRegionPainted(input: {
     `${JSON.stringify(
       {
         label: input.label,
+        capturePurpose: visibilityContract.kind,
+        ...(visibilityContract.kind === "negative-compositor-control"
+          ? { expectedVisibilityReason: visibilityContract.expectedReason }
+          : {}),
         selector: input.selector,
         imageSelector: input.imageSelector,
         expectedImageSrc: input.expectedImageSrc,
         pin: input.pin,
         imageBinding: target.imageBinding,
         imageRect: target.imageRect,
+        imageVisibility: target.imageVisibility,
         validatedAfterCapture: afterCapture.imageBinding,
         validatedImageRectAfterCapture: afterCapture.imageRect,
+        validatedImageVisibilityAfterCapture: afterCapture.imageVisibility,
         cssRect: target.rect,
         scrollportRect: target.scrollport,
         visibleCssRect,
@@ -2387,7 +2415,6 @@ export async function assertScreenshotRegionPainted(input: {
   console.log(
     `[ScreenshotCrop] ${input.label}: cssRect=${JSON.stringify(target.rect)} imageRect=${JSON.stringify(target.imageRect)} scrollport=${JSON.stringify(target.scrollport)} visible=${JSON.stringify(visibleCssRect)} viewport=${target.viewport.width}x${target.viewport.height} dpr=${target.devicePixelRatio} png=${png.width}x${png.height} scale=${screenshotScale.x.toFixed(3)}x${screenshotScale.y.toFixed(3)} region=${JSON.stringify(region)} buckets=${metrics.distinctBuckets} lumMean=${metrics.luminanceMean.toFixed(1)} lumStd=${metrics.luminanceStdDev.toFixed(2)} dominant=${metrics.dominantBucketShare.toFixed(3)} png=${input.screenshotPath}`,
   );
-  expectPaintedRegion(metrics, input.label);
   return {
     screenshotPath: input.screenshotPath,
     metricsPath,
@@ -2401,6 +2428,59 @@ export async function assertScreenshotRegionPainted(input: {
     region,
     metrics,
   };
+}
+
+/**
+ * The shared compositor proof: save a WDIO screenshot, decode the PNG in the
+ * Node test process, map `selector`'s CSS rect into image pixels by the real
+ * scale ratio, and assert the cropped region has distinguishable,
+ * non-single-color content. The screenshot and its metrics JSON are written
+ * BEFORE the assertion so a failing paint keeps its evidence on disk.
+ * Callers pass the painted element: `.acquisition-card .visual` for the
+ * popup, `img.case-file-record-image` for Case File.
+ *
+ * Every geometry read is BOUND to the exact image the source proof
+ * inspected: `imageSelector` must resolve to the one image whose effective
+ * URL is exactly `expectedImageSrc` (the URL pinned by
+ * `inspectImageElement`), `pin` must resolve to that same live node, and the
+ * node must be the target itself or live inside it. A missing, replaced,
+ * duplicated, lookalike-URL or wrapper-foreign image throws before the
+ * screenshot, so a crop can never certify a different element than the one
+ * whose pixels were just proven. Identity and geometry are re-read AFTER the
+ * screenshot too: a replacement, retarget or move while the capture was
+ * pending invalidates the capture (throw + `-invalidation.json`) and can
+ * therefore never produce a receipt.
+ *
+ * `scrollIntoView` is for elements inside a scrollable container (the Case
+ * File submenu's `.game-menu-extra` at 800x600): the element is scrolled
+ * into view, its rect is re-read until stable, and the crop is intersected
+ * with the nearest scrollport's rect — the only painted image area — so a
+ * below-the-fold record can't sample clipped-away or unrelated pixels.
+ */
+export async function assertScreenshotRegionPainted(
+  input: ScreenshotRegionCaptureInput,
+): Promise<ScreenshotRegionPaintResult> {
+  const result = await captureScreenshotRegion(input, { kind: "image-proof" });
+  expectPaintedRegion(result.metrics, input.label);
+  return result;
+}
+
+/**
+ * Capture compositor evidence for a negative control while its hidden-image or
+ * occlusion condition is active. This is deliberately not an image-proof
+ * receipt: the DOM probe must keep reporting `expectedVisibilityReason` across
+ * the screenshot, while the captured pixels still have to be colorful enough to
+ * show the background/cover the control intended to paint.
+ */
+export async function captureScreenshotNegativeControlFrame(
+  input: ScreenshotRegionCaptureInput & { expectedVisibilityReason: string },
+): Promise<ScreenshotRegionPaintResult> {
+  const result = await captureScreenshotRegion(input, {
+    kind: "negative-compositor-control",
+    expectedReason: input.expectedVisibilityReason,
+  });
+  expectPaintedRegion(result.metrics, input.label);
+  return result;
 }
 
 export type ImageElementInspection = {
