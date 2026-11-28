@@ -1360,10 +1360,9 @@ test(
 
     const linkedClaim = displayClaimFixture(t);
     x11.claimXvfbDisplay(linkedClaim.identity);
-    linkSync(
-      displayClaimPath(linkedClaim),
-      path.join(linkedClaim.directory, "claim-hardlink"),
-    );
+    const claimHardlink = `${displayClaimPath(linkedClaim)}.hardlink`;
+    t.after(() => rmSync(claimHardlink, { force: true }));
+    linkSync(displayClaimPath(linkedClaim), claimHardlink);
     assert.throws(() =>
       x11.assertXvfbDisplayClaim({
         ...linkedClaim.identity,
@@ -1419,6 +1418,10 @@ test(
     );
     assert.equal(child.error, undefined, child.error?.message);
     assert.notEqual(child.status, 0);
+    assert.match(
+      child.stderr,
+      /is not a securely permissioned run-private authority file/i,
+    );
   },
 );
 
@@ -3042,8 +3045,19 @@ for (const timeout of ["WDIO", "Mocha"]) {
           }),
         ),
       );
-      const failures = await new Promise((resolve) => mocha.run(resolve));
+      let firstFailure;
+      const failures = await new Promise((resolve) => {
+        const runner = mocha.run(resolve);
+        runner.on("fail", (_test, err) => {
+          firstFailure ??= err;
+        });
+      });
       assert.ok(failures >= 1);
+      if (timeout === "WDIO") {
+        assert.equal(firstFailure?.message, "Timeout");
+      } else {
+        assert.match(firstFailure?.message ?? "", /Timeout of \d+ms exceeded/);
+      }
       resolvePreflight({ appPid: TARGET_PID, windowId: TARGET_WINDOW });
       await operation.catch(() => {});
       await firstWrapper.catch(() => {});

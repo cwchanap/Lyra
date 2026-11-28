@@ -118,7 +118,7 @@ describe("SublocationNav", () => {
     expect(container.querySelector("nav")).toHaveClass("scene");
   });
 
-  it("provides operable direction controls for scene navigation only", async () => {
+  it("provides operable direction controls for scene navigation only when overflowing", async () => {
     const user = userEvent.setup();
     const { container } = render(SublocationNav, {
       sublocations,
@@ -127,11 +127,55 @@ describe("SublocationNav", () => {
       placement: "scene",
     });
     const chips = container.querySelector<HTMLElement>(".chips")!;
+    Object.defineProperty(chips, "clientWidth", {
+      configurable: true,
+      get: () => 200,
+    });
+    Object.defineProperty(chips, "scrollWidth", {
+      configurable: true,
+      get: () => 400,
+    });
+    window.dispatchEvent(new Event("resize"));
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "向右捲動地點" }),
+      ).toBeEnabled();
+      expect(
+        screen.getByRole("button", { name: "向左捲動地點" }),
+      ).toBeEnabled();
+    });
     chips.scrollBy = vi.fn();
     await user.click(screen.getByRole("button", { name: "向右捲動地點" }));
     await user.click(screen.getByRole("button", { name: "向左捲動地點" }));
     expect(chips.scrollBy).toHaveBeenNthCalledWith(1, { left: 160 });
     expect(chips.scrollBy).toHaveBeenNthCalledWith(2, { left: -160 });
+  });
+
+  it("disables scene direction controls when all locations fit without overflow", async () => {
+    const { container } = render(SublocationNav, {
+      sublocations,
+      currentId: "coffee_shop",
+      onEnter: vi.fn(),
+      placement: "scene",
+    });
+    const chips = container.querySelector<HTMLElement>(".chips")!;
+    Object.defineProperty(chips, "clientWidth", {
+      configurable: true,
+      get: () => 300,
+    });
+    Object.defineProperty(chips, "scrollWidth", {
+      configurable: true,
+      get: () => 300,
+    });
+    window.dispatchEvent(new Event("resize"));
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "向左捲動地點" }),
+      ).toBeDisabled();
+      expect(
+        screen.getByRole("button", { name: "向右捲動地點" }),
+      ).toBeDisabled();
+    });
   });
 
   it("hides an oversized scrollbar without shrinking the chips", async () => {

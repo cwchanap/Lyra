@@ -2124,6 +2124,12 @@ export async function assertScreenshotRegionPainted(input: {
           `pinned image for ${input.expectedImageSrc}`,
       );
     }
+    if (probe.imageVisibility?.visible !== true) {
+      throw new Error(
+        `${input.label}: the inspected image ${input.expectedImageSrc} is not ` +
+          `visibly painted (${probe.imageVisibility?.reason ?? "unknown"})`,
+      );
+    }
     return probe.imageRect;
   };
   const invalidate: (
@@ -2284,6 +2290,22 @@ export async function assertScreenshotRegionPainted(input: {
         rect: afterCapture.rect,
         scrollport: afterCapture.scrollport,
         imageRect: afterCapture.imageRect,
+        imageVisibility: afterCapture.imageVisibility,
+        viewport: afterCapture.viewport,
+        devicePixelRatio: afterCapture.devicePixelRatio,
+        imageBinding: afterBinding,
+      },
+    );
+  }
+  if (afterCapture.imageVisibility?.visible !== true) {
+    invalidate(
+      `the inspected image became hidden or occluded while the screenshot was pending (${afterCapture.imageVisibility?.reason ?? "unknown"})`,
+      target,
+      {
+        rect: afterCapture.rect,
+        scrollport: afterCapture.scrollport,
+        imageRect: afterCapture.imageRect,
+        imageVisibility: afterCapture.imageVisibility,
         viewport: afterCapture.viewport,
         devicePixelRatio: afterCapture.devicePixelRatio,
         imageBinding: afterBinding,

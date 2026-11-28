@@ -373,6 +373,98 @@ describe("probeScrollGeometryDom — the actual serialized WDIO page script", ()
       probeScrollGeometryDom(".record-image", false)?.scrollport,
     ).toBeNull();
   });
+
+  it("rejects an image-selector crop when the pinned image does not match selector", () => {
+    document.body.innerHTML = `
+      <img class="crop" src="/assets/evidence/other.png">
+      <img class="evidence-image" src="/assets/evidence/cctv.png">
+    `;
+    const crop = document.querySelector("img.crop");
+    const pinned = document.querySelector("img.evidence-image");
+    if (!crop || !pinned) throw new Error("fixture missing images");
+    registerPin(pinned);
+    setRect(crop, { left: 10, top: 20, width: 100, height: 100 });
+    setRect(pinned, { left: 300, top: 20, width: 100, height: 100 });
+    const src = expectedSrc("/assets/evidence/cctv.png");
+    const probe = probeScrollGeometryDom(
+      "img.crop",
+      false,
+      "img.evidence-image",
+      src,
+      PIN,
+    );
+    expect(probe?.imageRect).toBeNull();
+    expect(probe?.imageBinding).toEqual({ status: "outside-target", src });
+  });
+
+  it("reports hidden imageVisibility for zero opacity, ancestor zero opacity, visibility:hidden, and occlusion", () => {
+    const src = expectedSrc("/assets/evidence/cctv.png");
+
+    document.body.innerHTML = `
+      <div class="wrapper" style="opacity: 0;"><img class="evidence-image" src="/assets/evidence/cctv.png"></div>
+    `;
+    const hiddenByAncestor = document.querySelector("img.evidence-image")!;
+    registerPin(hiddenByAncestor);
+    setRect(hiddenByAncestor, { left: 10, top: 20, width: 100, height: 100 });
+    expect(
+      probeScrollGeometryDom(".wrapper", false, "img.evidence-image", src, PIN)
+        ?.imageVisibility,
+    ).toEqual({ visible: false, reason: "opacity:0" });
+
+    document.body.innerHTML = `
+      <img class="evidence-image" src="/assets/evidence/cctv.png" style="visibility: hidden;">
+    `;
+    const hiddenVis = document.querySelector("img.evidence-image")!;
+    registerPin(hiddenVis);
+    setRect(hiddenVis, { left: 10, top: 20, width: 100, height: 100 });
+    expect(
+      probeScrollGeometryDom(
+        "img.evidence-image",
+        false,
+        "img.evidence-image",
+        src,
+        PIN,
+      )?.imageVisibility,
+    ).toEqual({ visible: false, reason: "visibility:hidden" });
+
+    document.body.innerHTML = `
+      <img class="evidence-image" src="/assets/evidence/cctv.png">
+      <div class="cover"></div>
+    `;
+    const covered = document.querySelector("img.evidence-image")!;
+    const cover = document.querySelector("div.cover")!;
+    registerPin(covered);
+    setRect(covered, { left: 10, top: 20, width: 100, height: 100 });
+    const originalElementsFromPoint = Object.getOwnPropertyDescriptor(
+      document,
+      "elementsFromPoint",
+    );
+    Object.defineProperty(document, "elementsFromPoint", {
+      configurable: true,
+      value: () => [cover, covered, document.body],
+    });
+    try {
+      expect(
+        probeScrollGeometryDom(
+          "img.evidence-image",
+          false,
+          "img.evidence-image",
+          src,
+          PIN,
+        )?.imageVisibility,
+      ).toEqual({ visible: false, reason: "occluded-by:div" });
+    } finally {
+      if (originalElementsFromPoint) {
+        Object.defineProperty(
+          document,
+          "elementsFromPoint",
+          originalElementsFromPoint,
+        );
+      } else {
+        Reflect.deleteProperty(document, "elementsFromPoint");
+      }
+    }
+  });
 });
 
 describe("scrollGeometryEqual", () => {

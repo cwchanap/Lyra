@@ -40,6 +40,7 @@ import {
   xvfbPointerState,
 } from "./helpers";
 import { anchors } from "./production-anchors";
+import { publicPathForAssetId } from "@lyra/asset-paths";
 import type { E2eCheckpointId } from "$lib/e2e/checkpoints";
 import {
   targetLayoutStyle,
@@ -970,15 +971,78 @@ async function inspectNamedTarget(
 }
 
 async function recordSceneCharacter(id: string): Promise<void> {
+  const state = await getPackagedGameState();
+  if (state.mode.type !== "explore") {
+    throw new Error(
+      `${id}: expected explore mode before capturing character, got ${state.mode.type}`,
+    );
+  }
+  const expectedBackgroundPath = state.mode.backgroundAssetId
+    ? publicPathForAssetId(state.mode.backgroundAssetId, "background")
+    : null;
   await browser.waitUntil(
     async () =>
-      browser.execute(() => {
+      browser.execute((expectedPath: string | null) => {
+        if (
+          document.querySelector(
+            'img.background-image[data-save-crossfade-state="pending"]',
+          )
+        ) {
+          return false;
+        }
         const background = document.querySelector<HTMLImageElement>(
           "img.background-image.visible",
         );
-        return Boolean(background?.complete && background.naturalWidth);
-      }),
-    { timeout: 30000, timeoutMsg: `${id}: background did not load` },
+        if (
+          !background ||
+          !background.complete ||
+          background.naturalWidth <= 0
+        ) {
+          return false;
+        }
+        const requestOrder = background.getAttribute(
+          "data-save-crossfade-request",
+        );
+        const layerOrder = background.getAttribute("data-save-crossfade-order");
+        if (requestOrder && layerOrder !== requestOrder) {
+          return false;
+        }
+        if (expectedPath !== null) {
+          const expectedSrc = new URL(expectedPath, document.baseURI).href;
+          const actualSrc = background.currentSrc || background.src;
+          if (actualSrc !== expectedSrc) {
+            return false;
+          }
+        }
+        return true;
+      }, expectedBackgroundPath),
+    {
+      timeout: 30000,
+      timeoutMsg: `${id}: expected background plate ${expectedBackgroundPath ?? "(none)"} did not decode and become visible`,
+    },
+  );
+  await browser.waitUntil(
+    async () =>
+      browser.execute((characterId: string) => {
+        const target = document.querySelector<HTMLElement>(
+          `[data-target-id="${characterId}"]`,
+        );
+        if (!target) return false;
+        const style = getComputedStyle(target);
+        if (
+          style.display === "none" ||
+          style.visibility !== "visible" ||
+          Number.parseFloat(style.opacity || "1") <= 0
+        ) {
+          return false;
+        }
+        const box = target.getBoundingClientRect();
+        return box.width > 0 && box.height > 0;
+      }, id),
+    {
+      timeout: 15000,
+      timeoutMsg: `${id}: character target did not render with a visible non-empty rect`,
+    },
   );
   const measurement = await browser.execute((characterId: string) => {
     const target = document.querySelector<HTMLElement>(
@@ -987,11 +1051,13 @@ async function recordSceneCharacter(id: string): Promise<void> {
     const box = target?.getBoundingClientRect();
     return {
       viewport: { width: innerWidth, height: innerHeight },
-      target: box
-        ? { x: box.x, y: box.y, width: box.width, height: box.height }
-        : null,
+      target:
+        box && box.width > 0 && box.height > 0
+          ? { x: box.x, y: box.y, width: box.width, height: box.height }
+          : null,
     };
   }, id);
+  expect(measurement.target).not.toBeNull();
   const output = process.env.LYRA_E2E_OUTPUT_DIR ?? process.cwd();
   await browser.saveScreenshot(
     path.join(output, `character-${id}-800x600.png`),
@@ -1304,12 +1370,7 @@ describe("investigation layout surface", () => {
 
     expect(measurements[0].viewport).toEqual(MINIMUM_WINDOW);
     expect(measurements[0].results.length).toBeGreaterThan(placements.length);
-    expect(measurements[1].viewport.height).toBeGreaterThan(
-      MINIMUM_WINDOW.height,
-    );
-    expect(measurements[1].viewport.width * MINIMUM_WINDOW.height).not.toBe(
-      measurements[1].viewport.height * MINIMUM_WINDOW.width,
-    );
+    expect(measurements[1].viewport).toEqual({ width: 800, height: 720 });
 
     // Every placed target must retain a usable stage intersection and cue.
     const unusable: string[] = [];
@@ -1330,6 +1391,12 @@ describe("investigation layout surface", () => {
       );
       expect(measured.plane.bottom).toBeLessThanOrEqual(
         measured.stage.bottom + 0.5,
+      );
+      expect(measured.plane.right - measured.plane.left).toBeGreaterThanOrEqual(
+        800 - 0.5,
+      );
+      expect(measured.plane.bottom - measured.plane.top).toBeGreaterThanOrEqual(
+        450 - 0.5,
       );
       for (const {
         id,
@@ -2106,6 +2173,38 @@ describe("investigation layout surface", () => {
       await browser.saveScreenshot(
         path.join(outputDir, "scene-nav-scrolled.png"),
       );
+      const lastChipReady = await browser.execute(() => {
+        const chips = document.querySelector<HTMLElement>(
+          ".explore-hud .chips",
+        );
+        const last =
+          chips?.querySelector<HTMLButtonElement>("button:last-child");
+        if (!chips || !last) return { found: false as const };
+        const rect = last.getBoundingClientRect();
+        const clip = chips.getBoundingClientRect();
+        const visible = {
+          left: Math.max(0, rect.left, clip.left),
+          top: Math.max(0, rect.top, clip.top),
+          right: Math.min(innerWidth, rect.right, clip.right),
+          bottom: Math.min(innerHeight, rect.bottom, clip.bottom),
+        };
+        const cx = Math.floor((visible.left + visible.right) / 2);
+        const cy = Math.floor((visible.top + visible.bottom) / 2);
+        const hit =
+          visible.right > visible.left && visible.bottom > visible.top
+            ? document.elementFromPoint(cx, cy)
+            : null;
+        return {
+          found: true as const,
+          disabled: last.disabled,
+          hit: hit !== null && last.contains(hit),
+        };
+      });
+      expect(lastChipReady).toEqual({
+        found: true,
+        disabled: false,
+        hit: true,
+      });
       await browser.execute(() => {
         document.documentElement.dataset.hpa852PointerEvents = "[]";
         for (const type of ["pointerdown", "pointerup", "click"]) {
