@@ -19,6 +19,7 @@ import {
   cleanupOwnedE2eRoots,
   createChildSupervisor,
   createRunOwnership,
+  pointerStatePathForRun,
   readRunOwnership,
   runE2eAttempt,
   runE2eRunner,
@@ -455,7 +456,7 @@ test("a pre-launch failure cannot retry if the ledger is unsafe", async () => {
     createRoot() {
       allocations += 1;
       writeFileSync(
-        path.join(runDirectory, "x11-pointer-state.json"),
+        pointerStatePathForRun(runDirectory),
         JSON.stringify({ status: "possible", button: "click" }),
       );
       throw new Error("root allocation failed with unsafe ledger");
@@ -494,7 +495,7 @@ test("runner refuses later phases and retries when a pointer press may remain he
     async runPhase(phase) {
       phases.push(phase.id);
       writeFileSync(
-        path.join(runDirectory, "x11-pointer-state.json"),
+        pointerStatePathForRun(runDirectory),
         JSON.stringify({ status: "possible", button: "click" }),
       );
       return { exitCode: 0 };
@@ -533,7 +534,7 @@ test("runner treats a missing or corrupt pointer state as unsafe even after a ch
       applyCheckpoint() {},
       async runPhase() {
         calls += 1;
-        const statePath = path.join(runDirectory, "x11-pointer-state.json");
+        const statePath = pointerStatePathForRun(runDirectory);
         if (mode === "missing") rmSync(statePath);
         else writeFileSync(statePath, "not-json");
         throw new Error("worker stopped");
@@ -546,6 +547,53 @@ test("runner treats a missing or corrupt pointer state as unsafe even after a ch
     assert.equal(calls, 1);
   }
 });
+
+test(
+  "runner creates a private pointer-state parent directory even under umask 0002",
+  { skip: process.platform === "win32" },
+  async () => {
+    const parent = holder();
+    const runDirectory = path.join(parent, "nested", "run-under-0002");
+    let phaseCalls = 0;
+    const previousUmask = process.umask(0o002);
+    try {
+      const runner = await runE2eRunner({
+        suiteIds: ["smoke"],
+        attempts: 1,
+        runDirectory,
+        supervisor: { cancelledSignal: null },
+        runGuard: async () => ({ exitCode: 0 }),
+        rootKeys: ["smoke"],
+        createRoot: createSaveE2eAppDataDir,
+        buildPhasePlan(_suiteIds, directories) {
+          return [
+            {
+              id: "smoke",
+              root: "smoke",
+              appDataDir: directories.smoke,
+            },
+          ];
+        },
+        suiteForPhase: () => "smoke",
+        applyCheckpoint() {},
+        async runPhase(_phase, { pointerStatePath }) {
+          phaseCalls += 1;
+          assert.equal(
+            x11.createX11PointerState(pointerStatePath).isSafe(),
+            true,
+          );
+          return { exitCode: 0 };
+        },
+        captureFailureArtifacts() {},
+      });
+      assert.equal(runner.exitCode, 0);
+      assert.equal(runner.result.displayPoisoned, false);
+      assert.equal(phaseCalls, 1);
+    } finally {
+      process.umask(previousUmask);
+    }
+  },
+);
 
 test("outer runner refuses success or retry when an attempt leaves X11 state unsafe", async () => {
   const runDirectory = holder();

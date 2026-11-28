@@ -3779,12 +3779,15 @@ type TitleArrowMeasurement = {
 };
 
 /** Serialized DOM reader; must not capture outer-scope values. */
-function readTitleFocusState(): TitleFocusState {
-  const menu = document.querySelector<HTMLElement>(".lyra-menu");
+function readTitleFocusState(args: {
+  menuSelector: string;
+  quitLabel: string;
+}): TitleFocusState {
+  const menu = document.querySelector<HTMLElement>(args.menuSelector);
   const active = document.activeElement;
   const quit = Array.from(
     document.querySelectorAll<HTMLButtonElement>("button"),
-  ).find((button) => (button.textContent ?? "").includes("結束偵查"));
+  ).find((button) => (button.textContent ?? "").includes(args.quitLabel));
   const quitBox = quit?.getBoundingClientRect();
   const hit =
     quit && quitBox
@@ -3806,7 +3809,7 @@ function readTitleFocusState(): TitleFocusState {
         : "",
     quitFocused:
       active instanceof HTMLElement &&
-      (active.textContent ?? "").includes("結束偵查"),
+      (active.textContent ?? "").includes(args.quitLabel),
     quitRect: quitBox
       ? {
           x: quitBox.x,
@@ -3851,7 +3854,13 @@ async function captureTitleScreen(
   const screenshotPath = path.join(TASK5_TITLE_ARTIFACT_DIR, `${label}.png`);
   await browser.saveScreenshot(screenshotPath);
   const measurement = (await browser.execute(
-    (args: { label: string; expectedCard: string }) => {
+    (args: {
+      label: string;
+      expectedCard: string;
+      menuSelector: string;
+      enabledCardSelector: string;
+      quitLabel: string;
+    }) => {
       const rect = (element: Element | null): ArtifactRect | null => {
         if (!element) return null;
         const bounds = element.getBoundingClientRect();
@@ -3862,14 +3871,14 @@ async function captureTitleScreen(
           height: bounds.height,
         };
       };
-      const menu = document.querySelector<HTMLElement>(".lyra-menu");
+      const menu = document.querySelector<HTMLElement>(args.menuSelector);
       const active = document.activeElement;
       const expected = document.querySelector<HTMLButtonElement>(
         `button[aria-label="${args.expectedCard}"]`,
       );
       const quit = Array.from(
         document.querySelectorAll<HTMLButtonElement>("button"),
-      ).find((button) => (button.textContent ?? "").includes("結束偵查"));
+      ).find((button) => (button.textContent ?? "").includes(args.quitLabel));
       const quitBox = quit?.getBoundingClientRect();
       return {
         label: args.label,
@@ -3893,9 +3902,7 @@ async function captureTitleScreen(
                 tag: active.tagName.toLowerCase(),
                 label: active.getAttribute("aria-label"),
                 text: (active.textContent ?? "").trim().slice(0, 120),
-                isEnabledCard: active.matches(
-                  ".lyra-menu .card:not(:disabled)",
-                ),
+                isEnabledCard: active.matches(args.enabledCardSelector),
               }
             : null,
         logo: rect(document.querySelector(".title-block")),
@@ -3918,7 +3925,13 @@ async function captureTitleScreen(
             : null,
       };
     },
-    { label, expectedCard: anchors.continueGame },
+    {
+      label,
+      expectedCard: anchors.continueGame,
+      menuSelector: anchors.mainMenuRootSelector,
+      enabledCardSelector: anchors.mainMenuEnabledCardSelector,
+      quitLabel: anchors.exitGame,
+    },
   )) as TitleScreenMeasurement;
   writeFileSync(
     screenshotPath.replace(/\.png$/, ".json"),
@@ -3957,7 +3970,7 @@ function expectTitleAtTop(
   // QUIT must exist and be enabled at the untouched top; the shipped Arrow
   // handler below is what has to reveal and focus it.
   const quit = measurement.quitInitial;
-  if (!quit) throw new Error(`${label}: QUIT (結束偵查) is missing`);
+  if (!quit) throw new Error(`${label}: QUIT (${anchors.exitGame}) is missing`);
   expect(quit.disabled).toBe(false);
 }
 
@@ -3969,8 +3982,13 @@ function expectTitleAtTop(
 async function exerciseTitleArrowNavigation(
   label: string,
 ): Promise<TitleArrowMeasurement> {
+  const titleFocusArgs = {
+    menuSelector: anchors.mainMenuRootSelector,
+    quitLabel: anchors.exitGame,
+  };
   const initial = (await browser.execute(
     readTitleFocusState,
+    titleFocusArgs,
   )) as TitleFocusState;
   if (initial.activeLabel !== anchors.continueGame) {
     throw new Error(
@@ -3981,7 +3999,7 @@ async function exerciseTitleArrowNavigation(
   let quitFocused = false;
   let lastActive = initial.activeText;
   while (!quitFocused && presses < 12) {
-    const pressed = (await browser.execute(() => {
+    const pressed = (await browser.execute((quitLabel: string) => {
       window.dispatchEvent(
         new KeyboardEvent("keydown", {
           key: "ArrowDown",
@@ -4001,9 +4019,9 @@ async function exerciseTitleArrowNavigation(
             : "",
         quitFocused:
           active instanceof HTMLElement &&
-          (active.textContent ?? "").includes("結束偵查"),
+          (active.textContent ?? "").includes(quitLabel),
       };
-    })) as {
+    }, anchors.exitGame)) as {
       activeLabel: string | null;
       activeText: string;
       quitFocused: boolean;
@@ -4018,7 +4036,10 @@ async function exerciseTitleArrowNavigation(
     );
   }
   await browser.pause(100);
-  const final = (await browser.execute(readTitleFocusState)) as TitleFocusState;
+  const final = (await browser.execute(
+    readTitleFocusState,
+    titleFocusArgs,
+  )) as TitleFocusState;
   const screenshotPath = path.join(
     TASK5_TITLE_ARTIFACT_DIR,
     `${label}-quit-focused.png`,

@@ -793,6 +793,10 @@ describe("assertScreenshotRegionPainted crop identity and capture validity", () 
     devicePixelRatio: number;
     imageBinding: Record<string, unknown>;
     imageRect: CropRect | null;
+    imageVisibility:
+      | { visible: true }
+      | { visible: false; reason: string }
+      | null;
   };
 
   // jsdom has no layout: feed rects through the prototype (same approach as
@@ -800,25 +804,24 @@ describe("assertScreenshotRegionPainted crop identity and capture validity", () 
   // driven end to end. Defaults to a zero rect, matching jsdom.
   const CROP_RECTS = new Map<Element, CropRect>();
   const scrollCalls: Element[] = [];
-  Element.prototype.getBoundingClientRect = function (this: Element) {
-    const rect = CROP_RECTS.get(this) ?? {
-      left: 0,
-      top: 0,
-      width: 0,
-      height: 0,
-    };
-    return {
-      ...rect,
-      right: rect.left + rect.width,
-      bottom: rect.top + rect.height,
-      x: rect.left,
-      y: rect.top,
-      toJSON: () => rect,
-    } as DOMRect;
-  };
-  Element.prototype.scrollIntoView = function (this: Element) {
-    scrollCalls.push(this);
-  };
+  let originalGetBoundingClientRect: PropertyDescriptor | undefined;
+  let originalScrollIntoView: PropertyDescriptor | undefined;
+  let originalInnerWidth: PropertyDescriptor | undefined;
+  let originalInnerHeight: PropertyDescriptor | undefined;
+  let originalDevicePixelRatio: PropertyDescriptor | undefined;
+  let originalElementsFromPoint: PropertyDescriptor | undefined;
+
+  function restoreDescriptor(
+    target: object,
+    key: PropertyKey,
+    descriptor: PropertyDescriptor | undefined,
+  ): void {
+    if (descriptor) {
+      Object.defineProperty(target, key, descriptor);
+    } else {
+      Reflect.deleteProperty(target, key);
+    }
+  }
 
   function setCropRect(element: Element, rect: CropRect): void {
     CROP_RECTS.set(element, { ...rect });
@@ -853,6 +856,7 @@ describe("assertScreenshotRegionPainted crop identity and capture validity", () 
       ...overrides,
     },
     imageRect,
+    imageVisibility: { visible: true },
   });
 
   let cropDir: string;
@@ -938,6 +942,54 @@ describe("assertScreenshotRegionPainted crop identity and capture validity", () 
   });
 
   beforeEach(() => {
+    originalGetBoundingClientRect = Object.getOwnPropertyDescriptor(
+      Element.prototype,
+      "getBoundingClientRect",
+    );
+    originalScrollIntoView = Object.getOwnPropertyDescriptor(
+      Element.prototype,
+      "scrollIntoView",
+    );
+    originalInnerWidth = Object.getOwnPropertyDescriptor(window, "innerWidth");
+    originalInnerHeight = Object.getOwnPropertyDescriptor(
+      window,
+      "innerHeight",
+    );
+    originalDevicePixelRatio = Object.getOwnPropertyDescriptor(
+      window,
+      "devicePixelRatio",
+    );
+    originalElementsFromPoint = Object.getOwnPropertyDescriptor(
+      document,
+      "elementsFromPoint",
+    );
+    Object.defineProperty(Element.prototype, "getBoundingClientRect", {
+      configurable: true,
+      writable: true,
+      value: function (this: Element) {
+        const rect = CROP_RECTS.get(this) ?? {
+          left: 0,
+          top: 0,
+          width: 0,
+          height: 0,
+        };
+        return {
+          ...rect,
+          right: rect.left + rect.width,
+          bottom: rect.top + rect.height,
+          x: rect.left,
+          y: rect.top,
+          toJSON: () => rect,
+        } as DOMRect;
+      },
+    });
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      writable: true,
+      value: function (this: Element) {
+        scrollCalls.push(this);
+      },
+    });
     // The real geometry callback reads the jsdom viewport: pin it to the
     // 800x600 window the crop proof is specified against.
     Object.defineProperty(window, "innerWidth", {
@@ -967,6 +1019,27 @@ describe("assertScreenshotRegionPainted crop identity and capture validity", () 
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    restoreDescriptor(
+      Element.prototype,
+      "getBoundingClientRect",
+      originalGetBoundingClientRect,
+    );
+    restoreDescriptor(
+      Element.prototype,
+      "scrollIntoView",
+      originalScrollIntoView,
+    );
+    restoreDescriptor(window, "innerWidth", originalInnerWidth);
+    restoreDescriptor(window, "innerHeight", originalInnerHeight);
+    restoreDescriptor(window, "devicePixelRatio", originalDevicePixelRatio);
+    restoreDescriptor(document, "elementsFromPoint", originalElementsFromPoint);
+    CROP_RECTS.clear();
+    scrollCalls.length = 0;
+    delete (
+      globalThis as typeof globalThis & {
+        __lyraImageEvidencePins?: Record<string, Element | undefined>;
+      }
+    ).__lyraImageEvidencePins;
     document.body.innerHTML = "";
     rmSync(cropDir, { recursive: true, force: true });
   });
@@ -1329,5 +1402,95 @@ describe("assertScreenshotRegionPainted crop identity and capture validity", () 
       }),
     ).rejects.toThrow(/inspected image moved/);
     expect(onReceipt).not.toHaveBeenCalled();
+  });
+
+  it("rejects a pinned image at zero opacity before taking a screenshot (real callback)", async () => {
+    document.body.innerHTML = `
+      <div class="acquisition-card">
+        <div class="visual"><img class="evidence-image" src="${EXPECTED_SRC}" style="opacity: 0;"></div>
+      </div>
+    `;
+    const visual = document.querySelector(".acquisition-card .visual");
+    const image = document.querySelector("img.evidence-image");
+    if (!visual || !image) throw new Error("fixture missing nodes");
+    setCropRect(visual, { left: 20, top: 30, width: 240, height: 180 });
+    setCropRect(image, { left: 60, top: 60, width: 100, height: 80 });
+    registerCropPin(image);
+    const saveScreenshot = stubRealProbe();
+
+    await expect(
+      helpers.assertScreenshotRegionPainted({
+        selector: ".acquisition-card .visual",
+        imageSelector: "img.evidence-image",
+        expectedImageSrc: EXPECTED_SRC,
+        pin: PIN,
+        label: "acquisition popup",
+        screenshotPath,
+      }),
+    ).rejects.toThrow(/not visibly painted.*opacity:0/);
+    expect(saveScreenshot).not.toHaveBeenCalled();
+  });
+
+  it("rejects a pinned image covered by an opaque element before taking a screenshot (real callback)", async () => {
+    document.body.innerHTML = `
+      <div class="acquisition-card">
+        <div class="visual"><img class="evidence-image" src="${EXPECTED_SRC}"></div>
+        <div class="opaque-cover" style="background: rgb(255, 0, 0);"></div>
+      </div>
+    `;
+    const visual = document.querySelector(".acquisition-card .visual");
+    const image = document.querySelector("img.evidence-image");
+    const cover = document.querySelector(".opaque-cover");
+    if (!visual || !image || !cover) throw new Error("fixture missing nodes");
+    setCropRect(visual, { left: 20, top: 30, width: 240, height: 180 });
+    setCropRect(image, { left: 60, top: 60, width: 100, height: 80 });
+    registerCropPin(image);
+    Object.defineProperty(document, "elementsFromPoint", {
+      configurable: true,
+      value: () => [cover, image, visual, document.body],
+    });
+    const saveScreenshot = stubRealProbe();
+
+    await expect(
+      helpers.assertScreenshotRegionPainted({
+        selector: ".acquisition-card .visual",
+        imageSelector: "img.evidence-image",
+        expectedImageSrc: EXPECTED_SRC,
+        pin: PIN,
+        label: "acquisition popup",
+        screenshotPath,
+      }),
+    ).rejects.toThrow(/not visibly painted.*occluded-by:div/);
+    expect(saveScreenshot).not.toHaveBeenCalled();
+  });
+
+  it("invalidates when the pinned image becomes hidden while the screenshot is pending (real callback)", async () => {
+    document.body.innerHTML = `
+      <div class="acquisition-card">
+        <div class="visual"><img class="evidence-image" src="${EXPECTED_SRC}"></div>
+      </div>
+    `;
+    const visual = document.querySelector(".acquisition-card .visual");
+    const image =
+      document.querySelector<HTMLImageElement>("img.evidence-image");
+    if (!visual || !image) throw new Error("fixture missing nodes");
+    setCropRect(visual, { left: 20, top: 30, width: 240, height: 180 });
+    setCropRect(image, { left: 60, top: 60, width: 100, height: 80 });
+    registerCropPin(image);
+    stubRealProbe(async () => {
+      image.style.opacity = "0";
+      writeFileSync(screenshotPath, paintedPng(800, 600));
+    });
+
+    await expect(
+      helpers.assertScreenshotRegionPainted({
+        selector: ".acquisition-card .visual",
+        imageSelector: "img.evidence-image",
+        expectedImageSrc: EXPECTED_SRC,
+        pin: PIN,
+        label: "acquisition popup",
+        screenshotPath,
+      }),
+    ).rejects.toThrow(/hidden or occluded while the screenshot was pending/);
   });
 });

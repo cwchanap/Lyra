@@ -19,6 +19,21 @@
   } = $props();
 
   let chips: HTMLDivElement;
+  let hasOverflow = $state(false);
+
+  function updateOverflow(node: HTMLDivElement | undefined = chips) {
+    if (placement !== "scene" || !node) {
+      hasOverflow = false;
+      return;
+    }
+    hasOverflow = node.scrollWidth > node.clientWidth + 1;
+  }
+
+  $effect(() => {
+    void sublocations.length;
+    void placement;
+    updateOverflow();
+  });
 </script>
 
 <nav class={["nav", { scene: placement === "scene" }]} aria-label="地點導航">
@@ -27,18 +42,25 @@
     class="chips"
     {@attach (node) => {
       chips = node;
+      updateOverflow(node);
       if (placement !== "scene") return;
+      const onResize = () => updateOverflow(node);
+      window.addEventListener("resize", onResize);
       if (typeof ResizeObserver === "undefined") {
         node.classList.add("scrollbar-hidden");
-        return;
+        return () => window.removeEventListener("resize", onResize);
       }
       const observer = new ResizeObserver(() => {
+        updateOverflow(node);
         if (node.clientHeight > 0 && node.clientHeight < 44) {
           node.classList.add("scrollbar-hidden");
         }
       });
       observer.observe(node);
-      return () => observer.disconnect();
+      return () => {
+        window.removeEventListener("resize", onResize);
+        observer.disconnect();
+      };
     }}
   >
     {#each sublocations as sub, i (sub.id)}
@@ -70,14 +92,14 @@
       class="scroll-left"
       type="button"
       aria-label="向左捲動地點"
-      {disabled}
+      disabled={disabled || !hasOverflow}
       onclick={() => chips.scrollBy({ left: -160 })}>‹</button
     >
     <button
       class="scroll-right"
       type="button"
       aria-label="向右捲動地點"
-      {disabled}
+      disabled={disabled || !hasOverflow}
       onclick={() => chips.scrollBy({ left: 160 })}>›</button
     >
   {/if}

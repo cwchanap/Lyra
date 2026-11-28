@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -491,6 +492,10 @@ export async function runE2eAttempt({
   return exitCode;
 }
 
+export function pointerStatePathForRun(runDirectory) {
+  return path.join(runDirectory, "x11-state", X11_POINTER_STATE_FILENAME);
+}
+
 export async function runE2eRunner({
   suiteIds,
   attempts,
@@ -513,7 +518,10 @@ export async function runE2eRunner({
   runAttempt = runE2eAttempt,
 }) {
   mkdirSync(runDirectory, { recursive: true });
-  const pointerStatePath = path.join(runDirectory, X11_POINTER_STATE_FILENAME);
+  const pointerStatePath = pointerStatePathForRun(runDirectory);
+  const pointerDirectory = path.dirname(pointerStatePath);
+  mkdirSync(pointerDirectory, { recursive: true, mode: 0o700 });
+  chmodSync(pointerDirectory, 0o700);
   const runId = createRun();
   const resultPath = path.join(runDirectory, "run-result.json");
   const runnerStartedMs = nowMs();

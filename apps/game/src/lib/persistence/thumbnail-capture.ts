@@ -996,7 +996,10 @@ type CaptureCrossfadeSelection = {
   portraits: Array<{ winner: string; leaving: string[] }>;
 };
 
-let lastPackagedCrossfadeSelection: CaptureCrossfadeSelection | null = null;
+const packagedCrossfadeSelections = new Map<
+  string,
+  CaptureCrossfadeSelection
+>();
 
 function gameplayCaptureOptions(
   root: HTMLElement,
@@ -1277,7 +1280,7 @@ export function createPackagedCaptureProofCapture(
     embeddedZhHantCodePointCount: 0,
     cssBytes: 0,
   }),
-  crossfadeSelection?: () => CaptureCrossfadeSelection | null,
+  crossfadeSelection?: (ticket: string) => CaptureCrossfadeSelection | null,
 ): {
   capture: GameplayThumbnailCapture;
   forceNextUnavailable: () => void;
@@ -1302,13 +1305,18 @@ export function createPackagedCaptureProofCapture(
             reason: "Forced unavailable by the packaged capture proof.",
           };
         }
-        const result = await delegate.capture(request);
+        let result: Awaited<ReturnType<GameplayThumbnailCapture["capture"]>>;
+        let selected: CaptureCrossfadeSelection | null | undefined;
+        try {
+          result = await delegate.capture(request);
+        } finally {
+          selected = crossfadeSelection?.(request.ticket);
+        }
         if (result.type === "unavailable") {
           lastUnavailableReason = result.reason;
         } else {
           available += 1;
           lastUnavailableReason = "";
-          const selected = crossfadeSelection?.();
           if (selected?.ticket === request.ticket) {
             try {
               const bytes = new ArrayBuffer(result.bytes.byteLength);
@@ -1517,7 +1525,7 @@ const htmlToImageGameplayCapture = createHtmlToImageGameplayCapture({
           lastPackagedFontEmbedDiagnostic = diagnostic;
         },
         onCrossfadeSelection: (selection: CaptureCrossfadeSelection) => {
-          lastPackagedCrossfadeSelection = selection;
+          packagedCrossfadeSelections.set(selection.ticket, selection);
         },
       }
     : {}),
@@ -1528,7 +1536,11 @@ const packagedCaptureProof = packagedCaptureProofEnabled
       htmlToImageGameplayCapture,
       () => lastPackagedRenderDiagnostic,
       () => lastPackagedFontEmbedDiagnostic,
-      () => lastPackagedCrossfadeSelection,
+      (ticket: string) => {
+        const selected = packagedCrossfadeSelections.get(ticket) ?? null;
+        packagedCrossfadeSelections.delete(ticket);
+        return selected;
+      },
     )
   : null;
 

@@ -1527,6 +1527,68 @@ describe("packaged capture proof wrapper", () => {
     }
   });
 
+  it("keeps each capture's crossfade selection bound to its own ticket under overlapping captures", async () => {
+    vi.stubGlobal("crypto", webcrypto);
+    try {
+      const selections = new Map<
+        string,
+        {
+          ticket: string;
+          portraits: Array<{ winner: string; leaving: string[] }>;
+        }
+      >();
+      let resolveFirstRender: ((bytes: Uint8Array) => void) | undefined;
+      const proof = createPackagedCaptureProofCapture(
+        {
+          async capture(request) {
+            if (request.ticket === "ticket-a") {
+              selections.set(request.ticket, {
+                ticket: "ticket-a",
+                portraits: [{ winner: "/a-new.png", leaving: ["/a-old.png"] }],
+              });
+              const bytes = await new Promise<Uint8Array>((resolve) => {
+                resolveFirstRender = resolve;
+              });
+              return { type: "available", bytes };
+            }
+            selections.set(request.ticket, {
+              ticket: "ticket-b",
+              portraits: [{ winner: "/b-new.png", leaving: ["/b-old.png"] }],
+            });
+            return { type: "available", bytes: new Uint8Array([4, 5, 6]) };
+          },
+        },
+        undefined,
+        undefined,
+        (ticket) => {
+          const selection = selections.get(ticket) ?? null;
+          selections.delete(ticket);
+          return selection;
+        },
+      );
+
+      const firstCapture = proof.capture.capture({
+        ticket: "ticket-a",
+        timeoutMs: 725,
+      });
+      await Promise.resolve();
+      await proof.capture.capture({ ticket: "ticket-b", timeoutMs: 725 });
+      expect(proof.status().crossfadeEvidence?.ticket).toBe("ticket-b");
+
+      resolveFirstRender?.(new Uint8Array([1, 2, 3]));
+      await firstCapture;
+      expect(proof.status().crossfadeEvidence).toEqual({
+        ticket: "ticket-a",
+        portraits: [{ winner: "/a-new.png", leaving: ["/a-old.png"] }],
+        sha256:
+          "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
+      });
+      expect(selections.size).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps the save available but omits proof when SHA-256 is unavailable", async () => {
     vi.stubGlobal("crypto", {});
     try {
