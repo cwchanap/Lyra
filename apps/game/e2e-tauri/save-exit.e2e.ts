@@ -41,7 +41,7 @@ import {
   setNextPersistenceFault,
   writeSaveE2eExpectation,
 } from "./save-fixtures";
-import { anchors } from "./production-anchors";
+import { anchors, investigationDomSelectors } from "./production-anchors";
 import type { ExitStatusView } from "$lib/persistence/types";
 import path from "node:path";
 import { copyFileSync, writeFileSync } from "node:fs";
@@ -187,51 +187,53 @@ async function proveExploreMenuSaveLoad(): Promise<void> {
   const outputDir = process.env.LYRA_E2E_OUTPUT_DIR ?? process.cwd();
   await browser.waitUntil(
     () =>
-      browser.execute(() => {
+      browser.execute((dom: typeof investigationDomSelectors) => {
         const image = document.querySelector<HTMLImageElement>(
-          '.surface-shell > img.background-image[data-save-crossfade-state="visible"]',
+          dom.surface.visibleBackgroundImage,
         );
         return (
           !!image &&
           image.complete &&
           image.naturalWidth > 0 &&
-          document.querySelector("button:not([inert]) .target-pending") !== null
+          document.querySelector(dom.surface.activePendingCue) !== null
         );
-      }),
+      }, investigationDomSelectors),
     {
       timeout: 30000,
       timeoutMsg: "Explore artwork or pending cue did not settle",
     },
   );
-  const captureGeometry = await browser.execute(() => {
-    const rect = (selector: string) => {
-      const element = document.querySelector(selector);
-      if (!element) throw new Error(`Missing ${selector}`);
-      const bounds = element.getBoundingClientRect();
-      return {
-        x: bounds.x,
-        y: bounds.y,
-        width: bounds.width,
-        height: bounds.height,
+  const captureGeometry = await browser.execute(
+    (dom: typeof investigationDomSelectors, thumbnailRoot: string) => {
+      const rect = (selector: string) => {
+        const element = document.querySelector(selector);
+        if (!element) throw new Error(`Missing ${selector}`);
+        const bounds = element.getBoundingClientRect();
+        return {
+          x: bounds.x,
+          y: bounds.y,
+          width: bounds.width,
+          height: bounds.height,
+        };
       };
-    };
-    const image = document.querySelector<HTMLImageElement>(
-      '.surface-shell > img.background-image[data-save-crossfade-state="visible"]',
-    )!;
-    return {
-      viewport: { width: innerWidth, height: innerHeight },
-      root: rect("[data-save-thumbnail-root]"),
-      stage: rect(".scene-stage"),
-      plane: rect(".scene-coordinate-plane"),
-      background: rect(
-        '.surface-shell > img.background-image[data-save-crossfade-state="visible"]',
-      ),
-      natural: { width: image.naturalWidth, height: image.naturalHeight },
-      source: image.src,
-      objectFit: getComputedStyle(image).objectFit,
-      cue: rect("button:not([inert]) .target-pending"),
-    };
-  });
+      const image = document.querySelector<HTMLImageElement>(
+        dom.surface.visibleBackgroundImage,
+      )!;
+      return {
+        viewport: { width: innerWidth, height: innerHeight },
+        root: rect(thumbnailRoot),
+        stage: rect(dom.surface.stage),
+        plane: rect(dom.surface.plane),
+        background: rect(dom.surface.visibleBackgroundImage),
+        natural: { width: image.naturalWidth, height: image.naturalHeight },
+        source: image.src,
+        objectFit: getComputedStyle(image).objectFit,
+        cue: rect(dom.surface.activePendingCue),
+      };
+    },
+    investigationDomSelectors,
+    anchors.captureProof.root,
+  );
   expect(captureGeometry.viewport).toEqual({ width: 800, height: 600 });
   expect(captureGeometry.objectFit).toBe("contain");
   writeFileSync(
@@ -262,12 +264,10 @@ async function proveExploreMenuSaveLoad(): Promise<void> {
   );
   await browser.waitUntil(
     () =>
-      browser.execute(() => {
-        const img = document.querySelector<HTMLImageElement>(
-          'article[data-slot-type="manual"][data-slot-number="1"] .thumbnail-frame img',
-        );
+      browser.execute((selector: string) => {
+        const img = document.querySelector<HTMLImageElement>(selector);
         return !!img && img.complete && img.naturalWidth > 0;
-      }),
+      }, anchors.manualSlotThumbnailImageSelector(1)),
     {
       timeout: 30000,
       timeoutMsg: "Saved Explore thumbnail card did not decode",

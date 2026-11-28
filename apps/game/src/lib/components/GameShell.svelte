@@ -9,6 +9,7 @@
   import {
     closeTopmostEscapeClaim,
     escapeClaimed,
+    escapeClaimWatermark,
   } from "$lib/state/escape-coordinator";
   import AudioSettings from "./AudioSettings.svelte";
   import GameAtmosphere from "./GameAtmosphere.svelte";
@@ -108,6 +109,21 @@
       : "SUB\u00a0MENU",
   );
   let previouslyFocusedElement: HTMLElement | null = null;
+  // Claims registered before the menu opened are covered by it, not part of
+  // its submenu. Only claims registered after this watermark may consume
+  // Escape while a submenu is active.
+  let menuEscapeClaimWatermark = 0;
+  let chapterSummary: HTMLParagraphElement | undefined;
+  let chapterSummaryScrollable = $state(false);
+
+  function updateChapterSummaryScrollable(
+    node: HTMLParagraphElement | undefined = chapterSummary,
+  ) {
+    chapterSummaryScrollable =
+      gameState.mode.type === "dialogue" &&
+      !!node &&
+      node.scrollHeight > node.clientHeight + 1;
+  }
 
   const focusableSelector = [
     "button:not(:disabled)",
@@ -158,6 +174,7 @@
       const activeElement = suppliedFocusOrigin ?? document.activeElement;
       previouslyFocusedElement =
         activeElement instanceof HTMLElement ? activeElement : null;
+      menuEscapeClaimWatermark = escapeClaimWatermark();
       activeMenuPanel = null;
       lastOpenedSubmenu = null;
       open = true;
@@ -200,6 +217,7 @@
 
     activeMenuPanel = null;
     open = false;
+    menuEscapeClaimWatermark = 0;
     const elementToRestore = previouslyFocusedElement;
     previouslyFocusedElement = null;
 
@@ -380,7 +398,7 @@
           // the submenu, honoring "close one layer per Escape" so a player
           // who followed a supporting-record or supersession link returns to
           // the source item instead of being bounced to the root menu.
-          if (closeTopmostEscapeClaim()) {
+          if (closeTopmostEscapeClaim(menuEscapeClaimWatermark)) {
             return;
           }
           closeMenuPanel();
@@ -401,6 +419,12 @@
     return () => {
       window.removeEventListener("keydown", handleKeydown, { capture: true });
     };
+  });
+
+  $effect(() => {
+    void gameState.mode.type;
+    void gameState.chapter.summary;
+    updateChapterSummaryScrollable();
   });
 
   $effect(() => {
@@ -465,10 +489,24 @@
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
         <p
           class="summary"
-          tabindex={gameState.mode.type === "dialogue" ? 0 : undefined}
-          data-dialogue-scroll-region={gameState.mode.type === "dialogue"
+          tabindex={chapterSummaryScrollable ? 0 : undefined}
+          data-dialogue-scroll-region={chapterSummaryScrollable
             ? ""
             : undefined}
+          {@attach (node) => {
+            chapterSummary = node;
+            const update = () => updateChapterSummaryScrollable(node);
+            update();
+            window.addEventListener("resize", update);
+            const observer = new ResizeObserver(update);
+            observer.observe(node);
+            void document.fonts?.ready.then(update, () => {});
+            return () => {
+              window.removeEventListener("resize", update);
+              observer.disconnect();
+              if (chapterSummary === node) chapterSummary = undefined;
+            };
+          }}
         >
           {gameState.chapter.summary}
         </p>

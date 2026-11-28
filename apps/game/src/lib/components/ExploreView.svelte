@@ -102,6 +102,7 @@
     />
   {/key}
 {:else if inv}
+  <MenuTrigger {disabled} onOpen={onOpenGameMenu} />
   <p class="muted">尚未進入任何地點。</p>
 {/if}
 

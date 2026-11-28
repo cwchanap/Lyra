@@ -3,6 +3,7 @@ import {
   claimEscape,
   closeTopmostEscapeClaim,
   escapeClaimed,
+  escapeClaimWatermark,
   resetEscapeCoordinator,
 } from "./escape-coordinator";
 
@@ -27,6 +28,21 @@ describe("escape-coordinator", () => {
     // second was registered last, so it is the topmost claim.
     expect(second).toHaveBeenCalledTimes(1);
     expect(first).not.toHaveBeenCalled();
+  });
+
+  it("closes only claims registered after a watermark when one is supplied", () => {
+    const behind = vi.fn();
+    claimEscape(behind);
+    const watermark = escapeClaimWatermark();
+
+    expect(closeTopmostEscapeClaim(watermark)).toBe(false);
+    expect(behind).not.toHaveBeenCalled();
+
+    const inside = vi.fn();
+    claimEscape(inside);
+    expect(closeTopmostEscapeClaim(watermark)).toBe(true);
+    expect(inside).toHaveBeenCalledOnce();
+    expect(behind).not.toHaveBeenCalled();
   });
 
   it("removes a claim when its release function is called", () => {
