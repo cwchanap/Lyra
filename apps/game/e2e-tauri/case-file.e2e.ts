@@ -3,6 +3,7 @@ import { publicPathForAssetId } from "@lyra/asset-paths";
 import {
   assertInspectedImage,
   assertScreenshotRegionPainted,
+  captureScreenshotNegativeControlFrame,
   dismissAllPendingAcquisitions,
   ensureCaseFileViewport,
   getPackagedGameState,
@@ -232,7 +233,7 @@ describe("Case File packaged flow", () => {
     );
 
     const outputDir = process.env.LYRA_E2E_OUTPUT_DIR ?? process.cwd();
-    const runCrop = (suffix: string) =>
+    const runCrop = (suffix: string, scrollIntoView = false) =>
       assertScreenshotRegionPainted({
         selector: anchors.caseFileRecordImageSelector,
         imageSelector: anchors.caseFileRecordImageSelector,
@@ -244,7 +245,26 @@ describe("Case File packaged flow", () => {
           `case-file-negative-control-${suffix}.png`,
         ),
         insetCssPx: 1,
-        scrollIntoView: true,
+        scrollIntoView,
+      });
+    const captureNegativeFrame = (
+      suffix: string,
+      expectedVisibilityReason: string,
+      scrollIntoView = false,
+    ) =>
+      captureScreenshotNegativeControlFrame({
+        selector: anchors.caseFileRecordImageSelector,
+        imageSelector: anchors.caseFileRecordImageSelector,
+        expectedImageSrc: inspection.sourceUrl,
+        pin: inspection.pin,
+        label: `Case File negative compositor frame (${suffix})`,
+        screenshotPath: path.join(
+          outputDir,
+          `case-file-negative-compositor-${suffix}.png`,
+        ),
+        insetCssPx: 1,
+        scrollIntoView,
+        expectedVisibilityReason,
       });
 
     try {
@@ -256,6 +276,13 @@ describe("Case File packaged flow", () => {
           "linear-gradient(45deg, #ff1144, #11ddff, #ffee00)";
         img.style.opacity = "0";
       }, anchors.caseFileRecordImageSelector);
+
+      const hiddenFrame = await captureNegativeFrame(
+        "opacity-zero",
+        "opacity:0",
+        true,
+      );
+      expect(hiddenFrame.metrics.distinctBuckets).toBeGreaterThanOrEqual(4);
 
       let hiddenError = "";
       try {
@@ -286,6 +313,12 @@ describe("Case File packaged flow", () => {
         document.body.appendChild(cover);
       }, anchors.caseFileRecordImageSelector);
 
+      const occludedFrame = await captureNegativeFrame(
+        "occluded",
+        "occluded-by:div",
+      );
+      expect(occludedFrame.metrics.distinctBuckets).toBeGreaterThanOrEqual(4);
+
       let occludedError = "";
       try {
         await runCrop("occluded");
@@ -314,6 +347,14 @@ describe("Case File packaged flow", () => {
           "linear-gradient(135deg, #22cc66, #cc22aa, #2266ff)";
         document.body.appendChild(cover);
       }, anchors.caseFileRecordImageSelector);
+
+      const pointerEventsNoneFrame = await captureNegativeFrame(
+        "occluded-pointer-events-none",
+        "occluded-by:div",
+      );
+      expect(
+        pointerEventsNoneFrame.metrics.distinctBuckets,
+      ).toBeGreaterThanOrEqual(4);
 
       let pointerEventsNoneError = "";
       try {

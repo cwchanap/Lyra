@@ -46,9 +46,22 @@
       if (placement !== "scene") return;
       const onResize = () => updateOverflow(node);
       window.addEventListener("resize", onResize);
+      // Overflow depends on the chips' content width, not only on the
+      // horizontally flexible .chips box: badges, labels and font metrics can
+      // change scrollWidth while clientWidth stays fixed.
+      const mutations = new MutationObserver(onResize);
+      mutations.observe(node, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+      void document.fonts?.ready.then(onResize, () => {});
       if (typeof ResizeObserver === "undefined") {
         node.classList.add("scrollbar-hidden");
-        return () => window.removeEventListener("resize", onResize);
+        return () => {
+          window.removeEventListener("resize", onResize);
+          mutations.disconnect();
+        };
       }
       const observer = new ResizeObserver(() => {
         updateOverflow(node);
@@ -59,6 +72,7 @@
       observer.observe(node);
       return () => {
         window.removeEventListener("resize", onResize);
+        mutations.disconnect();
         observer.disconnect();
       };
     }}

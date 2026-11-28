@@ -1493,4 +1493,106 @@ describe("assertScreenshotRegionPainted crop identity and capture validity", () 
       }),
     ).rejects.toThrow(/hidden or occluded while the screenshot was pending/);
   });
+
+  it("captures a colorful negative compositor frame while its hidden-image condition stays active", async () => {
+    document.body.innerHTML = `
+      <div class="acquisition-card">
+        <img class="case-file-record-image" src="${EXPECTED_SRC}" style="opacity: 0;">
+      </div>
+    `;
+    const image = document.querySelector<HTMLImageElement>(
+      "img.case-file-record-image",
+    );
+    if (!image) throw new Error("fixture missing image");
+    setCropRect(image, { left: 60, top: 60, width: 100, height: 80 });
+    registerCropPin(image);
+    const saveScreenshot = stubRealProbe(async () =>
+      writeFileSync(screenshotPath, paintedPng(800, 600)),
+    );
+
+    const result = await helpers.captureScreenshotNegativeControlFrame({
+      ...cropInput(),
+      expectedVisibilityReason: "opacity:0",
+    });
+
+    expect(saveScreenshot).toHaveBeenCalledTimes(1);
+    expect(result.metrics.distinctBuckets).toBeGreaterThanOrEqual(4);
+    const written = JSON.parse(
+      readFileSync(screenshotPath.replace(/\.png$/, ".json"), "utf8"),
+    ) as {
+      capturePurpose: string;
+      imageVisibility: { visible: boolean; reason?: string };
+      validatedImageVisibilityAfterCapture: {
+        visible: boolean;
+        reason?: string;
+      };
+    };
+    expect(written.capturePurpose).toBe("negative-compositor-control");
+    expect(written.imageVisibility).toEqual({
+      visible: false,
+      reason: "opacity:0",
+    });
+    expect(written.validatedImageVisibilityAfterCapture).toEqual({
+      visible: false,
+      reason: "opacity:0",
+    });
+  });
+
+  it("refuses to treat a visibly painted frame as negative-control evidence", async () => {
+    document.body.innerHTML = `
+      <div class="acquisition-card">
+        <img class="case-file-record-image" src="${EXPECTED_SRC}">
+      </div>
+    `;
+    const image = document.querySelector<HTMLImageElement>(
+      "img.case-file-record-image",
+    );
+    if (!image) throw new Error("fixture missing image");
+    setCropRect(image, { left: 60, top: 60, width: 100, height: 80 });
+    registerCropPin(image);
+    const saveScreenshot = stubRealProbe();
+
+    await expect(
+      helpers.captureScreenshotNegativeControlFrame({
+        ...cropInput(),
+        expectedVisibilityReason: "opacity:0",
+      }),
+    ).rejects.toThrow(/expected hidden or occluded state/);
+    expect(saveScreenshot).not.toHaveBeenCalled();
+  });
+
+  it("invalidates a negative compositor frame when its hidden condition clears during capture", async () => {
+    document.body.innerHTML = `
+      <div class="acquisition-card">
+        <img class="case-file-record-image" src="${EXPECTED_SRC}" style="opacity: 0;">
+      </div>
+    `;
+    const image = document.querySelector<HTMLImageElement>(
+      "img.case-file-record-image",
+    );
+    if (!image) throw new Error("fixture missing image");
+    setCropRect(image, { left: 60, top: 60, width: 100, height: 80 });
+    registerCropPin(image);
+    stubRealProbe(async () => {
+      image.style.removeProperty("opacity");
+      writeFileSync(screenshotPath, paintedPng(800, 600));
+    });
+
+    await expect(
+      helpers.captureScreenshotNegativeControlFrame({
+        ...cropInput(),
+        expectedVisibilityReason: "opacity:0",
+      }),
+    ).rejects.toThrow(/negative-control visibility state changed/);
+    const invalidation = JSON.parse(
+      readFileSync(
+        screenshotPath.replace(/\.png$/, "-invalidation.json"),
+        "utf8",
+      ),
+    ) as { invalidated: boolean; reason: string };
+    expect(invalidation.invalidated).toBe(true);
+    expect(invalidation.reason).toContain(
+      "negative-control visibility state changed",
+    );
+  });
 });

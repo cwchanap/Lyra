@@ -9,6 +9,56 @@ export const STORY_CLEARED_STORAGE_KEY = "lyra.storyClearedOnce.v1";
 export const DIALOGUE_DRAIN_CAP = 600;
 
 /**
+ * Serializable InvestigationSceneSurface/Explore HUD DOM coupling. Pass this
+ * object into browser.execute callbacks: functions serialized into the page
+ * cannot close over module constants.
+ */
+export const investigationDomSelectors = {
+  sceneNav: {
+    nav: ".explore-hud nav",
+    chips: ".explore-hud .chips",
+    chip: "button",
+    chipsButton: ".explore-hud .chips button",
+    navChip: ".explore-hud nav .chips button",
+    lastChip: "button:last-child",
+    activeChip: "button.active",
+    activeChipLabel: "button.active .label",
+    label: ".label",
+    scrollLeft: '[aria-label="向左捲動地點"]',
+    scrollRight: '[aria-label="向右捲動地點"]',
+    hudSide: ".explore-hud .hud-side",
+    menuTrigger: ".explore-hud [data-game-menu-trigger]",
+  },
+  surface: {
+    stage: ".scene-stage",
+    plane: ".scene-coordinate-plane",
+    hud: ".scene-hud",
+    menuTrigger: ".scene-hud [data-game-menu-trigger]",
+    sceneLabel: ".scene-label",
+    sceneLabelText: ".scene-label strong",
+    progress: ".investigation-progress",
+    primaryObjective: ".primary-objective-hud",
+    primaryObjectiveContent:
+      '.primary-objective-hud [aria-label="主要目標內容"]',
+    primaryObjectiveScopeRulePattern:
+      "\\.primary-objective-hud\\.(svelte-[\\w-]+)",
+    hotspot: "button.hotspot-target",
+    character: "button.character-target",
+    planeHotspot: ".scene-coordinate-plane button.hotspot-target",
+    targets: "button.hotspot-target, button.character-target",
+    targetId: "[data-target-id]",
+    pendingCue: ".target-pending",
+    activePendingCue: "button:not([inert]) .target-pending",
+    backgroundImage: "img.background-image",
+    visibleBackgroundImage:
+      '.surface-shell > img.background-image[data-save-crossfade-state="visible"]',
+    fallbackCount: ".fallback-controls .fallback-toggle .eyebrow",
+    hudOccluders:
+      ".explore-hud nav, .investigation-progress, .primary-objective-hud, .scene-label",
+  },
+} as const;
+
+/**
  * Selectors are plain strings (WDIO classic `$()` does not accept RegExp).
  * Prefer exact aria-label / button text partials that match production a11y.
  */
@@ -34,6 +84,8 @@ export const anchors = {
   deleteManualSlotDialogHeading: (slot: number) => `刪除手動存檔 ${slot}`,
   manualSlotDeleteButtonSelector: (slot: number) =>
     `article[data-slot-type="manual"][data-slot-number="${slot}"] button[aria-label="刪除手動存檔 ${slot}"]`,
+  manualSlotThumbnailImageSelector: (slot: number) =>
+    `article[data-slot-type="manual"][data-slot-number="${slot}"] .thumbnail-frame img`,
   anyManualDeleteButtonSelector:
     'article[data-slot-type="manual"] button.delete, article[data-slot-type="manual"] [aria-label^="刪除手動存檔"]',
   advanceDialogue: "推進對話",
@@ -132,10 +184,7 @@ export const anchors = {
   mapOverviewControl: "返回全景地圖",
   // HPA-852 compact scene navigation: the chip row and its last control,
   // shared by the readiness probe and the trusted pointer input.
-  sceneNav: {
-    chips: ".explore-hud .chips",
-    lastChip: "button:last-child",
-  },
+  sceneNav: investigationDomSelectors.sceneNav,
   firstMapWrapper: "investigation_scene_map_01",
   firstMapDestination: "rain_bell_cafe",
   firstGateSuccessor: "investigation_scene_3",
