@@ -1023,69 +1023,84 @@ async function recordSceneCharacter(id: string): Promise<void> {
   );
   await browser.waitUntil(
     async () =>
-      browser.execute((characterId: string) => {
-        const target = document.querySelector<HTMLElement>(
-          `[data-target-id="${characterId}"]`,
-        );
-        if (!target) return false;
-        const style = getComputedStyle(target);
-        if (
-          style.display === "none" ||
-          style.visibility !== "visible" ||
-          Number.parseFloat(style.opacity || "1") <= 0
-        ) {
-          return false;
-        }
-        const box = target.getBoundingClientRect();
-        if (!(box.width > 0 && box.height > 0)) return false;
-        // Sprite characters render the button while the portrait asset is
-        // still resolving, showing the name alone. Baked characters never
-        // render a preview, so only a pending/loaded preview gates the wait.
-        if (target.querySelector(".portrait-loading")) return false;
-        const preview = target.querySelector(".character-preview-crop");
-        if (!preview) return true;
-        const portrait = preview.querySelector<HTMLImageElement>("img.visible");
-        if (!portrait || !portrait.complete || portrait.naturalWidth <= 0) {
-          return false;
-        }
-        const portraitBox = portrait.getBoundingClientRect();
-        return portraitBox.width > 0 && portraitBox.height > 0;
-      }, id),
+      browser.execute(
+        (
+          characterId: string,
+          loadingSelector: string,
+          previewSelector: string,
+          portraitSelector: string,
+        ) => {
+          const target = document.querySelector<HTMLElement>(
+            `[data-target-id="${characterId}"]`,
+          );
+          if (!target) return false;
+          const style = getComputedStyle(target);
+          if (
+            style.display === "none" ||
+            style.visibility !== "visible" ||
+            Number.parseFloat(style.opacity || "1") <= 0
+          ) {
+            return false;
+          }
+          const box = target.getBoundingClientRect();
+          if (!(box.width > 0 && box.height > 0)) return false;
+          // Sprite characters render the button while the portrait asset is
+          // still resolving, showing the name alone. Baked characters never
+          // render a preview, so only a pending/loaded preview gates the wait.
+          if (target.querySelector(loadingSelector)) return false;
+          const preview = target.querySelector(previewSelector);
+          if (!preview) return true;
+          const portrait =
+            target.querySelector<HTMLImageElement>(portraitSelector);
+          if (!portrait || !portrait.complete || portrait.naturalWidth <= 0) {
+            return false;
+          }
+          const portraitBox = portrait.getBoundingClientRect();
+          return portraitBox.width > 0 && portraitBox.height > 0;
+        },
+        id,
+        anchors.investigationCharacter.loading,
+        anchors.investigationCharacter.preview,
+        anchors.investigationCharacter.portrait,
+      ),
     {
       timeout: 15000,
       timeoutMsg: `${id}: character target did not render with a visible non-empty rect and decoded portrait`,
     },
   );
-  const measurement = await browser.execute((characterId: string) => {
-    const target = document.querySelector<HTMLElement>(
-      `[data-target-id="${characterId}"]`,
-    );
-    const box = target?.getBoundingClientRect();
-    const portrait = target?.querySelector<HTMLImageElement>(
-      ".character-preview-crop img.visible",
-    );
-    const portraitBox = portrait?.getBoundingClientRect();
-    return {
-      viewport: { width: innerWidth, height: innerHeight },
-      target:
-        box && box.width > 0 && box.height > 0
-          ? { x: box.x, y: box.y, width: box.width, height: box.height }
-          : null,
-      portrait:
-        portrait &&
-        portraitBox &&
-        portraitBox.width > 0 &&
-        portraitBox.height > 0
-          ? {
-              x: portraitBox.x,
-              y: portraitBox.y,
-              width: portraitBox.width,
-              height: portraitBox.height,
-              loaded: portrait.complete && portrait.naturalWidth > 0,
-            }
-          : null,
-    };
-  }, id);
+  const measurement = await browser.execute(
+    (characterId: string, portraitSelector: string) => {
+      const target = document.querySelector<HTMLElement>(
+        `[data-target-id="${characterId}"]`,
+      );
+      const box = target?.getBoundingClientRect();
+      const portrait =
+        target?.querySelector<HTMLImageElement>(portraitSelector);
+      const portraitBox = portrait?.getBoundingClientRect();
+      return {
+        viewport: { width: innerWidth, height: innerHeight },
+        target:
+          box && box.width > 0 && box.height > 0
+            ? { x: box.x, y: box.y, width: box.width, height: box.height }
+            : null,
+        portrait:
+          portrait &&
+          portraitBox &&
+          portraitBox.width > 0 &&
+          portraitBox.height > 0
+            ? {
+                x: portraitBox.x,
+                y: portraitBox.y,
+                width: portraitBox.width,
+                height: portraitBox.height,
+                loaded: portrait.complete && portrait.naturalWidth > 0,
+              }
+            : null,
+      };
+    },
+    id,
+    anchors.investigationCharacter.portrait,
+  );
   expect(measurement.target).not.toBeNull();
   const output = process.env.LYRA_E2E_OUTPUT_DIR ?? process.cwd();
   await browser.saveScreenshot(
@@ -2249,10 +2264,10 @@ describe("investigation layout surface", () => {
               type,
               (event) => {
                 const root = document.documentElement;
-                const last =
-                  document.querySelector<HTMLButtonElement>(lastChipSelector);
                 const chips =
                   document.querySelector<HTMLElement>(chipsSelector);
+                const last =
+                  chips?.querySelector<HTMLButtonElement>(lastChipSelector);
                 const lastBounds = last?.getBoundingClientRect();
                 const bounds = chips?.getBoundingClientRect();
                 const events = JSON.parse(
