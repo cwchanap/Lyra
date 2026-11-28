@@ -95,7 +95,7 @@ jobs:
         # Pointer events also require verified target coordinates.
         # A second attempt is allowed only for a safe, cleaned-up failure
         # before any WDIO phase starts; a started phase is not retried here.
-        if: ${{ always() }}
+        if: ${{ !cancelled() }}
         env:
           LYRA_E2E_XVFB_TRUSTED_KEYS: "1"
         run: >-
@@ -103,14 +103,15 @@ jobs:
           --suite gameplay --attempts 2
 
       - name: Run the production journey once
-        # always(): an earlier suite's Red must not skip the journey — its
-        # evidence uploads independently. Opt this step's private
+        # !cancelled(): an earlier suite's Red must not skip the journey — its
+        # evidence uploads independently, while operator cancellation stops it.
+        # Opt this step's private
         # xvfb-run display into the scoped XTEST trusted-keys path (HPA-831
         # production-journey focus segment): xdotool/xprop/xdpyinfo prove
         # display privacy, exact process and window ownership before every
         # key and fail closed on any uncertainty. The smoke job and unopted
         # suites never send OS-global input.
-        if: ${{ always() }}
+        if: ${{ !cancelled() }}
         env:
           LYRA_E2E_XVFB_TRUSTED_KEYS: "1"
         run: >-

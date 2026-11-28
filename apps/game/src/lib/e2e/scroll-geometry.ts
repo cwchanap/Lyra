@@ -34,6 +34,10 @@ export type ImageBinding =
   | { status: "outside-target"; src: string }
   | { status: "bound"; src: string; pin: string };
 
+export type ImageVisibility =
+  | { visible: true }
+  | { visible: false; reason: string };
+
 export type ScrollGeometryProbe = ScrollGeometrySample & {
   viewport: { width: number; height: number };
   devicePixelRatio: number;
@@ -42,6 +46,9 @@ export type ScrollGeometryProbe = ScrollGeometrySample & {
    * crop must measure this rect, not just the wrapper, or an image moved
    * outside its wrapper could still "pass" on unrelated wrapper pixels. */
   imageRect: CssRect | null;
+  /** Computed visibility and non-occlusion verdict for the pinned image when
+   * bound; null otherwise. */
+  imageVisibility: ImageVisibility | null;
 };
 
 /**
@@ -106,11 +113,15 @@ export function probeScrollGeometryDom(
       // The selector/URL now resolves to a different node than the pin.
       imageBinding = { status: "stale", pin };
     } else if (first instanceof HTMLImageElement) {
-      // Image-selector crop: measure the pinned node, never a same-selector
-      // sibling that happens to come first in the DOM.
-      element = pinned;
-      boundImage = pinned;
-      imageBinding = { status: "bound", src: expectedImageSrc, pin };
+      if (!pinned.matches(selector)) {
+        imageBinding = { status: "outside-target", src: expectedImageSrc };
+      } else {
+        // Image-selector crop: measure the pinned node, never a same-selector
+        // sibling that happens to come first in the DOM.
+        element = pinned;
+        boundImage = pinned;
+        imageBinding = { status: "bound", src: expectedImageSrc, pin };
+      }
     } else {
       const targetMatches = document.querySelectorAll(selector).length;
       if (targetMatches > 1) {
@@ -150,16 +161,147 @@ export function probeScrollGeometryDom(
     }
     scrollport = scrollport.parentElement;
   }
+  const elementRect = rectOf(element);
+  const scrollportRect = scrollport ? rectOf(scrollport) : null;
+  const viewportRect: CssRect = {
+    left: 0,
+    top: 0,
+    width: window.innerWidth,
+    height: window.innerHeight,
+  };
+  const boundImageRect = boundImage === null ? null : rectOf(boundImage);
+
+  let imageVisibility: ImageVisibility | null = null;
+  if (boundImage !== null && boundImageRect !== null) {
+    let hiddenReason: string | null = null;
+    let ancestor: Element | null = boundImage;
+    while (ancestor) {
+      const style = getComputedStyle(ancestor);
+      if (style.display === "none") {
+        hiddenReason = "display:none";
+        break;
+      }
+      if (
+        ancestor === boundImage &&
+        style.visibility !== "" &&
+        style.visibility !== "visible"
+      ) {
+        hiddenReason = `visibility:${style.visibility}`;
+        break;
+      }
+      if (style.opacity !== "") {
+        const opacity = Number.parseFloat(style.opacity);
+        if (Number.isFinite(opacity) && opacity <= 0) {
+          hiddenReason = `opacity:${style.opacity}`;
+          break;
+        }
+      }
+      ancestor = ancestor.parentElement;
+    }
+
+    if (hiddenReason === null) {
+      const intersect = (a: CssRect, b: CssRect): CssRect => {
+        const left = Math.max(a.left, b.left);
+        const top = Math.max(a.top, b.top);
+        const right = Math.min(a.left + a.width, b.left + b.width);
+        const bottom = Math.min(a.top + a.height, b.top + b.height);
+        return {
+          left,
+          top,
+          width: Math.max(0, right - left),
+          height: Math.max(0, bottom - top),
+        };
+      };
+      const visibleRect = intersect(
+        intersect(
+          intersect(elementRect, boundImageRect),
+          scrollportRect ?? viewportRect,
+        ),
+        viewportRect,
+      );
+      if (
+        visibleRect.width > 0 &&
+        visibleRect.height > 0 &&
+        (typeof document.elementsFromPoint === "function" ||
+          typeof document.elementFromPoint === "function")
+      ) {
+        const sampleFractions =
+          visibleRect.width > 4 && visibleRect.height > 4
+            ? [
+                [0.5, 0.5],
+                [0.25, 0.25],
+                [0.75, 0.25],
+                [0.25, 0.75],
+                [0.75, 0.75],
+              ]
+            : [[0.5, 0.5]];
+        for (const [fx, fy] of sampleFractions) {
+          const px = visibleRect.left + visibleRect.width * fx;
+          const py = visibleRect.top + visibleRect.height * fy;
+          if (typeof document.elementsFromPoint === "function") {
+            const stack = document.elementsFromPoint(px, py);
+            const boundIndex = stack.indexOf(boundImage);
+            const coverLimit = boundIndex >= 0 ? boundIndex : stack.length;
+            const occluder = stack.slice(0, coverLimit).find((candidate) => {
+              if (
+                candidate === boundImage ||
+                boundImage.contains(candidate) ||
+                candidate.contains(boundImage)
+              ) {
+                return false;
+              }
+              const candidateStyle = getComputedStyle(candidate);
+              if (candidateStyle.visibility === "hidden") return false;
+              if (candidateStyle.opacity !== "") {
+                const candidateOpacity = Number.parseFloat(
+                  candidateStyle.opacity,
+                );
+                if (
+                  Number.isFinite(candidateOpacity) &&
+                  candidateOpacity <= 0
+                ) {
+                  return false;
+                }
+              }
+              return true;
+            });
+            if (occluder) {
+              hiddenReason = `occluded-by:${occluder.tagName.toLowerCase()}`;
+              break;
+            }
+          } else if (typeof document.elementFromPoint === "function") {
+            const top = document.elementFromPoint(px, py);
+            if (
+              top &&
+              top !== boundImage &&
+              !boundImage.contains(top) &&
+              !top.contains(boundImage)
+            ) {
+              hiddenReason = `occluded-by:${top.tagName.toLowerCase()}`;
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    imageVisibility =
+      hiddenReason === null
+        ? { visible: true }
+        : { visible: false, reason: hiddenReason };
+  }
+
   return {
-    rect: rectOf(element),
-    scrollport: scrollport ? rectOf(scrollport) : null,
+    rect: elementRect,
+    scrollport: scrollportRect,
     viewport: {
       width: window.innerWidth,
       height: window.innerHeight,
     },
     devicePixelRatio: window.devicePixelRatio,
     imageBinding,
-    imageRect: boundImage === null ? null : rectOf(boundImage),
+    imageRect: boundImageRect,
+    imageVisibility,
   };
 }
 

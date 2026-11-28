@@ -1,9 +1,16 @@
+import path from "node:path";
+import { publicPathForAssetId } from "@lyra/asset-paths";
 import {
+  assertInspectedImage,
+  assertScreenshotRegionPainted,
   dismissAllPendingAcquisitions,
   ensureCaseFileViewport,
+  getPackagedGameState,
+  inspectImageElement,
   jsClickButtonContaining,
   loadPackagedCheckpoint,
   openGameMenu,
+  releaseImageElementPin,
   resetE2eStorage,
 } from "./helpers";
 import { anchors } from "./production-anchors";
@@ -192,5 +199,120 @@ describe("Case File packaged flow", () => {
           "Case File re-examination did not close the menu and enter dialogue",
       },
     );
+  });
+
+  it("rejects hidden or occluded evidence images even over colorful content in the compositor", async () => {
+    await ensureCaseFileViewport();
+    await loadPackagedCheckpoint("chapter-1-investigation-with-kagami-summary");
+    await dismissAllPendingAcquisitions({ cap: 1 });
+
+    const state = await getPackagedGameState();
+    const record = state.inventory.evidence.find(
+      (item) => item.name === anchors.evidenceName,
+    );
+    expect(record?.imageAssetId).toBeTruthy();
+    const expectedPath = publicPathForAssetId(
+      record!.imageAssetId!,
+      "evidence",
+    );
+
+    await openGameMenu();
+    await jsClickButtonContaining(anchors.caseFileMenuEntry);
+    await jsClickButtonContaining(anchors.caseFileEvidenceTab);
+    await jsClickButtonContaining(anchors.evidenceName);
+
+    const inspection = await inspectImageElement({
+      selector: anchors.caseFileRecordImageSelector,
+      expectedPath,
+      label: "Case File compositor negative control",
+    });
+    assertInspectedImage(
+      inspection.inspection,
+      "Case File compositor negative control",
+    );
+
+    const outputDir = process.env.LYRA_E2E_OUTPUT_DIR ?? process.cwd();
+    const runCrop = (suffix: string) =>
+      assertScreenshotRegionPainted({
+        selector: anchors.caseFileRecordImageSelector,
+        imageSelector: anchors.caseFileRecordImageSelector,
+        expectedImageSrc: inspection.sourceUrl,
+        pin: inspection.pin,
+        label: `Case File negative control (${suffix})`,
+        screenshotPath: path.join(
+          outputDir,
+          `case-file-negative-control-${suffix}.png`,
+        ),
+        insetCssPx: 1,
+        scrollIntoView: true,
+      });
+
+    try {
+      await browser.execute((selector: string) => {
+        const img = document.querySelector<HTMLImageElement>(selector);
+        const parent = img?.parentElement;
+        if (!img || !parent) throw new Error("missing case file image");
+        parent.style.background =
+          "linear-gradient(45deg, #ff1144, #11ddff, #ffee00)";
+        img.style.opacity = "0";
+      }, anchors.caseFileRecordImageSelector);
+
+      let hiddenError = "";
+      try {
+        await runCrop("opacity-zero");
+      } catch (error) {
+        hiddenError = String(error);
+      }
+      expect(hiddenError).toContain("not visibly painted");
+
+      await browser.execute((selector: string) => {
+        const img = document.querySelector<HTMLImageElement>(selector);
+        if (!img) throw new Error("missing case file image");
+        img.style.removeProperty("opacity");
+        const rect = img.getBoundingClientRect();
+        const cover = document.createElement("div");
+        cover.dataset.testOpaqueCover = "1";
+        cover.style.position = "fixed";
+        cover.style.left = `${rect.left}px`;
+        cover.style.top = `${rect.top}px`;
+        cover.style.width = `${rect.width}px`;
+        cover.style.height = `${rect.height}px`;
+        cover.style.zIndex = "9999";
+        cover.style.background =
+          "linear-gradient(135deg, #22cc66, #cc22aa, #2266ff)";
+        document.body.appendChild(cover);
+      }, anchors.caseFileRecordImageSelector);
+
+      let occludedError = "";
+      try {
+        await runCrop("occluded");
+      } catch (error) {
+        occludedError = String(error);
+      }
+      expect(occludedError).toContain("occluded-by:div");
+
+      await browser.execute((selector: string) => {
+        document
+          .querySelectorAll("[data-test-opaque-cover]")
+          .forEach((node) => node.remove());
+        const img = document.querySelector<HTMLImageElement>(selector);
+        img?.parentElement?.style.removeProperty("background");
+      }, anchors.caseFileRecordImageSelector);
+
+      const visibleResult = await runCrop("visible");
+      expect(visibleResult.metrics.distinctBuckets).toBeGreaterThanOrEqual(4);
+    } finally {
+      await browser
+        .execute((selector: string) => {
+          document
+            .querySelectorAll("[data-test-opaque-cover]")
+            .forEach((node) => node.remove());
+          const img = document.querySelector<HTMLImageElement>(selector);
+          img?.style.removeProperty("opacity");
+          img?.parentElement?.style.removeProperty("background");
+        }, anchors.caseFileRecordImageSelector)
+        .catch(() => {});
+      await releaseImageElementPin(inspection.pin).catch(() => {});
+    }
   });
 });
