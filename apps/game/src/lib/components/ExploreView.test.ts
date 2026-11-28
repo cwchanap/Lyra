@@ -183,15 +183,20 @@ describe("ExploreView", () => {
     });
   });
 
-  it("renders muted message when investigation has no current sublocation", () => {
+  it("renders muted message and the game menu when investigation has no current sublocation", async () => {
+    const onOpenGameMenu = vi.fn();
     render(ExploreView, {
       scene: investigationScene(null),
       onInspect: vi.fn(),
       onInterview: vi.fn(),
       onEnterSublocation: vi.fn(),
+      onOpenGameMenu,
     });
 
     expect(screen.getByText("尚未進入任何地點。")).toBeInTheDocument();
+    const trigger = screen.getByRole("button", { name: "遊戲選單" });
+    await userEvent.setup().click(trigger);
+    expect(onOpenGameMenu).toHaveBeenCalledExactlyOnceWith(trigger);
   });
 
   it("renders the city map when the scene is mapped and no sublocation is entered", async () => {

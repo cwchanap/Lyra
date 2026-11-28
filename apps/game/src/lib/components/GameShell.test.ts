@@ -149,6 +149,18 @@ function escapeKeydown(): KeyboardEvent {
   });
 }
 
+function forceScrollable(element: HTMLElement) {
+  Object.defineProperty(element, "scrollHeight", {
+    configurable: true,
+    get: () => 100,
+  });
+  Object.defineProperty(element, "clientHeight", {
+    configurable: true,
+    get: () => 40,
+  });
+  window.dispatchEvent(new Event("resize"));
+}
+
 const activePrimaryObjective: ObjectiveView = {
   id: "objective_follow_witness",
   label: "追查雨夜目擊者",
@@ -271,6 +283,33 @@ describe("GameShell", () => {
     expect(screen.getByText("scoped child")).toBeInTheDocument();
   });
 
+  it("only makes the chapter summary a scroll region while it overflows", async () => {
+    render(GameShellHarness, { gameState: state(), onCloseCase: vi.fn() });
+    const summary = screen.getByText("案件摘要");
+
+    expect(summary).not.toHaveAttribute("tabindex");
+    expect(summary).not.toHaveAttribute("data-dialogue-scroll-region");
+
+    forceScrollable(summary);
+
+    await vi.waitFor(() => {
+      expect(summary).toHaveAttribute("tabindex", "0");
+      expect(summary).toHaveAttribute("data-dialogue-scroll-region", "");
+    });
+  });
+
+  it("disables menu triggers while an overlay claims Escape", async () => {
+    render(GameShellHarness, { gameState: state(), onCloseCase: vi.fn() });
+    const trigger = screen.getByRole("button", { name: "遊戲選單" });
+    expect(trigger).toBeEnabled();
+
+    const release = claimEscape(vi.fn());
+    await vi.waitFor(() => expect(trigger).toBeDisabled());
+
+    release();
+    await vi.waitFor(() => expect(trigger).toBeEnabled());
+  });
+
   it.each([
     {
       name: "dialogue",
@@ -324,7 +363,7 @@ describe("GameShell", () => {
     ],
   ])(
     "does not advance or prevent %s focus with key %s",
-    (_name, key, getRegion) => {
+    async (_name, key, getRegion) => {
       render(GameShellHarness, {
         gameState: state(),
         onCloseCase: vi.fn(),
@@ -340,6 +379,8 @@ describe("GameShell", () => {
       });
 
       const region = getRegion();
+      forceScrollable(region);
+      await vi.waitFor(() => expect(region).toHaveAttribute("tabindex", "0"));
       region.focus();
       expect(document.activeElement).toBe(region);
       const event = new KeyboardEvent("keydown", {
@@ -376,6 +417,8 @@ describe("GameShell", () => {
         textRevealDurationMs: 0,
       });
       const region = getRegion();
+      forceScrollable(region);
+      await vi.waitFor(() => expect(region).toHaveAttribute("tabindex", "0"));
       region.focus();
       expect(document.activeElement).toBe(region);
       await user.keyboard("l");
@@ -904,6 +947,55 @@ describe("GameShell", () => {
       expect(screen.queryByText("menu inventory slot")).not.toBeInTheDocument();
     } catch (error) {
       reportAsyncTestFailure(testName, error);
+    }
+  });
+
+  it("keeps pre-open Escape claims behind a submenu while honoring claims registered inside it", async () => {
+    const trigger = document.createElement("button");
+    trigger.setAttribute("data-interrogation-game-menu", "");
+    document.body.append(trigger);
+    const behindCloser = vi.fn();
+    const releaseBehind = claimEscape(behindCloser);
+    try {
+      const user = userEvent.setup();
+      render(GameShellHarness, {
+        gameState: state(),
+        onCloseCase: vi.fn(),
+        menuContent: "menu inventory slot",
+        gameMenuRequest: {
+          id: 25,
+          returnFocusTo: trigger,
+          allowWhileEscapeClaimed: true,
+        },
+        onGameMenuRequestHandled: vi.fn(),
+      });
+
+      const dialog = await screen.findByRole("dialog", { name: "遊戲選單" });
+      await user.click(
+        within(dialog).getByRole("button", { name: /案件檔案/ }),
+      );
+      expect(
+        await screen.findByRole("dialog", { name: "案件檔案" }),
+      ).toBeInTheDocument();
+
+      const insideCloser = vi.fn();
+      const releaseInside = claimEscape(insideCloser);
+      window.dispatchEvent(escapeKeydown());
+      expect(insideCloser).toHaveBeenCalledOnce();
+      expect(behindCloser).not.toHaveBeenCalled();
+      expect(
+        screen.getByRole("dialog", { name: "案件檔案" }),
+      ).toBeInTheDocument();
+
+      releaseInside();
+      window.dispatchEvent(escapeKeydown());
+      expect(
+        await screen.findByRole("dialog", { name: "遊戲選單" }),
+      ).toBeInTheDocument();
+      expect(behindCloser).not.toHaveBeenCalled();
+    } finally {
+      releaseBehind();
+      trigger.remove();
     }
   });
 

@@ -178,6 +178,100 @@ describe("SublocationNav", () => {
     });
   });
 
+  it("recomputes scene overflow when chip content changes", async () => {
+    const { container, rerender } = render(SublocationNav, {
+      sublocations,
+      currentId: "coffee_shop",
+      onEnter: vi.fn(),
+      placement: "scene",
+      remaining: null,
+    });
+    const chips = container.querySelector<HTMLElement>(".chips")!;
+    let overflowing = false;
+    Object.defineProperty(chips, "clientWidth", {
+      configurable: true,
+      get: () => 300,
+    });
+    Object.defineProperty(chips, "scrollWidth", {
+      configurable: true,
+      get: () => (overflowing ? 400 : 300),
+    });
+    window.dispatchEvent(new Event("resize"));
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "向右捲動地點" }),
+      ).toBeDisabled();
+    });
+
+    overflowing = true;
+    await rerender({
+      sublocations,
+      currentId: "coffee_shop",
+      onEnter: vi.fn(),
+      placement: "scene",
+      remaining: { coffee_shop: 1 },
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "向右捲動地點" }),
+      ).toBeEnabled();
+    });
+  });
+
+  it("recomputes scene overflow once document fonts finish loading", async () => {
+    let resolveFonts: (() => void) | undefined;
+    const fonts = {
+      ready: new Promise<void>((resolve) => {
+        resolveFonts = resolve;
+      }),
+    };
+    const originalFonts = Object.getOwnPropertyDescriptor(document, "fonts");
+    Object.defineProperty(document, "fonts", {
+      configurable: true,
+      value: fonts,
+    });
+    try {
+      const { container } = render(SublocationNav, {
+        sublocations,
+        currentId: "coffee_shop",
+        onEnter: vi.fn(),
+        placement: "scene",
+      });
+      const chips = container.querySelector<HTMLElement>(".chips")!;
+      let overflowing = false;
+      Object.defineProperty(chips, "clientWidth", {
+        configurable: true,
+        get: () => 300,
+      });
+      Object.defineProperty(chips, "scrollWidth", {
+        configurable: true,
+        get: () => (overflowing ? 400 : 300),
+      });
+      window.dispatchEvent(new Event("resize"));
+      await waitFor(() => {
+        expect(
+          screen.getByRole("button", { name: "向右捲動地點" }),
+        ).toBeDisabled();
+      });
+
+      overflowing = true;
+      resolveFonts?.();
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole("button", { name: "向右捲動地點" }),
+        ).toBeEnabled();
+      });
+    } finally {
+      if (originalFonts) {
+        Object.defineProperty(document, "fonts", originalFonts);
+      } else {
+        delete (document as { fonts?: FontFaceSet }).fonts;
+      }
+    }
+  });
+
   it("hides an oversized scrollbar without shrinking the chips", async () => {
     let resize: ResizeObserverCallback | undefined;
     const disconnect = vi.fn();

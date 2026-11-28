@@ -39,7 +39,7 @@ import {
   waitForPackagedGameState,
   xvfbPointerState,
 } from "./helpers";
-import { anchors } from "./production-anchors";
+import { anchors, investigationDomSelectors } from "./production-anchors";
 import { publicPathForAssetId } from "@lyra/asset-paths";
 import type { E2eCheckpointId } from "$lib/e2e/checkpoints";
 import {
@@ -251,20 +251,23 @@ async function enterSublocationThroughNav(
   sceneId: string,
   sublocation: { id: string; label: string },
 ): Promise<void> {
-  const clicked = await browser.execute((chipLabel: string) => {
-    const chip = Array.from(
-      document.querySelectorAll<HTMLButtonElement>(
-        ".explore-hud nav .chips button",
-      ),
-    ).find(
-      (candidate) =>
-        (candidate.querySelector(".label")?.textContent ?? "").trim() ===
-        chipLabel,
-    );
-    if (!chip || chip.disabled) return false;
-    chip.click();
-    return true;
-  }, sublocation.label);
+  const clicked = await browser.execute(
+    (chipLabel: string, dom: typeof investigationDomSelectors) => {
+      const chip = Array.from(
+        document.querySelectorAll<HTMLButtonElement>(dom.sceneNav.navChip),
+      ).find(
+        (candidate) =>
+          (
+            candidate.querySelector(dom.sceneNav.label)?.textContent ?? ""
+          ).trim() === chipLabel,
+      );
+      if (!chip || chip.disabled) return false;
+      chip.click();
+      return true;
+    },
+    sublocation.label,
+    investigationDomSelectors,
+  );
   if (!clicked) {
     throw new Error(
       `sublocation chip ${sublocation.label} (${sublocation.id}) was missing or disabled`,
@@ -280,23 +283,29 @@ async function enterSublocationThroughNav(
   });
   await browser.waitUntil(
     () =>
-      browser.execute((label: string) => {
-        const chips = document.querySelector<HTMLElement>(
-          ".explore-hud .chips",
-        );
-        const active = chips?.querySelector<HTMLElement>("button.active");
-        if (
-          !chips ||
-          !active ||
-          active.querySelector(".label")?.textContent?.trim() !== label
-        )
-          return false;
-        const viewport = chips.getBoundingClientRect();
-        const button = active.getBoundingClientRect();
-        return (
-          button.left >= viewport.left - 1 && button.right <= viewport.right + 1
-        );
-      }, sublocation.label),
+      browser.execute(
+        (label: string, dom: typeof investigationDomSelectors) => {
+          const chips = document.querySelector<HTMLElement>(dom.sceneNav.chips);
+          const active = chips?.querySelector<HTMLElement>(
+            dom.sceneNav.activeChip,
+          );
+          if (
+            !chips ||
+            !active ||
+            active.querySelector(dom.sceneNav.label)?.textContent?.trim() !==
+              label
+          )
+            return false;
+          const viewport = chips.getBoundingClientRect();
+          const button = active.getBoundingClientRect();
+          return (
+            button.left >= viewport.left - 1 &&
+            button.right <= viewport.right + 1
+          );
+        },
+        sublocation.label,
+        investigationDomSelectors,
+      ),
     {
       timeout: 10000,
       timeoutMsg: `Active scene chip ${sublocation.id} did not scroll into view`,
@@ -312,9 +321,11 @@ async function waitForSceneSurface(sublocation: {
   await browser.waitUntil(
     async () =>
       browser.execute(
-        (label: string) =>
-          document.querySelector(".scene-label strong")?.textContent === label,
+        (label: string, dom: typeof investigationDomSelectors) =>
+          document.querySelector(dom.surface.sceneLabelText)?.textContent ===
+          label,
         sublocation.label,
+        investigationDomSelectors,
       ),
     {
       timeout: 15000,
@@ -417,6 +428,7 @@ async function expectHpa853SublocationSurface(
         w: number;
         h: number;
       }>,
+      dom: typeof investigationDomSelectors,
     ): SublocationMeasurement => {
       const box = (rect: DOMRect) => ({
         left: rect.left,
@@ -440,12 +452,12 @@ async function expectHpa853SublocationSurface(
         width: window.innerWidth,
         height: window.innerHeight,
       };
-      const stageElement = document.querySelector(".scene-stage");
-      const planeElement = document.querySelector(".scene-coordinate-plane");
+      const stageElement = document.querySelector(dom.surface.stage);
+      const planeElement = document.querySelector(dom.surface.plane);
       if (!stageElement || !planeElement)
         throw new Error("Scene stage missing");
       const stage = stageElement.getBoundingClientRect();
-      const header = document.querySelector(".scene-hud");
+      const header = document.querySelector(dom.surface.hud);
       if (!header) throw new Error("Scene HUD missing");
       const plane = planeElement.getBoundingClientRect();
       const clipped = (rect: DOMRect): Box => ({
@@ -455,11 +467,11 @@ async function expectHpa853SublocationSurface(
         bottom: Math.min(rect.bottom, stage.bottom),
       });
       const hud = {
-        nav: rectOf(".explore-hud nav"),
-        progress: rectOf(".investigation-progress"),
-        primaryObjective: rectOf(".primary-objective-hud"),
-        sceneLabel: rectOf(".scene-label"),
-        menu: rectOf(".scene-hud [data-game-menu-trigger]"),
+        nav: rectOf(dom.sceneNav.nav),
+        progress: rectOf(dom.surface.progress),
+        primaryObjective: rectOf(dom.surface.primaryObjective),
+        sceneLabel: rectOf(dom.surface.sceneLabel),
+        menu: rectOf(dom.surface.menuTrigger),
       };
       const rowOneHeight = Math.max(
         ...[hud.progress, hud.primaryObjective, hud.sceneLabel, hud.menu].map(
@@ -468,9 +480,7 @@ async function expectHpa853SublocationSurface(
       );
       const authoredById = new Map(authored.map((entry) => [entry.id, entry]));
       const targets: TargetMeasurement[] = Array.from(
-        document.querySelectorAll<HTMLElement>(
-          "button.hotspot-target, button.character-target",
-        ),
+        document.querySelectorAll<HTMLElement>(dom.surface.targets),
       ).map((target) => {
         const id = target.getAttribute("data-target-id") ?? "";
         const rect = target.getBoundingClientRect();
@@ -533,9 +543,7 @@ async function expectHpa853SublocationSurface(
         };
       });
       const projectedLocked: Array<{ id: string; rect: Box }> = [];
-      const template = document.querySelector<HTMLElement>(
-        "button.hotspot-target",
-      );
+      const template = document.querySelector<HTMLElement>(dom.surface.hotspot);
       if (template) {
         const savedStyle = template.getAttribute("style");
         const savedClass = template.className;
@@ -551,9 +559,7 @@ async function expectHpa853SublocationSurface(
         else template.setAttribute("style", savedStyle);
         template.className = savedClass;
       }
-      const fallbackEyebrow = document.querySelector(
-        ".fallback-controls .fallback-toggle .eyebrow",
-      );
+      const fallbackEyebrow = document.querySelector(dom.surface.fallbackCount);
       const fallbackCount =
         fallbackEyebrow === null
           ? null
@@ -573,6 +579,7 @@ async function expectHpa853SublocationSurface(
     },
     lockedStyles,
     authoredLayouts,
+    investigationDomSelectors,
   );
 
   expect(measurement.viewport).toEqual(MINIMUM_WINDOW);
@@ -614,22 +621,33 @@ async function expectHpa853SublocationSurface(
   // HUD presence: nav and scene label always; progress when the auto outro
   // is live; the primary objective is authored-optional and may be absent.
   const missingHud: string[] = [];
-  if (measurement.hud.nav === null) missingHud.push(".explore-hud nav");
-  if (measurement.hud.sceneLabel === null) missingHud.push(".scene-label");
+  if (measurement.hud.nav === null)
+    missingHud.push(investigationDomSelectors.sceneNav.nav);
+  if (measurement.hud.sceneLabel === null)
+    missingHud.push(investigationDomSelectors.surface.sceneLabel);
   if (measurement.hud.menu === null)
     missingHud.push("[data-game-menu-trigger]");
   if (outroTotal > 0 && measurement.hud.progress === null) {
-    missingHud.push(".investigation-progress");
+    missingHud.push(investigationDomSelectors.surface.progress);
   }
   expect(missingHud).toEqual([]);
 
   // Visual occlusion is decided from each HUD element's DOM rectangle,
   // rather than treating the nav bottom as a full-width obstruction.
   const hudCandidates = [
-    { name: ".explore-hud nav", rect: measurement.hud.nav },
-    { name: ".investigation-progress", rect: measurement.hud.progress },
-    { name: ".primary-objective-hud", rect: measurement.hud.primaryObjective },
-    { name: ".scene-label", rect: measurement.hud.sceneLabel },
+    { name: investigationDomSelectors.sceneNav.nav, rect: measurement.hud.nav },
+    {
+      name: investigationDomSelectors.surface.progress,
+      rect: measurement.hud.progress,
+    },
+    {
+      name: investigationDomSelectors.surface.primaryObjective,
+      rect: measurement.hud.primaryObjective,
+    },
+    {
+      name: investigationDomSelectors.surface.sceneLabel,
+      rect: measurement.hud.sceneLabel,
+    },
     { name: "[data-game-menu-trigger]", rect: measurement.hud.menu },
   ];
   const hudRects: Array<{ name: string; rect: Box }> = [];
@@ -727,77 +745,86 @@ async function inspectNamedTarget(
   expectedEvidence: string | null,
 ): Promise<void> {
   const output = process.env.LYRA_E2E_OUTPUT_DIR ?? process.cwd();
-  const selector = `button.hotspot-target[data-target-id="${id}"]`;
+  const selector = `${investigationDomSelectors.surface.hotspot}[data-target-id="${id}"]`;
   await browser.waitUntil(async () => elementExists(selector), {
     timeout: 30000,
     timeoutMsg: `named target ${id} was not visible`,
   });
-  const before = await browser.execute((sel: string) => {
-    const button = document.querySelector<HTMLButtonElement>(sel)!;
-    const box = button.getBoundingClientRect();
-    const plane = button.closest<HTMLElement>(".scene-coordinate-plane")!;
-    const planeRect = plane.getBoundingClientRect();
-    const authored = (target: HTMLElement) => ({
-      x:
-        planeRect.left +
-        (parseFloat(target.style.getPropertyValue("--x")) / 100) *
+  const before = await browser.execute(
+    (sel: string, dom: typeof investigationDomSelectors) => {
+      const button = document.querySelector<HTMLButtonElement>(sel)!;
+      const box = button.getBoundingClientRect();
+      const plane = button.closest<HTMLElement>(dom.surface.plane)!;
+      const planeRect = plane.getBoundingClientRect();
+      const authored = (target: HTMLElement) => ({
+        x:
+          planeRect.left +
+          (parseFloat(target.style.getPropertyValue("--x")) / 100) *
+            planeRect.width,
+        y:
+          planeRect.top +
+          (parseFloat(target.style.getPropertyValue("--y")) / 100) *
+            planeRect.height,
+        width:
+          (parseFloat(target.style.getPropertyValue("--w")) / 100) *
           planeRect.width,
-      y:
-        planeRect.top +
-        (parseFloat(target.style.getPropertyValue("--y")) / 100) *
+        height:
+          (parseFloat(target.style.getPropertyValue("--h")) / 100) *
           planeRect.height,
-      width:
-        (parseFloat(target.style.getPropertyValue("--w")) / 100) *
-        planeRect.width,
-      height:
-        (parseFloat(target.style.getPropertyValue("--h")) / 100) *
-        planeRect.height,
-    });
-    const targetArt = authored(button);
-    const x = Math.floor(targetArt.x + targetArt.width / 2);
-    const y = Math.floor(targetArt.y + targetArt.height / 2);
-    const hit = document.elementFromPoint(x, y);
-    const cues = Array.from(
-      plane.querySelectorAll<HTMLElement>("button.hotspot-target"),
-    ).flatMap((target) => {
-      const cue = target.querySelector<HTMLElement>(".target-pending");
-      if (!cue) return [];
-      const animation = cue.style.animation;
-      cue.style.animation = "none";
-      const rect = cue.getBoundingClientRect();
-      cue.style.animation = animation;
-      return [
-        {
-          id: target.dataset.targetId,
-          authored: authored(target),
-          cue: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+      });
+      const targetArt = authored(button);
+      const x = Math.floor(targetArt.x + targetArt.width / 2);
+      const y = Math.floor(targetArt.y + targetArt.height / 2);
+      const hit = document.elementFromPoint(x, y);
+      const cues = Array.from(
+        plane.querySelectorAll<HTMLElement>(dom.surface.hotspot),
+      ).flatMap((target) => {
+        const cue = target.querySelector<HTMLElement>(dom.surface.pendingCue);
+        if (!cue) return [];
+        const animation = cue.style.animation;
+        cue.style.animation = "none";
+        const rect = cue.getBoundingClientRect();
+        cue.style.animation = animation;
+        return [
+          {
+            id: target.dataset.targetId,
+            authored: authored(target),
+            cue: {
+              x: rect.x,
+              y: rect.y,
+              width: rect.width,
+              height: rect.height,
+            },
+          },
+        ];
+      });
+      document.documentElement.dataset.hpa852TargetClick = "";
+      button.addEventListener(
+        "click",
+        (event) => {
+          document.documentElement.dataset.hpa852TargetClick = JSON.stringify({
+            trusted: event.isTrusted,
+            target: (event.target as Element | null)
+              ?.closest("[data-target-id]")
+              ?.getAttribute("data-target-id"),
+          });
         },
-      ];
-    });
-    document.documentElement.dataset.hpa852TargetClick = "";
-    button.addEventListener(
-      "click",
-      (event) => {
-        document.documentElement.dataset.hpa852TargetClick = JSON.stringify({
-          trusted: event.isTrusted,
-          target: (event.target as Element | null)
-            ?.closest("[data-target-id]")
-            ?.getAttribute("data-target-id"),
-        });
-      },
-      { once: true },
-    );
-    return {
-      viewport: { width: innerWidth, height: innerHeight },
-      rect: { x: box.x, y: box.y, width: box.width, height: box.height },
-      center: { x, y },
-      authored: targetArt,
-      cues,
-      hitTarget:
-        hit?.closest("[data-target-id]")?.getAttribute("data-target-id") ??
-        null,
-    };
-  }, selector);
+        { once: true },
+      );
+      return {
+        viewport: { width: innerWidth, height: innerHeight },
+        rect: { x: box.x, y: box.y, width: box.width, height: box.height },
+        center: { x, y },
+        authored: targetArt,
+        cues,
+        hitTarget:
+          hit?.closest("[data-target-id]")?.getAttribute("data-target-id") ??
+          null,
+      };
+    },
+    selector,
+    investigationDomSelectors,
+  );
   await browser.saveScreenshot(path.join(output, `target-${id}.png`));
   expect(before.hitTarget).toBe(id);
   if (id === "material_kit_list") {
@@ -821,7 +848,7 @@ async function inspectNamedTarget(
   const opted =
     e2eXvfbTrustedKeysEnabled() && isAuthorizedInvestigationPointerId(id);
   if (opted) {
-    await browser.execute(() => {
+    await browser.execute((dom: typeof investigationDomSelectors) => {
       document.documentElement.dataset.hpa852NamedPointerEvents = "[]";
       for (const type of ["pointerdown", "pointerup", "click"]) {
         document.addEventListener(
@@ -836,7 +863,7 @@ async function inspectNamedTarget(
               trusted: observed.isTrusted,
               targetId:
                 (observed.target as Element | null)
-                  ?.closest(".scene-coordinate-plane button.hotspot-target")
+                  ?.closest(dom.surface.planeHotspot)
                   ?.getAttribute("data-target-id") ?? null,
             });
             root.dataset.hpa852NamedPointerEvents = JSON.stringify(events);
@@ -844,7 +871,7 @@ async function inspectNamedTarget(
           { capture: true, once: true },
         );
       }
-    });
+    }, investigationDomSelectors);
     try {
       trustedTransport.push(
         await sendXvfbTrustedInvestigationPointer(id, "move"),
@@ -1252,18 +1279,20 @@ describe("investigation layout surface", () => {
     // The existing five-location checkpoint supplies actual pending controls
     // to exercise both cue variants without adding a checkpoint.
     await loadPackagedCheckpoint("chapter-2-investigation-layout-scene-4");
-    const hotspotSel = "button.hotspot-target";
-    const characterSel = "button.character-target";
+    const hotspotSel = investigationDomSelectors.surface.hotspot;
+    const characterSel = investigationDomSelectors.surface.character;
     await browser.waitUntil(
       async () =>
         browser.execute(
-          (selectors: string[]) =>
+          (selectors: string[], dom: typeof investigationDomSelectors) =>
             selectors.every((selector) =>
               Array.from(document.querySelectorAll(selector)).some(
-                (target) => target.querySelector(".target-pending") !== null,
+                (target) =>
+                  target.querySelector(dom.surface.pendingCue) !== null,
               ),
             ),
           [hotspotSel, characterSel],
+          investigationDomSelectors,
         ),
       {
         timeout: 15000,
@@ -1295,6 +1324,7 @@ describe("investigation layout surface", () => {
           entries: ShippedPlacement[],
           hotspotSelector: string,
           characterSelector: string,
+          dom: typeof investigationDomSelectors,
         ) => {
           const box = (rect: DOMRect) => ({
             left: rect.left,
@@ -1304,7 +1334,7 @@ describe("investigation layout surface", () => {
           });
           const unfinished = (selector: string) =>
             Array.from(document.querySelectorAll<HTMLElement>(selector)).find(
-              (target) => target.querySelector(".target-pending") !== null,
+              (target) => target.querySelector(dom.surface.pendingCue) !== null,
             )!;
           const targets = {
             hotspot: unfinished(hotspotSelector),
@@ -1316,8 +1346,8 @@ describe("investigation layout surface", () => {
             className: target.className,
           }));
           const compactClasses = ["compact", "compact-x", "compact-y"];
-          const stage = document.querySelector(".scene-stage");
-          const plane = document.querySelector(".scene-coordinate-plane");
+          const stage = document.querySelector(dom.surface.stage);
+          const plane = document.querySelector(dom.surface.plane);
           if (!stage || !plane) throw new Error("Scene stage or plane missing");
           const planeRect = plane.getBoundingClientRect();
           const results: Array<{
@@ -1330,7 +1360,9 @@ describe("investigation layout surface", () => {
           }> = [];
           for (const entry of entries) {
             const target = targets[entry.kind];
-            const cue = target.querySelector<HTMLElement>(".target-pending")!;
+            const cue = target.querySelector<HTMLElement>(
+              dom.surface.pendingCue,
+            )!;
             target.setAttribute("style", entry.style);
             // The pulse scales the cue; measure its resting box.
             cue.style.animation = "none";
@@ -1380,6 +1412,7 @@ describe("investigation layout surface", () => {
         placements,
         hotspotSel,
         characterSel,
+        investigationDomSelectors,
       );
 
     const measurements = [await measure()];
@@ -1804,23 +1837,26 @@ describe("investigation layout surface", () => {
 
     // Render the actual component as static test markup with the packaged CSS
     // scope; the checkpoint, backend and story remain unchanged.
-    const scope = await browser.execute(() => {
-      for (const sheet of Array.from(document.styleSheets)) {
-        try {
-          for (const rule of Array.from(sheet.cssRules)) {
-            if (rule instanceof CSSStyleRule) {
-              const match = rule.selectorText.match(
-                /\.primary-objective-hud\.(svelte-[\w-]+)/,
-              );
-              if (match) return match[1];
+    const scope = await browser.execute(
+      (dom: typeof investigationDomSelectors) => {
+        for (const sheet of Array.from(document.styleSheets)) {
+          try {
+            for (const rule of Array.from(sheet.cssRules)) {
+              if (rule instanceof CSSStyleRule) {
+                const match = rule.selectorText.match(
+                  new RegExp(dom.surface.primaryObjectiveScopeRulePattern),
+                );
+                if (match) return match[1];
+              }
             }
+          } catch {
+            // Some WebViews deny CSSOM access to unrelated stylesheets.
           }
-        } catch {
-          // Some WebViews deny CSSOM access to unrelated stylesheets.
         }
-      }
-      return null;
-    });
+        return null;
+      },
+      investigationDomSelectors,
+    );
     if (!scope) throw new Error("Packaged objective CSS scope not found");
     const sourcePath = path.join(
       process.cwd(),
@@ -1848,21 +1884,25 @@ describe("investigation layout surface", () => {
     }
 
     await browser.execute(
-      (fixtureTitle: string, fixtureBody: string) => {
+      (
+        fixtureTitle: string,
+        fixtureBody: string,
+        dom: typeof investigationDomSelectors,
+      ) => {
         const location = document.querySelector<HTMLElement>(
-          ".scene-label strong",
+          dom.surface.sceneLabelText,
         );
         const activeChip = document.querySelector<HTMLElement>(
-          ".explore-hud .chips button.active .label",
+          dom.sceneNav.activeChipLabel,
         );
         const menu = document.querySelector<HTMLElement>(
-          ".explore-hud [data-game-menu-trigger]",
+          dom.sceneNav.menuTrigger,
         );
         if (
           !location ||
           !activeChip ||
           !menu ||
-          document.querySelector(".explore-hud .primary-objective-hud")
+          document.querySelector(dom.surface.primaryObjective)
         ) {
           throw new Error("Unexpected synthetic HUD fixture host");
         }
@@ -1872,12 +1912,13 @@ describe("investigation layout surface", () => {
       },
       title,
       body,
+      investigationDomSelectors,
     );
     await browser.waitUntil(
       () =>
-        browser.execute(() => {
-          const header = document.querySelector(".scene-hud");
-          const stage = document.querySelector(".scene-stage");
+        browser.execute((dom: typeof investigationDomSelectors) => {
+          const header = document.querySelector(dom.surface.hud);
+          const stage = document.querySelector(dom.surface.stage);
           return (
             !!header &&
             !!stage &&
@@ -1886,52 +1927,55 @@ describe("investigation layout surface", () => {
                 stage.getBoundingClientRect().top,
             ) < 1
           );
-        }),
+        }, investigationDomSelectors),
       { timeout: 10000, timeoutMsg: "Synthetic HUD height did not settle" },
     );
-    const fixture = await browser.execute(() => {
-      const location = document.querySelector<HTMLElement>(".scene-label")!;
-      const objectiveRegion = document.querySelector<HTMLElement>(
-        '.primary-objective-hud [aria-label="主要目標內容"]',
-      )!;
-      const header = document.querySelector<HTMLElement>(".scene-hud")!;
-      const stage = document.querySelector<HTMLElement>(".scene-stage")!;
-      const chips = document.querySelector<HTMLElement>(".explore-hud .chips")!;
-      const side = document.querySelector<HTMLElement>(
-        ".explore-hud .hud-side",
-      )!;
-      const nav = chips.closest("nav")!;
-      const region = (element: HTMLElement) => ({
-        text: element.textContent ?? "",
-        clientHeight: element.clientHeight,
-        scrollHeight: element.scrollHeight,
-        tabIndex: element.tabIndex,
-        overflowY: getComputedStyle(element).overflowY,
-      });
-      return {
-        provenance: "synthetic-static-svelte-component-in-packaged-hud",
-        viewport: { width: innerWidth, height: innerHeight },
-        header: header.getBoundingClientRect().height,
-        stage: stage.getBoundingClientRect().height,
-        rowOne: Math.max(
-          location.getBoundingClientRect().height,
-          side.getBoundingClientRect().height,
-        ),
-        rowTwo: nav.getBoundingClientRect().height,
-        location: region(location),
-        objective: region(objectiveRegion),
-        chipTops: Array.from(
-          chips.querySelectorAll("button"),
-          (button) => button.getBoundingClientRect().top,
-        ),
-        chipHeights: Array.from(
-          chips.querySelectorAll("button"),
-          (button) => button.getBoundingClientRect().height,
-        ),
-        chipClientWidth: chips.clientWidth,
-        chipScrollWidth: chips.scrollWidth,
-      };
-    });
+    const fixture = await browser.execute(
+      (dom: typeof investigationDomSelectors) => {
+        const location = document.querySelector<HTMLElement>(
+          dom.surface.sceneLabel,
+        )!;
+        const objectiveRegion = document.querySelector<HTMLElement>(
+          dom.surface.primaryObjectiveContent,
+        )!;
+        const header = document.querySelector<HTMLElement>(dom.surface.hud)!;
+        const stage = document.querySelector<HTMLElement>(dom.surface.stage)!;
+        const chips = document.querySelector<HTMLElement>(dom.sceneNav.chips)!;
+        const side = document.querySelector<HTMLElement>(dom.sceneNav.hudSide)!;
+        const nav = chips.closest("nav")!;
+        const region = (element: HTMLElement) => ({
+          text: element.textContent ?? "",
+          clientHeight: element.clientHeight,
+          scrollHeight: element.scrollHeight,
+          tabIndex: element.tabIndex,
+          overflowY: getComputedStyle(element).overflowY,
+        });
+        return {
+          provenance: "synthetic-static-svelte-component-in-packaged-hud",
+          viewport: { width: innerWidth, height: innerHeight },
+          header: header.getBoundingClientRect().height,
+          stage: stage.getBoundingClientRect().height,
+          rowOne: Math.max(
+            location.getBoundingClientRect().height,
+            side.getBoundingClientRect().height,
+          ),
+          rowTwo: nav.getBoundingClientRect().height,
+          location: region(location),
+          objective: region(objectiveRegion),
+          chipTops: Array.from(
+            chips.querySelectorAll(dom.sceneNav.chip),
+            (button) => button.getBoundingClientRect().top,
+          ),
+          chipHeights: Array.from(
+            chips.querySelectorAll(dom.sceneNav.chip),
+            (button) => button.getBoundingClientRect().height,
+          ),
+          chipClientWidth: chips.clientWidth,
+          chipScrollWidth: chips.scrollWidth,
+        };
+      },
+      investigationDomSelectors,
+    );
     expect(fixture.viewport).toEqual(MINIMUM_WINDOW);
     expect(fixture.header).toBeLessThanOrEqual(150);
     expect(fixture.stage).toBeGreaterThanOrEqual(450);
@@ -1951,24 +1995,29 @@ describe("investigation layout surface", () => {
     await browser.saveScreenshot(
       path.join(outputDir, "synthetic-long-hud-top.png"),
     );
-    const scrolled = await browser.execute(() => {
-      const location = document.querySelector<HTMLElement>(".scene-label")!;
-      const objectiveRegion = document.querySelector<HTMLElement>(
-        '.primary-objective-hud [aria-label="主要目標內容"]',
-      )!;
-      return [location, objectiveRegion].map((element) => {
-        element.focus();
-        const focused = document.activeElement === element;
-        element.scrollTop = element.scrollHeight;
-        return {
-          focused,
-          top: element.scrollTop,
-          reachesEnd:
-            element.scrollTop + element.clientHeight >=
-            element.scrollHeight - 1,
-        };
-      });
-    });
+    const scrolled = await browser.execute(
+      (dom: typeof investigationDomSelectors) => {
+        const location = document.querySelector<HTMLElement>(
+          dom.surface.sceneLabel,
+        )!;
+        const objectiveRegion = document.querySelector<HTMLElement>(
+          dom.surface.primaryObjectiveContent,
+        )!;
+        return [location, objectiveRegion].map((element) => {
+          element.focus();
+          const focused = document.activeElement === element;
+          element.scrollTop = element.scrollHeight;
+          return {
+            focused,
+            top: element.scrollTop,
+            reachesEnd:
+              element.scrollTop + element.clientHeight >=
+              element.scrollHeight - 1,
+          };
+        });
+      },
+      investigationDomSelectors,
+    );
     expect(
       scrolled.every(
         (region) => region.focused && region.top > 0 && region.reachesEnd,
@@ -1994,42 +2043,48 @@ describe("investigation layout surface", () => {
     await browser.waitUntil(
       () =>
         browser.execute(
-          () =>
-            (document.querySelector<HTMLElement>(".explore-hud .chips")
+          (dom: typeof investigationDomSelectors) =>
+            (document.querySelector<HTMLElement>(dom.sceneNav.chips)
               ?.clientHeight ?? 0) >= 44,
+          investigationDomSelectors,
         ),
       { timeout: 10000, timeoutMsg: "Scene-nav chip clipping did not settle" },
     );
-    const nav = await browser.execute(() => {
-      const chips = document.querySelector<HTMLElement>(".explore-hud .chips")!;
-      const buttons = Array.from(chips.querySelectorAll("button"));
-      return {
-        clientWidth: chips.clientWidth,
-        clientHeight: chips.clientHeight,
-        scrollWidth: chips.scrollWidth,
-        scrollbarThickness: chips.offsetHeight - chips.clientHeight,
-        scrollbarCssHeight: getComputedStyle(chips, "::-webkit-scrollbar")
-          .height,
-        scrollbarHidden: chips.classList.contains("scrollbar-hidden"),
-        supportsWebkit: CSS.supports("selector(::-webkit-scrollbar)"),
-        rowHeight: chips.closest("nav")!.getBoundingClientRect().height,
-        stageHeight: document
-          .querySelector<HTMLElement>(".scene-stage")!
-          .getBoundingClientRect().height,
-        tops: buttons.map((button) => button.getBoundingClientRect().top),
-        heights: buttons.map((button) => button.getBoundingClientRect().height),
-        visibleHeights: buttons.map((button) => {
-          const rect = button.getBoundingClientRect();
-          const clip = chips.getBoundingClientRect();
-          return (
-            Math.min(
-              rect.bottom,
-              clip.top + chips.clientTop + chips.clientHeight,
-            ) - Math.max(rect.top, clip.top + chips.clientTop)
-          );
-        }),
-      };
-    });
+    const nav = await browser.execute(
+      (dom: typeof investigationDomSelectors) => {
+        const chips = document.querySelector<HTMLElement>(dom.sceneNav.chips)!;
+        const buttons = Array.from(chips.querySelectorAll(dom.sceneNav.chip));
+        return {
+          clientWidth: chips.clientWidth,
+          clientHeight: chips.clientHeight,
+          scrollWidth: chips.scrollWidth,
+          scrollbarThickness: chips.offsetHeight - chips.clientHeight,
+          scrollbarCssHeight: getComputedStyle(chips, "::-webkit-scrollbar")
+            .height,
+          scrollbarHidden: chips.classList.contains("scrollbar-hidden"),
+          supportsWebkit: CSS.supports("selector(::-webkit-scrollbar)"),
+          rowHeight: chips.closest("nav")!.getBoundingClientRect().height,
+          stageHeight: document
+            .querySelector<HTMLElement>(dom.surface.stage)!
+            .getBoundingClientRect().height,
+          tops: buttons.map((button) => button.getBoundingClientRect().top),
+          heights: buttons.map(
+            (button) => button.getBoundingClientRect().height,
+          ),
+          visibleHeights: buttons.map((button) => {
+            const rect = button.getBoundingClientRect();
+            const clip = chips.getBoundingClientRect();
+            return (
+              Math.min(
+                rect.bottom,
+                clip.top + chips.clientTop + chips.clientHeight,
+              ) - Math.max(rect.top, clip.top + chips.clientTop)
+            );
+          }),
+        };
+      },
+      investigationDomSelectors,
+    );
     expect(nav.tops).toHaveLength(5);
     expect(new Set(nav.tops).size).toBe(1);
     expect(nav.heights.every((height) => height >= 44)).toBe(true);
@@ -2042,29 +2097,32 @@ describe("investigation layout surface", () => {
     }
     expect(nav.scrollWidth).toBeGreaterThan(nav.clientWidth);
     const outputDir = process.env.LYRA_E2E_OUTPUT_DIR ?? process.cwd();
-    const controls = await browser.execute(() => {
-      const chips = document.querySelector<HTMLElement>(".explore-hud .chips")!;
-      const nav = chips.closest("nav")!;
-      const left = nav.querySelector<HTMLButtonElement>(
-        '[aria-label="向左捲動地點"]',
-      )!;
-      const right = nav.querySelector<HTMLButtonElement>(
-        '[aria-label="向右捲動地點"]',
-      )!;
-      chips.scrollLeft = 0;
-      const start = chips.scrollLeft;
-      right.click();
-      const forward = chips.scrollLeft;
-      left.click();
-      return {
-        start,
-        forward,
-        back: chips.scrollLeft,
-        left: left.getBoundingClientRect().toJSON(),
-        right: right.getBoundingClientRect().toJSON(),
-        input: "synthetic DOM click",
-      };
-    });
+    const controls = await browser.execute(
+      (dom: typeof investigationDomSelectors) => {
+        const chips = document.querySelector<HTMLElement>(dom.sceneNav.chips)!;
+        const nav = chips.closest("nav")!;
+        const left = nav.querySelector<HTMLButtonElement>(
+          dom.sceneNav.scrollLeft,
+        )!;
+        const right = nav.querySelector<HTMLButtonElement>(
+          dom.sceneNav.scrollRight,
+        )!;
+        chips.scrollLeft = 0;
+        const start = chips.scrollLeft;
+        right.click();
+        const forward = chips.scrollLeft;
+        left.click();
+        return {
+          start,
+          forward,
+          back: chips.scrollLeft,
+          left: left.getBoundingClientRect().toJSON(),
+          right: right.getBoundingClientRect().toJSON(),
+          input: "synthetic DOM click",
+        };
+      },
+      investigationDomSelectors,
+    );
     expect(controls.forward).toBeGreaterThan(controls.start);
     expect(controls.back).toBeLessThan(controls.forward);
     for (const rect of [controls.left, controls.right]) {
@@ -2095,8 +2153,8 @@ describe("investigation layout surface", () => {
       );
       this.skip();
     }
-    await browser.execute(() => {
-      const chips = document.querySelector<HTMLElement>(".explore-hud .chips")!;
+    await browser.execute((dom: typeof investigationDomSelectors) => {
+      const chips = document.querySelector<HTMLElement>(dom.sceneNav.chips)!;
       chips.scrollLeft = 0;
       document.documentElement.dataset.hpa852Wheels = "[]";
       document.addEventListener(
@@ -2115,13 +2173,11 @@ describe("investigation layout surface", () => {
         },
         { capture: true },
       );
-    });
+    }, investigationDomSelectors);
     const wheelState = () =>
-      browser.execute(() => {
-        const chips = document.querySelector<HTMLElement>(
-          ".explore-hud .chips",
-        )!;
-        const last = chips.querySelector<HTMLElement>("button:last-child")!;
+      browser.execute((dom: typeof investigationDomSelectors) => {
+        const chips = document.querySelector<HTMLElement>(dom.sceneNav.chips)!;
+        const last = chips.querySelector<HTMLElement>(dom.sceneNav.lastChip)!;
         const bounds = chips.getBoundingClientRect();
         const lastBounds = last.getBoundingClientRect();
         return {
@@ -2138,7 +2194,7 @@ describe("investigation layout surface", () => {
             lastBounds.left >= bounds.left - 1 &&
             lastBounds.right <= bounds.right + 1,
         };
-      });
+      }, investigationDomSelectors);
     let pointerError = "";
     const transport: Array<
       Awaited<ReturnType<typeof sendXvfbTrustedSceneNavPointer>>
@@ -2404,9 +2460,9 @@ describe("investigation layout surface", () => {
     }
     await loadPackagedCheckpoint("chapter-2-investigation-layout-scene-4");
     await ensureMinimumWindowViewport();
-    await browser.execute(() => {
-      const chips = document.querySelector<HTMLElement>(".explore-hud .chips")!;
-      const first = chips.querySelector<HTMLButtonElement>("button")!;
+    await browser.execute((dom: typeof investigationDomSelectors) => {
+      const chips = document.querySelector<HTMLElement>(dom.sceneNav.chips)!;
+      const first = chips.querySelector<HTMLButtonElement>(dom.sceneNav.chip)!;
       chips.scrollLeft = 0;
       first.focus();
       document.documentElement.dataset.hpa852Keys = "[]";
@@ -2420,7 +2476,7 @@ describe("investigation layout surface", () => {
             targetIndex: number;
           }>;
           const buttons = Array.from(
-            document.querySelectorAll(".explore-hud .chips button"),
+            document.querySelectorAll(dom.sceneNav.chipsButton),
           );
           events.push({
             key: event.key,
@@ -2434,13 +2490,11 @@ describe("investigation layout surface", () => {
         },
         { capture: true },
       );
-    });
+    }, investigationDomSelectors);
     const keyboardState = () =>
-      browser.execute(() => {
-        const chips = document.querySelector<HTMLElement>(
-          ".explore-hud .chips",
-        )!;
-        const buttons = Array.from(chips.querySelectorAll("button"));
+      browser.execute((dom: typeof investigationDomSelectors) => {
+        const chips = document.querySelector<HTMLElement>(dom.sceneNav.chips)!;
+        const buttons = Array.from(chips.querySelectorAll(dom.sceneNav.chip));
         const bounds = chips.getBoundingClientRect();
         const last = buttons[buttons.length - 1]!.getBoundingClientRect();
         return {
@@ -2458,7 +2512,7 @@ describe("investigation layout surface", () => {
             targetIndex: number;
           }>,
         };
-      });
+      }, investigationDomSelectors);
     let keyboard = await keyboardState();
     expect(keyboard.activeIndex).toBe(0);
     let keyError = "";
@@ -2635,8 +2689,9 @@ describe("investigation layout surface", () => {
       expect(investigation.visibleSublocations.length).toBe(expectedChips);
       expect(
         await browser.execute(
-          () =>
-            document.querySelectorAll(".explore-hud nav .chips button").length,
+          (dom: typeof investigationDomSelectors) =>
+            document.querySelectorAll(dom.sceneNav.navChip).length,
+          investigationDomSelectors,
         ),
       ).toBe(expectedChips);
 
@@ -2706,15 +2761,18 @@ describe("investigation layout surface", () => {
     expect(investigation.visibleSublocations.length).toBe(5);
     expect(
       await browser.execute(
-        () =>
-          document.querySelectorAll(".explore-hud nav .chips button").length,
+        (dom: typeof investigationDomSelectors) =>
+          document.querySelectorAll(dom.sceneNav.navChip).length,
+        investigationDomSelectors,
       ),
     ).toBe(5);
-    const chipTops = await browser.execute(() =>
-      Array.from(
-        document.querySelectorAll(".explore-hud nav .chips button"),
-        (chip) => chip.getBoundingClientRect().top,
-      ),
+    const chipTops = await browser.execute(
+      (dom: typeof investigationDomSelectors) =>
+        Array.from(
+          document.querySelectorAll(dom.sceneNav.navChip),
+          (chip) => chip.getBoundingClientRect().top,
+        ),
+      investigationDomSelectors,
     );
     expect(new Set(chipTops).size).toBe(1);
 
@@ -2724,17 +2782,22 @@ describe("investigation layout surface", () => {
     for (const sublocation of investigation.visibleSublocations) {
       if (sublocation.id !== investigation.currentSublocationId) {
         if (sublocation.id === "police_review_van") {
-          const hidden = await browser.execute(() => {
-            const chips = document.querySelector<HTMLElement>(
-              ".explore-hud .chips",
-            )!;
-            chips.scrollLeft = 0;
-            const last = chips.querySelector<HTMLElement>("button:last-child")!;
-            return (
-              last.getBoundingClientRect().right >
-              chips.getBoundingClientRect().right
-            );
-          });
+          const hidden = await browser.execute(
+            (dom: typeof investigationDomSelectors) => {
+              const chips = document.querySelector<HTMLElement>(
+                dom.sceneNav.chips,
+              )!;
+              chips.scrollLeft = 0;
+              const last = chips.querySelector<HTMLElement>(
+                dom.sceneNav.lastChip,
+              )!;
+              return (
+                last.getBoundingClientRect().right >
+                chips.getBoundingClientRect().right
+              );
+            },
+            investigationDomSelectors,
+          );
           expect(hidden).toBe(true);
         }
         await enterSublocationThroughNav(sceneId, sublocation);
@@ -2825,11 +2888,13 @@ describe("investigation layout surface", () => {
         throw new Error("Not investigating");
       const scene = state.scene;
       let currentSublocationId = scene.currentSublocationId;
-      const chipTops = await browser.execute(() =>
-        Array.from(
-          document.querySelectorAll(".explore-hud nav .chips button"),
-          (chip) => chip.getBoundingClientRect().top,
-        ),
+      const chipTops = await browser.execute(
+        (dom: typeof investigationDomSelectors) =>
+          Array.from(
+            document.querySelectorAll(dom.sceneNav.navChip),
+            (chip) => chip.getBoundingClientRect().top,
+          ),
+        investigationDomSelectors,
       );
       expect(chipTops).toHaveLength(4);
       expect(new Set(chipTops).size).toBe(1);
@@ -2846,75 +2911,81 @@ describe("investigation layout surface", () => {
         await waitForSceneSurface(sublocation);
         await browser.waitUntil(
           () =>
-            browser.execute((id: string) => {
-              const image = document.querySelector<HTMLImageElement>(
-                `img.background-image[src*="/${id}.png"]`,
-              );
-              return !!image && image.complete && image.naturalWidth > 0;
-            }, face.id),
+            browser.execute(
+              (id: string, dom: typeof investigationDomSelectors) => {
+                const image = document.querySelector<HTMLImageElement>(
+                  `${dom.surface.backgroundImage}[src*="/${id}.png"]`,
+                );
+                return !!image && image.complete && image.naturalWidth > 0;
+              },
+              face.id,
+              investigationDomSelectors,
+            ),
           { timeout: 30000, timeoutMsg: `Background ${face.id} did not load` },
         );
-        const measurement = await browser.execute((bounds) => {
-          const image = document.querySelector<HTMLImageElement>(
-            `img.background-image[src*="/${bounds.id}.png"]`,
-          );
-          if (!image) throw new Error(`Background ${bounds.id} missing`);
-          const rect = image.getBoundingClientRect();
-          const scale = Math.min(
-            rect.width / image.naturalWidth,
-            rect.height / image.naturalHeight,
-          );
-          const width = image.naturalWidth * scale;
-          const height = image.naturalHeight * scale;
-          const left = rect.left + (rect.width - width) / 2;
-          const top = rect.top + (rect.height - height) / 2;
-          const faceRect = {
-            left: left + bounds.left * width,
-            top: top + bounds.top * height,
-            right: left + bounds.right * width,
-            bottom: top + bounds.bottom * height,
-          };
-          const hud = Array.from(
-            document.querySelectorAll(
-              ".explore-hud nav, .investigation-progress, .primary-objective-hud, .scene-label",
-            ),
-            (element) => {
-              const box = element.getBoundingClientRect();
-              return {
-                left: box.left,
-                top: box.top,
-                right: box.right,
-                bottom: box.bottom,
-              };
-            },
-          );
-          const panel = document.querySelector(".scene-hud");
-          if (panel) {
-            const background = getComputedStyle(panel).backgroundColor;
-            if (
-              background !== "transparent" &&
-              background !== "rgba(0, 0, 0, 0)"
-            ) {
-              const box = panel.getBoundingClientRect();
-              hud.push({
-                left: box.left,
-                top: box.top,
-                right: box.right,
-                bottom: box.bottom,
-              });
+        const measurement = await browser.execute(
+          (bounds, dom: typeof investigationDomSelectors) => {
+            const image = document.querySelector<HTMLImageElement>(
+              `${dom.surface.backgroundImage}[src*="/${bounds.id}.png"]`,
+            );
+            if (!image) throw new Error(`Background ${bounds.id} missing`);
+            const rect = image.getBoundingClientRect();
+            const scale = Math.min(
+              rect.width / image.naturalWidth,
+              rect.height / image.naturalHeight,
+            );
+            const width = image.naturalWidth * scale;
+            const height = image.naturalHeight * scale;
+            const left = rect.left + (rect.width - width) / 2;
+            const top = rect.top + (rect.height - height) / 2;
+            const faceRect = {
+              left: left + bounds.left * width,
+              top: top + bounds.top * height,
+              right: left + bounds.right * width,
+              bottom: top + bounds.bottom * height,
+            };
+            const hud = Array.from(
+              document.querySelectorAll(dom.surface.hudOccluders),
+              (element) => {
+                const box = element.getBoundingClientRect();
+                return {
+                  left: box.left,
+                  top: box.top,
+                  right: box.right,
+                  bottom: box.bottom,
+                };
+              },
+            );
+            const panel = document.querySelector(dom.surface.hud);
+            if (panel) {
+              const background = getComputedStyle(panel).backgroundColor;
+              if (
+                background !== "transparent" &&
+                background !== "rgba(0, 0, 0, 0)"
+              ) {
+                const box = panel.getBoundingClientRect();
+                hud.push({
+                  left: box.left,
+                  top: box.top,
+                  right: box.right,
+                  bottom: box.bottom,
+                });
+              }
             }
-          }
-          return {
-            face: faceRect,
-            image: {
-              left: rect.left,
-              top: rect.top,
-              right: rect.right,
-              bottom: rect.bottom,
-            },
-            hud,
-          };
-        }, face);
+            return {
+              face: faceRect,
+              image: {
+                left: rect.left,
+                top: rect.top,
+                right: rect.right,
+                bottom: rect.bottom,
+              },
+              hud,
+            };
+          },
+          face,
+          investigationDomSelectors,
+        );
         expect(measurement.face.left).toBeGreaterThanOrEqual(
           measurement.image.left,
         );
