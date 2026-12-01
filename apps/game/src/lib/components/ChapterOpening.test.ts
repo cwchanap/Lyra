@@ -426,6 +426,31 @@ describe("ChapterOpening", () => {
     expect(mocks.releaseOpeningUrl).toHaveBeenCalledWith(READY_URL);
   });
 
+  it("releases a Blob URL that resolves after unmount exactly once without assigning it", async () => {
+    // Deferred resolution: unmount happens while the promise is still
+    // pending, so only the late-result cleanup can release the URL.
+    let resolveUrl!: (url: string | null) => void;
+    mocks.resolveOpeningUrl.mockImplementation(
+      () =>
+        new Promise<string | null>((resolve) => {
+          resolveUrl = resolve;
+        }),
+    );
+    const rendered = render(ChapterOpening, { chapterId: "chapter_1" });
+    const player = rendered.component as unknown as PlayerExports;
+    const video = rendered.container.querySelector("video") as HTMLVideoElement;
+
+    rendered.unmount();
+
+    resolveUrl(READY_URL);
+    await vi.waitFor(() =>
+      expect(mocks.releaseOpeningUrl).toHaveBeenCalledTimes(1),
+    );
+    expect(mocks.releaseOpeningUrl).toHaveBeenCalledWith(READY_URL);
+    expect(video.getAttribute("src")).toBeNull();
+    expect(player.isReady()).toBe(false);
+  });
+
   it("resolves every play() caller from the single active request and stays idempotent", async () => {
     mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
     const { player, video } = renderPlayer();

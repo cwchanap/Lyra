@@ -6,8 +6,9 @@
 //    object URL; non-allowlisted chapters, packaged E2E builds and fetch or
 //    resolution failures all fail open with `null` (design §3: no Vite
 //    fallback, no broad filesystem scope).
-// 2. The releaser — a resolved Blob URL is revoked exactly once; anything
-//    else is ignored.
+// 2. The releaser — a resolved Blob URL is revoked exactly once; `null` is
+//    ignored and any other string is delegated to `URL.revokeObjectURL`,
+//    whose specified behavior for a non-Blob URL is a no-op.
 // 3. The on-disk file set — the tracked `resources/openings/*.mp4` files
 //    must match the allowlist exactly (missing, misnamed or unlisted files
 //    fail CI before any packaging happens, design F2).
@@ -148,8 +149,10 @@ describe("resolveOpeningUrl", () => {
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
 
-  it("fails open with null and a single warning on a non-ok response or a rejected fetch", async () => {
-    // Fresh module copy so the module-level warn-once flag starts unset.
+  // Each failure mode runs as the FIRST failure in a fresh module copy so
+  // its own warn-once warning is observed; an earlier failure would consume
+  // the flag and mask a silently-unwarned mode.
+  it("fails open with null and a single warning when a non-ok response is the first failure", async () => {
     vi.resetModules();
     const fresh = await import("./opening");
     mocks.resolveResource.mockResolvedValue("/res/openings/chapter_1.mp4");
@@ -164,12 +167,40 @@ describe("resolveOpeningUrl", () => {
         blob: () => Promise.resolve(new Blob()),
       });
       await expect(fresh.resolveOpeningUrl("chapter_1")).resolves.toBeNull();
-
-      mocks.fetch.mockRejectedValueOnce(new Error("network down"));
-      await expect(fresh.resolveOpeningUrl("chapter_1")).resolves.toBeNull();
-
       expect(warn).toHaveBeenCalledTimes(1);
       expect(URL.createObjectURL).not.toHaveBeenCalled();
+
+      // Warn-once: a later failure of the other kind stays silent.
+      mocks.fetch.mockRejectedValueOnce(new Error("network down"));
+      await expect(fresh.resolveOpeningUrl("chapter_1")).resolves.toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("fails open with null and a single warning when a rejected fetch is the first failure", async () => {
+    vi.resetModules();
+    const fresh = await import("./opening");
+    mocks.resolveResource.mockResolvedValue("/res/openings/chapter_1.mp4");
+    mocks.convertFileSrc.mockReturnValue(
+      "asset://localhost/openings/chapter_1.mp4",
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      mocks.fetch.mockRejectedValueOnce(new Error("network down"));
+      await expect(fresh.resolveOpeningUrl("chapter_1")).resolves.toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(URL.createObjectURL).not.toHaveBeenCalled();
+
+      // Warn-once: a later failure of the other kind stays silent.
+      mocks.fetch.mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        blob: () => Promise.resolve(new Blob()),
+      });
+      await expect(fresh.resolveOpeningUrl("chapter_1")).resolves.toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
     } finally {
       warn.mockRestore();
     }
@@ -196,5 +227,16 @@ describe("releaseOpeningUrl", () => {
 
     releaseOpeningUrl(null);
     expect(vi.mocked(URL.revokeObjectURL)).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a non-Blob string by delegating it to revokeObjectURL's specified no-op", () => {
+    // The resolver only ever produces Blob URLs, but the ignore contract
+    // covers other strings too: they are handed to URL.revokeObjectURL,
+    // whose specified behavior for a non-Blob URL is a no-op.
+    expect(() => releaseOpeningUrl("res/openings/chapter_1.mp4")).not.toThrow();
+    expect(vi.mocked(URL.revokeObjectURL)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(URL.revokeObjectURL)).toHaveBeenCalledWith(
+      "res/openings/chapter_1.mp4",
+    );
   });
 });
