@@ -156,10 +156,13 @@
     raf = window.requestAnimationFrame(draw);
 
     let focusIndex = 0;
+    // The arrow-key cycle covers every menu card plus the footer replay
+    // entry (HPA-274): it is the last selectable item, and the only
+    // keyboard path when native button Tab traversal is off (macOS).
     const cards = () =>
       Array.from(
         document.querySelectorAll<HTMLButtonElement>(
-          ".lyra-menu .card:not(:disabled)",
+          ".lyra-menu .card:not(:disabled), .lyra-menu .footer-center .replay:not(:disabled)",
         ),
       );
     const focusCard = (n: number, preventScroll = false) => {

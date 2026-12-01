@@ -4137,6 +4137,14 @@ describe("+page chapter-opening replay slice", () => {
     return video as HTMLVideoElement;
   }
 
+  // Real engines set `ended` before firing the ended event; jsdom keeps the
+  // flag false forever, so mark the state before dispatching.
+  function endPlayback(): void {
+    const video = titleVideo();
+    Object.defineProperty(video, "ended", { value: true, configurable: true });
+    video.dispatchEvent(new Event("ended"));
+  }
+
   it("suspends menu audio before the video starts, plays inert, then resumes on completion", async () => {
     const replay = await startReplay();
 
@@ -4154,7 +4162,7 @@ describe("+page chapter-opening replay slice", () => {
     expect(document.querySelector<HTMLElement>(".lyra-menu")?.inert).toBe(true);
     expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(1);
 
-    titleVideo().dispatchEvent(new Event("ended"));
+    endPlayback();
 
     await waitFor(() => {
       expect(activeOverlay()).toBeNull();
@@ -4185,12 +4193,79 @@ describe("+page chapter-opening replay slice", () => {
     expect(pauseMock).toHaveBeenCalledTimes(1);
   });
 
-  it("restores focus to the replay entry after playback completes", async () => {
+  it("restores replay focus only after the DOM update removed the menu inert", async () => {
     const replay = await startReplay();
 
-    titleVideo().dispatchEvent(new Event("ended"));
+    // Real browsers reject .focus() on an inert descendant; record the
+    // menu's inert state at the exact moment the restore focuses.
+    let inertAtFocus: boolean | null = null;
+    const focusSpy = vi.spyOn(replay, "focus");
+    focusSpy.mockImplementation(function (
+      this: HTMLElement,
+      ...args: Parameters<typeof replay.focus>
+    ) {
+      inertAtFocus =
+        document.querySelector<HTMLElement>(".lyra-menu")?.inert ?? null;
+      HTMLElement.prototype.focus.apply(this, args);
+    });
+
+    endPlayback();
+
+    // Synchronous tail of the ended dispatch: the state flip has not been
+    // flushed yet — inert still on, focus not yet restored.
+    expect(document.querySelector<HTMLElement>(".lyra-menu")?.inert).toBe(true);
+    expect(focusSpy).not.toHaveBeenCalled();
 
     await waitFor(() => expect(replay).toHaveFocus());
+    expect(inertAtFocus).toBe(false);
+  });
+
+  it("routes overlay Tab through the title capture handler without a second global listener", async () => {
+    mockTitleCommands();
+    const user = userEvent.setup();
+    render(Page);
+    const replay = await screen.findByRole("button", {
+      name: "重看開場動畫",
+    });
+    await waitFor(() =>
+      expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(1),
+    );
+    await waitForStoreSettled();
+
+    const added = vi.spyOn(window, "addEventListener");
+    await user.click(replay);
+    await waitFor(() => expect(activeOverlay()).not.toBeNull());
+
+    // Activation must not add a second global keydown listener: the Tab
+    // trap reuses the title window's existing capture keydown.
+    expect(added.mock.calls.filter(([type]) => type === "keydown")).toEqual([]);
+
+    // ...and Tab is still trapped through that routing.
+    const skip = screen.getByRole("button", { name: /跳過/ });
+    skip.focus();
+    const tab = new KeyboardEvent("keydown", {
+      key: "Tab",
+      cancelable: true,
+      bubbles: true,
+    });
+    window.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(skip);
+
+    fireEvent.click(skip);
+    await waitFor(() => expect(activeOverlay()).toBeNull());
+
+    // Inactive again: the routed handler must not trap — the title's own
+    // key routing stays untouched and the menu is reachable again.
+    const tabAfter = new KeyboardEvent("keydown", {
+      key: "Tab",
+      cancelable: true,
+      bubbles: true,
+    });
+    window.dispatchEvent(tabAfter);
+    expect(tabAfter.defaultPrevented).toBe(false);
+    const menuRoot = document.querySelector<HTMLElement>(".lyra-menu");
+    expect(menuRoot?.inert).toBe(false);
   });
 
   it("aborts the pending request without side effects when the page unmounts", async () => {

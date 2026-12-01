@@ -137,6 +137,41 @@ describe("MainMenu", () => {
     expect(onReplay).toHaveBeenCalledTimes(1);
   });
 
+  // The arrow-key cycle must include the footer replay entry (it has no
+  // .card class, and macOS WebKit can have native button Tab traversal
+  // disabled — the arrows are its keyboard path).
+  it("reaches the replay entry with the arrow cycle and activates it from the keyboard", async () => {
+    const user = userEvent.setup();
+    const onReplay = vi.fn();
+    stubWeatherCanvasContext();
+    render(MainMenu, {
+      onNewGame: vi.fn(),
+      onExit: vi.fn(),
+      onReplay,
+    });
+
+    const newGame = screen.getByRole("button", { name: "開始新遊戲" });
+    const exit = screen.getByRole("button", { name: /結束偵查/ });
+    const replay = screen.getByRole("button", { name: "重看開場動畫" });
+
+    exit.focus();
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", cancelable: true }),
+    );
+    expect(document.activeElement).toBe(replay);
+
+    // The cycle wraps from the replay entry back to the first selection.
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", cancelable: true }),
+    );
+    expect(document.activeElement).toBe(newGame);
+
+    // Keyboard activation (Space on the focused native button).
+    replay.focus();
+    await user.keyboard(" ");
+    expect(onReplay).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps the canonical card order with the replay entry last keyboard-reachable", () => {
     render(MainMenu, {
       onNewGame: vi.fn(),
