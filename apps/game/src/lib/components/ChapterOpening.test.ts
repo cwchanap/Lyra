@@ -90,6 +90,7 @@ function markMetadataLoaded(
 
 let playSpy: MockInstance<typeof HTMLMediaElement.prototype.play>;
 let pauseSpy: MockInstance<typeof HTMLMediaElement.prototype.pause>;
+let loadSpy: MockInstance<typeof HTMLMediaElement.prototype.load>;
 
 beforeAll(() => {
   playSpy = vi
@@ -98,7 +99,9 @@ beforeAll(() => {
   pauseSpy = vi
     .spyOn(HTMLMediaElement.prototype, "pause")
     .mockImplementation(() => {});
-  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  loadSpy = vi
+    .spyOn(HTMLMediaElement.prototype, "load")
+    .mockImplementation(() => {});
 });
 
 describe("ChapterOpening", () => {
@@ -296,6 +299,46 @@ describe("ChapterOpening", () => {
       configurable: true,
     });
     video.dispatchEvent(new Event("error"));
+    await expect(second).resolves.toBe("completed");
+  });
+
+  it("resets an already-failed element on explicit replay so B gets a fresh load, not the consumed error", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { player, video, container } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+
+    // Replay A hits a fatal decode error; its `error` event delivers and the
+    // fail-open finish consumes the element's only error event.
+    const first = player.play("chapter_1");
+    Object.defineProperty(video, "error", {
+      value: { code: 3, message: "A decode failure" },
+      configurable: true,
+    });
+    video.dispatchEvent(new Event("error"));
+    await expect(first).resolves.toBe("completed");
+    expect(container.querySelector(".opening-overlay.active")).toBeNull();
+
+    // Replay B starts on the same element. A decode/network failure ends the
+    // media pipeline: the new play() neither rejects (only unsupported-source
+    // selection failures reject) nor ever fires another error event, so B
+    // would sit open on the dead load until Skip. The explicit replay must
+    // reset the errored element (load()) synchronously, before the play()
+    // call, in the same click stack.
+    playSpy.mockClear();
+    loadSpy.mockClear();
+    const second = player.play("chapter_1");
+    expect(loadSpy).toHaveBeenCalledTimes(1);
+    expect(playSpy).toHaveBeenCalledTimes(1);
+    expect(
+      loadSpy.mock.invocationCallOrder[0]! <
+        playSpy.mock.invocationCallOrder[0]!,
+    ).toBe(true);
+    await tick();
+    expect(container.querySelector(".opening-overlay.active")).not.toBeNull();
+
+    // B now owns a fresh session: its own end finishes it normally.
+    markEnded(video, true);
+    video.dispatchEvent(new Event("ended"));
     await expect(second).resolves.toBe("completed");
   });
 
