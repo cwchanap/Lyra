@@ -29,6 +29,10 @@
     promise: Promise<OpeningResult>;
     resolve: (result: OpeningResult) => void;
     finished: boolean;
+    // MediaError already present on the reused element when this request
+    // started (skip/replay never clear it); a stale error dispatch must not
+    // finish this request with it.
+    errorAtPlay: MediaError | null;
   };
   let pending: PendingRequest | null = null;
   let requestCounter = 0;
@@ -113,6 +117,7 @@
       promise,
       resolve: resolveFn!,
       finished: false,
+      errorAtPlay: media.error,
     };
     activeRequest = request;
     elapsed = 0;
@@ -204,12 +209,19 @@
     // the current request. (`== null` also covers jsdom, which leaves the
     // property undefined instead of null.)
     if (!media || media.error == null) return;
-    // Fail open: a missing/corrupt/unsupported file ends the request exactly
-    // like a skip, and the owner stays on its current flow.
-    if (pending) finishRequest(pending.request);
-    console.warn(
-      `[Opening] ${chapterId}.mp4 failed to play; continuing without it`,
-    );
+    // The error must also be newer than the pending request: a replayed
+    // element keeps the previous session's MediaError, so an error event
+    // queued from that session carries the object this request started with.
+    // Browsers create a fresh MediaError per failure, so identity is the
+    // discriminator between a stale dispatch and a genuine failure.
+    if (pending && media.error !== pending.errorAtPlay) {
+      // Fail open: a missing/corrupt/unsupported file ends the request
+      // exactly like a skip, and the owner stays on its current flow.
+      finishRequest(pending.request);
+      console.warn(
+        `[Opening] ${chapterId}.mp4 failed to play; continuing without it`,
+      );
+    }
   }
 
   onDestroy(() => {
