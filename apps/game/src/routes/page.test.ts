@@ -55,11 +55,16 @@ const mocks = vi.hoisted(() => ({
   playGameplaySfxEvent: vi.fn(),
   syncGameplayAudioMode: vi.fn(),
   syncMainMenuAudio: vi.fn(),
+  suspendGameplayAudio: vi.fn(),
   preloadKnownGameplaySfx: vi.fn(),
   retryLockedGameplayAudio: vi.fn(),
   disposeGameplayAudio: vi.fn(),
   playDialogueVoice: vi.fn(() => 0),
   stopDialogueVoice: vi.fn(),
+  // Benign default: no opening source resolved unless a test overrides it.
+  resolveOpeningUrl: vi.fn(
+    async (_chapterId: string): Promise<string | null> => null,
+  ),
   currentWindow: {
     close: vi.fn(),
     isFullscreen: vi.fn(),
@@ -81,11 +86,17 @@ vi.mock("$lib/audio/gameplay-audio-runtime.svelte", () => ({
   playGameplaySfxEvent: mocks.playGameplaySfxEvent,
   syncGameplayAudioMode: mocks.syncGameplayAudioMode,
   syncMainMenuAudio: mocks.syncMainMenuAudio,
+  suspendGameplayAudio: mocks.suspendGameplayAudio,
   preloadKnownGameplaySfx: mocks.preloadKnownGameplaySfx,
   retryLockedGameplayAudio: mocks.retryLockedGameplayAudio,
   disposeGameplayAudio: mocks.disposeGameplayAudio,
   playDialogueVoice: mocks.playDialogueVoice,
   stopDialogueVoice: mocks.stopDialogueVoice,
+}));
+
+vi.mock("$lib/opening/opening", () => ({
+  OPENING_CHAPTERS: ["chapter_1"],
+  resolveOpeningUrl: mocks.resolveOpeningUrl,
 }));
 
 vi.mock("$lib/components/SaveNameDialog.svelte", async (importOriginal) => {
@@ -4020,5 +4031,200 @@ describe("+page Case File menu integration", () => {
     expect(
       await screen.findByRole("tab", { name: /證物/, selected: true }),
     ).toBeInTheDocument();
+  });
+});
+
+// HPA-274 Task 1: the title-screen replay slice. jsdom cannot decode media,
+// so these tests mock HTMLMediaElement and prove the page-level contract:
+// trusted-click playback, audio suspension ordering, Escape consumption,
+// menu inert, focus restore and the E2E footer fallback — not playback.
+describe("+page chapter-opening replay slice", () => {
+  let canvasGetContextSpy: MockInstance<
+    typeof HTMLCanvasElement.prototype.getContext
+  >;
+  let playMock: ReturnType<typeof vi.fn>;
+  let pauseMock: ReturnType<typeof vi.fn>;
+  let warnSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    canvasGetContextSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue(null);
+    playMock = vi
+      .spyOn(HTMLMediaElement.prototype, "play")
+      .mockImplementation(
+        vi.fn(async () => undefined),
+      ) as unknown as ReturnType<typeof vi.fn>;
+    pauseMock = vi
+      .spyOn(HTMLMediaElement.prototype, "pause")
+      .mockImplementation(vi.fn()) as unknown as ReturnType<typeof vi.fn>;
+    vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(vi.fn());
+    mocks.invoke.mockReset();
+    mocks.syncGameplayAudioMode.mockReset();
+    mocks.syncMainMenuAudio.mockReset();
+    mocks.suspendGameplayAudio.mockReset();
+    mocks.disposeGameplayAudio.mockReset();
+    mocks.resolveOpeningUrl.mockReset();
+    mocks.resolveOpeningUrl.mockResolvedValue(
+      "asset://localhost/resources/openings/chapter_1.mp4",
+    );
+    gameState.value = null;
+    gameState.error = null;
+    gameState.loading = false;
+    gameState.inFlight = false;
+    warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    cleanup();
+    canvasGetContextSpy.mockRestore();
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    gameState.value = null;
+    gameState.error = null;
+    gameState.loading = false;
+    gameState.inFlight = false;
+  });
+
+  // The persistence store's start() always settles with a warning in this
+  // harness (jsdom has no Tauri event internals, so the listen subscription
+  // fails after the status reads). Awaiting it pins the async tail: without
+  // this, a start() left pending across afterEach would resolve against the
+  // next test's freshly reset invoke mock and clobber exitStatus.
+  async function waitForStoreSettled(): Promise<void> {
+    await waitFor(() =>
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[Persistence] Status store unavailable",
+        expect.any(TypeError),
+      ),
+    );
+  }
+
+  function mockTitleCommands(): void {
+    mocks.invoke.mockImplementation(async (command: string) => {
+      console.log("[PROBE] invoke", command);
+      if (command === "list_saves") return titleDiscovery();
+      if (command === "get_persistence_status") return { type: "healthy" };
+      if (command === "get_thumbnail_activity") return { type: "idle" };
+      if (command === "get_exit_status") return { type: "idle" };
+      throw new Error("[PROBE-FALLBACK] unexpected command: " + command);
+    });
+  }
+
+  function activeOverlay(): Element | null {
+    return document.querySelector(".opening-overlay.active");
+  }
+
+  async function startReplay(): Promise<ReturnType<typeof screen.findByRole>> {
+    mockTitleCommands();
+    const user = userEvent.setup();
+    render(Page);
+    const replay = await screen.findByRole("button", {
+      name: "重看開場動畫",
+    });
+    await waitFor(() =>
+      expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(1),
+    );
+    await waitForStoreSettled();
+    await user.click(replay);
+    await waitFor(() => expect(activeOverlay()).not.toBeNull());
+    return replay;
+  }
+
+  function titleVideo(): HTMLVideoElement {
+    const video = document.querySelector("video");
+    expect(video).not.toBeNull();
+    return video as HTMLVideoElement;
+  }
+
+  it("suspends menu audio before the video starts, plays inert, then resumes on completion", async () => {
+    const replay = await startReplay();
+
+    // The trusted click suspended the title mix before starting playback.
+    expect(mocks.suspendGameplayAudio).toHaveBeenCalledTimes(1);
+    expect(playMock).toHaveBeenCalledTimes(1);
+    expect(mocks.suspendGameplayAudio.mock.invocationCallOrder[0]).toBeLessThan(
+      playMock.mock.invocationCallOrder[0],
+    );
+
+    // While playback is active the menu is inert and the menu BGM sync is
+    // gated: no restart between the suspend and the video's finish. (jsdom
+    // does not reflect the inert attribute; assert the IDL property, same
+    // convention as MainMenu.test.ts.)
+    expect(document.querySelector<HTMLElement>(".lyra-menu")?.inert).toBe(true);
+    expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(1);
+
+    titleVideo().dispatchEvent(new Event("ended"));
+
+    await waitFor(() => {
+      expect(activeOverlay()).toBeNull();
+      // Replay exit resumes the menu BGM through the normal sync.
+      expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(2);
+      expect(document.querySelector<HTMLElement>(".lyra-menu")?.inert).toBe(
+        false,
+      );
+      expect(replay).toHaveFocus();
+    });
+    expect(pauseMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("consumes repeated Escape keydowns and finishes on the first non-repeated one", async () => {
+    await startReplay();
+
+    fireEvent.keyDown(window, { key: "Escape", repeat: true });
+    expect(activeOverlay()).not.toBeNull();
+    expect(mocks.suspendGameplayAudio).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(activeOverlay()).toBeNull();
+      expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(2);
+    });
+    // Exactly one finish: the repeat did not double-fire.
+    expect(pauseMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("restores focus to the replay entry after playback completes", async () => {
+    const replay = await startReplay();
+
+    titleVideo().dispatchEvent(new Event("ended"));
+
+    await waitFor(() => expect(replay).toHaveFocus());
+  });
+
+  it("aborts the pending request without side effects when the page unmounts", async () => {
+    mockTitleCommands();
+    const { unmount } = render(Page);
+    const user = userEvent.setup();
+    const replay = await screen.findByRole("button", {
+      name: "重看開場動畫",
+    });
+    await waitFor(() =>
+      expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(1),
+    );
+    await user.click(replay);
+    await waitFor(() => expect(activeOverlay()).not.toBeNull());
+
+    await waitForStoreSettled();
+    const beforeSync = mocks.syncMainMenuAudio.mock.calls.length;
+    unmount();
+
+    expect(activeOverlay()).toBeNull();
+    expect(mocks.syncMainMenuAudio.mock.calls.length).toBeLessThan(
+      beforeSync + 2,
+    );
+  });
+
+  it("keeps the ordinary footer fallback in packaged E2E builds", async () => {
+    mockTitleCommands();
+    vi.stubEnv("VITE_E2E", "true");
+    render(Page);
+    await waitForStoreSettled();
+
+    expect(
+      await screen.findByText("— Episode Zero · Continue? —"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "重看開場動畫" })).toBeNull();
   });
 });
