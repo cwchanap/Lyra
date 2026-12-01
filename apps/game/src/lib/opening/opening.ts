@@ -4,11 +4,15 @@
 // HPA-274: single source of truth for which chapters have a title-screen
 // opening and how their MP4 is resolved. The opening videos ship as tracked
 // Tauri resources at `resources/openings/<chapter>.mp4` (outside static/ and
-// the scene compiler) and stream through the asset protocol, which — unlike
-// the embedded tauri:// protocol — answers Range requests so WebKit can
-// seek. `packages/scripts/compile-scenes/config-check.ts` guards the
-// matching bundle glob and asset-protocol scope; the game Vitest suite pins
-// the on-disk file set to OPENING_FILENAMES.
+// the scene compiler). The asset protocol serves those bytes to `fetch()`,
+// but a Linux release build on WebKitGTK 2.52.6 never loads an `asset://`
+// URL in a <video> element (readyState 0, networkState 3, no media error)
+// even though fetch() of the same URL returns 200 with the exact bundled
+// file, so the resolver reads the file once per title mount and hands the
+// <video> a Blob object URL instead, revoked when the title unmounts.
+// `packages/scripts/compile-scenes/config-check.ts` guards the matching
+// bundle glob and asset-protocol scope; the game Vitest suite pins the
+// on-disk file set to OPENING_FILENAMES.
 //
 // Fail open: any resolution problem resolves `null` and callers continue
 // without an opening. Packaged E2E builds never resolve (the replay entry is
@@ -51,9 +55,12 @@ export function openingFileFor(chapterId: string): string | null {
 let resolutionFailureWarned = false;
 
 /**
- * Resolves the asset-protocol URL for a chapter's opening MP4, or null when
- * the chapter is not allowlisted, the build is packaged E2E, or the resource
- * cannot be resolved (fail open, warn once).
+ * Resolves a playable Blob object URL for a chapter's opening MP4, or null
+ * when the chapter is not allowlisted, the build is packaged E2E, or the
+ * resource cannot be resolved or fetched (fail open, warn once). The MP4 is
+ * read once per mount through the asset protocol and handed to the <video>
+ * as a Blob URL (see the Linux finding in the file header); release the
+ * returned URL with `releaseOpeningUrl`.
  */
 export async function resolveOpeningUrl(
   chapterId: string,
@@ -65,7 +72,11 @@ export async function resolveOpeningUrl(
     const path = await resolveResource(
       `resources/${OPENING_RESOURCE_DIRECTORY}/${file}`,
     );
-    return convertFileSrc(path);
+    const response = await fetch(convertFileSrc(path));
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    return URL.createObjectURL(await response.blob());
   } catch (error) {
     if (!resolutionFailureWarned) {
       resolutionFailureWarned = true;
@@ -75,4 +86,9 @@ export async function resolveOpeningUrl(
     }
     return null;
   }
+}
+
+/** Revokes a Blob URL produced by `resolveOpeningUrl`; ignores other values. */
+export function releaseOpeningUrl(url: string | null): void {
+  if (url !== null) URL.revokeObjectURL(url);
 }

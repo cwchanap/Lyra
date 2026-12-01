@@ -1,11 +1,14 @@
 // HPA-274: the chapter-opening allowlist is the single source of truth for
-// which opening MP4s exist. These tests pin two contracts:
+// which opening MP4s exist. These tests pin three contracts:
 //
-// 1. The resolver — allowlisted chapters resolve through the Tauri asset
-//    protocol (`resolveResource` + `convertFileSrc`); non-allowlisted
-//    chapters, packaged E2E builds and resolution failures all fail open
-//    with `null` (design §3: no Vite fallback, no broad filesystem scope).
-// 2. The on-disk file set — the tracked `resources/openings/*.mp4` files
+// 1. The resolver — allowlisted chapters fetch the Tauri asset-protocol URL
+//    (`resolveResource` + `convertFileSrc` + `fetch`) and resolve to a Blob
+//    object URL; non-allowlisted chapters, packaged E2E builds and fetch or
+//    resolution failures all fail open with `null` (design §3: no Vite
+//    fallback, no broad filesystem scope).
+// 2. The releaser — a resolved Blob URL is revoked exactly once; anything
+//    else is ignored.
+// 3. The on-disk file set — the tracked `resources/openings/*.mp4` files
 //    must match the allowlist exactly (missing, misnamed or unlisted files
 //    fail CI before any packaging happens, design F2).
 import { readdirSync, statSync } from "node:fs";
@@ -15,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   resolveResource: vi.fn(),
   convertFileSrc: vi.fn(),
+  fetch: vi.fn(),
 }));
 
 vi.mock("@tauri-apps/api/path", () => ({
@@ -30,6 +34,7 @@ import {
   OPENING_RESOURCE_DIRECTORY,
   isOpeningChapter,
   openingFileFor,
+  releaseOpeningUrl,
   resolveOpeningUrl,
 } from "./opening";
 
@@ -72,23 +77,41 @@ describe("isOpeningChapter", () => {
 });
 
 describe("resolveOpeningUrl", () => {
+  const realCreateObjectURL = URL.createObjectURL;
+  const realRevokeObjectURL = URL.revokeObjectURL;
+
   beforeEach(() => {
     mocks.resolveResource.mockReset();
     mocks.convertFileSrc.mockReset();
+    mocks.fetch.mockReset();
+    // jsdom does not implement the Blob URL store; install test doubles.
+    URL.createObjectURL = vi.fn();
+    URL.revokeObjectURL = vi.fn();
+    vi.stubGlobal("fetch", mocks.fetch);
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    URL.createObjectURL = realCreateObjectURL;
+    URL.revokeObjectURL = realRevokeObjectURL;
   });
 
-  it("resolves an allowlisted chapter through the asset protocol", async () => {
+  it("fetches the convertFileSrc URL and resolves a Blob object URL", async () => {
     mocks.resolveResource.mockResolvedValue("/res/openings/chapter_1.mp4");
     mocks.convertFileSrc.mockReturnValue(
       "asset://localhost/openings/chapter_1.mp4",
     );
+    const blob = new Blob(["mp4"], { type: "video/mp4" });
+    mocks.fetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      blob: () => Promise.resolve(blob),
+    });
+    vi.mocked(URL.createObjectURL).mockReturnValue("blob:mocked/chapter_1");
 
     await expect(resolveOpeningUrl("chapter_1")).resolves.toBe(
-      "asset://localhost/openings/chapter_1.mp4",
+      "blob:mocked/chapter_1",
     );
     expect(mocks.resolveResource).toHaveBeenCalledWith(
       "resources/openings/chapter_1.mp4",
@@ -96,6 +119,10 @@ describe("resolveOpeningUrl", () => {
     expect(mocks.convertFileSrc).toHaveBeenCalledWith(
       "/res/openings/chapter_1.mp4",
     );
+    expect(mocks.fetch).toHaveBeenCalledWith(
+      "asset://localhost/openings/chapter_1.mp4",
+    );
+    expect(vi.mocked(URL.createObjectURL).mock.calls[0]?.[0]).toBe(blob);
   });
 
   it("returns null without touching Tauri for non-allowlisted chapters", async () => {
@@ -118,5 +145,56 @@ describe("resolveOpeningUrl", () => {
     vi.stubEnv("VITE_E2E", "true");
     await expect(resolveOpeningUrl("chapter_1")).resolves.toBeNull();
     expect(mocks.resolveResource).not.toHaveBeenCalled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it("fails open with null and a single warning on a non-ok response or a rejected fetch", async () => {
+    // Fresh module copy so the module-level warn-once flag starts unset.
+    vi.resetModules();
+    const fresh = await import("./opening");
+    mocks.resolveResource.mockResolvedValue("/res/openings/chapter_1.mp4");
+    mocks.convertFileSrc.mockReturnValue(
+      "asset://localhost/openings/chapter_1.mp4",
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      mocks.fetch.mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        blob: () => Promise.resolve(new Blob()),
+      });
+      await expect(fresh.resolveOpeningUrl("chapter_1")).resolves.toBeNull();
+
+      mocks.fetch.mockRejectedValueOnce(new Error("network down"));
+      await expect(fresh.resolveOpeningUrl("chapter_1")).resolves.toBeNull();
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(URL.createObjectURL).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe("releaseOpeningUrl", () => {
+  const realRevokeObjectURL = URL.revokeObjectURL;
+
+  beforeEach(() => {
+    URL.revokeObjectURL = vi.fn();
+  });
+
+  afterEach(() => {
+    URL.revokeObjectURL = realRevokeObjectURL;
+  });
+
+  it("revokes a resolved object URL and ignores other values", () => {
+    releaseOpeningUrl("blob:mocked/chapter_1");
+    expect(vi.mocked(URL.revokeObjectURL)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(URL.revokeObjectURL)).toHaveBeenCalledWith(
+      "blob:mocked/chapter_1",
+    );
+
+    releaseOpeningUrl(null);
+    expect(vi.mocked(URL.revokeObjectURL)).toHaveBeenCalledTimes(1);
   });
 });
