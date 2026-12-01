@@ -29,9 +29,9 @@
     promise: Promise<OpeningResult>;
     resolve: (result: OpeningResult) => void;
     finished: boolean;
-    // MediaError already present on the reused element when this request
-    // started (skip/replay never clear it); a stale error dispatch must not
-    // finish this request with it.
+    // MediaError present on the element when this request started (after
+    // the failed-element reset below; a skipped replay retains it); a stale
+    // error dispatch must not finish this request with it.
     errorAtPlay: MediaError | null;
   };
   let pending: PendingRequest | null = null;
@@ -108,6 +108,16 @@
     }
     const request = ++requestCounter;
     const media = video;
+    // An explicit replay of an already-failed element must reset it first:
+    // after a fatal decode/network error the element's only `error` event
+    // has been consumed, and play() neither rejects for that state (only
+    // unsupported-source selection failures reject the promise) nor fires
+    // again — the replay would hang open until Skip. load() restarts
+    // resource selection from the assigned src and clears the error state,
+    // synchronously in the same click stack as the play() below.
+    if (media.error != null) {
+      media.load();
+    }
     let resolveFn: ((result: OpeningResult) => void) | undefined;
     const promise = new Promise<OpeningResult>((resolve) => {
       resolveFn = resolve;
