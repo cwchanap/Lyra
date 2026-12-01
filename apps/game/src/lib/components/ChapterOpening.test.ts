@@ -46,6 +46,7 @@ type PlayerExports = {
   play: (chapterId: string) => Promise<"completed" | "aborted">;
   finish: () => void;
   isReady: () => boolean;
+  handleTab: (event: KeyboardEvent) => void;
 };
 
 const READY_URL = "asset://localhost/resources/openings/chapter_1.mp4";
@@ -69,6 +70,22 @@ function setDuration(video: HTMLVideoElement, seconds: number): void {
     value: seconds,
     configurable: true,
   });
+}
+
+function markEnded(video: HTMLVideoElement, ended: boolean): void {
+  Object.defineProperty(video, "ended", { value: ended, configurable: true });
+}
+
+/** Metadata finished loading before the click (preloading, later replays). */
+function markMetadataLoaded(
+  video: HTMLVideoElement,
+  durationSeconds: number,
+): void {
+  Object.defineProperty(video, "readyState", {
+    value: HTMLMediaElement.HAVE_METADATA,
+    configurable: true,
+  });
+  setDuration(video, durationSeconds);
 }
 
 let playSpy: MockInstance<typeof HTMLMediaElement.prototype.play>;
@@ -137,6 +154,45 @@ describe("ChapterOpening", () => {
     // autoplay contract requires video.play() in the caller's stack.
     expect(playSpy).toHaveBeenCalledTimes(1);
     expect(promise).toBeInstanceOf(Promise);
+    markEnded(video, true);
+    video.dispatchEvent(new Event("ended"));
+    await expect(promise).resolves.toBe("completed");
+  });
+
+  it("focuses skip after the tick even while video.play() is still pending", async () => {
+    // Loading stall: the play promise has not settled, but the title is
+    // already inert — skip must be focused without any playback progress.
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    playSpy.mockReturnValue(new Promise<void>(() => {}));
+    const { player } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+
+    const promise = player.play("chapter_1");
+    const skip = await vi.waitFor(() => {
+      const button = screen.getByRole("button", { name: /跳過/ });
+      expect(document.activeElement).toBe(button);
+      return button;
+    });
+
+    fireEvent.click(skip);
+    await expect(promise).resolves.toBe("completed");
+  });
+
+  it("keeps an already-loaded metadata duration instead of resetting the total to 00:00", async () => {
+    // Preloading (and later replays) can finish loading metadata before the
+    // click: the status line must show the known total immediately.
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { player, video } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+    markMetadataLoaded(video, 7);
+
+    const promise = player.play("chapter_1");
+    await tick();
+    await tick();
+
+    expect(screen.getByText(/OPENING · 00:00 \/ 00:07/)).not.toBeNull();
+
+    markEnded(video, true);
     video.dispatchEvent(new Event("ended"));
     await expect(promise).resolves.toBe("completed");
   });
@@ -147,6 +203,7 @@ describe("ChapterOpening", () => {
     await vi.waitFor(() => expect(player.isReady()).toBe(true));
 
     const promise = player.play("chapter_1");
+    markEnded(video, true);
     video.dispatchEvent(new Event("ended"));
 
     await expect(promise).resolves.toBe("completed");
@@ -172,9 +229,64 @@ describe("ChapterOpening", () => {
     await vi.waitFor(() => expect(player.isReady()).toBe(true));
 
     const promise = player.play("chapter_1");
+    // Real browsers set the media error state before firing `error`.
+    Object.defineProperty(video, "error", {
+      value: { code: 4, message: "decode failure" },
+      configurable: true,
+    });
     video.dispatchEvent(new Event("error"));
 
     await expect(promise).resolves.toBe("completed");
+  });
+
+  it("keeps the active request when an error event describes no media error state", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { player, video, container } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+
+    const first = player.play("chapter_1");
+    player.finish(); // skipped
+    await expect(first).resolves.toBe("completed");
+
+    // Successor request active; a stale `error` dispatch from the skipped
+    // replay carries no media error state and must not finish it.
+    const second = player.play("chapter_1");
+    video.dispatchEvent(new Event("error"));
+    await tick();
+    expect(container.querySelector(".opening-overlay.active")).not.toBeNull();
+
+    // A genuine media error (error state set before the event) still ends it.
+    Object.defineProperty(video, "error", {
+      value: { code: 4, message: "decode failure" },
+      configurable: true,
+    });
+    video.dispatchEvent(new Event("error"));
+    await expect(second).resolves.toBe("completed");
+  });
+
+  it("keeps replay B active when a stale ended event from replay A arrives", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { player, video, container } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+    markMetadataLoaded(video, 7);
+
+    const first = player.play("chapter_1");
+    markEnded(video, true);
+    video.dispatchEvent(new Event("ended"));
+    await expect(first).resolves.toBe("completed");
+
+    // Replay B rewinds and restarts; a queued `ended` from session A — the
+    // media is no longer in its ended state — must not finish it.
+    const second = player.play("chapter_1");
+    markEnded(video, false);
+    video.dispatchEvent(new Event("ended"));
+    await tick();
+    expect(container.querySelector(".opening-overlay.active")).not.toBeNull();
+
+    // The genuine end of replay B finishes it normally.
+    markEnded(video, true);
+    video.dispatchEvent(new Event("ended"));
+    await expect(second).resolves.toBe("completed");
   });
 
   it("finishes with completed when video.play() rejects (autoplay refusal)", async () => {
@@ -259,6 +371,7 @@ describe("ChapterOpening", () => {
     expect(fill).not.toBeNull();
     expect(fill?.style.width).toBe("50%");
 
+    markEnded(video, true);
     video.dispatchEvent(new Event("ended"));
     await expect(promise).resolves.toBe("completed");
   });
@@ -277,6 +390,7 @@ describe("ChapterOpening", () => {
     await tick();
 
     expect(screen.getByText(/OPENING · 00:02 \/ 00:07/)).not.toBeNull();
+    markEnded(video, true);
     video.dispatchEvent(new Event("ended"));
     await expect(promise).resolves.toBe("completed");
   });
@@ -373,7 +487,7 @@ describe("ChapterOpening", () => {
     expect(fresh.defaultPrevented).toBe(false);
   });
 
-  it("traps Tab inside the overlay while playback is active", async () => {
+  it("cycles Tab through the exported title-routing handler while active and ignores it when idle", async () => {
     mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
     const { player } = renderPlayer();
     await vi.waitFor(() => expect(player.isReady()).toBe(true));
@@ -387,22 +501,20 @@ describe("ChapterOpening", () => {
     const tab = new KeyboardEvent("keydown", {
       key: "Tab",
       cancelable: true,
-      bubbles: true,
     });
-    window.dispatchEvent(tab);
+    player.handleTab(tab);
     expect(tab.defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(skip);
 
     fireEvent.click(skip);
     await expect(promise).resolves.toBe("completed");
 
-    // Inactive again: Tab is no longer intercepted.
+    // Inactive again: the routed handler must not trap.
     const tabAfter = new KeyboardEvent("keydown", {
       key: "Tab",
       cancelable: true,
-      bubbles: true,
     });
-    window.dispatchEvent(tabAfter);
+    player.handleTab(tabAfter);
     expect(tabAfter.defaultPrevented).toBe(false);
   });
 
@@ -417,12 +529,16 @@ describe("ChapterOpening", () => {
 
     const first = player.play("chapter_1");
     video.currentTime = 5;
+    markEnded(video, true);
     video.dispatchEvent(new Event("ended"));
     await expect(first).resolves.toBe("completed");
     expect(video.currentTime).toBe(5);
 
+    // The successor replay rewinds; the media leaves its ended state.
+    markEnded(video, false);
     const second = player.play("chapter_1");
     expect(video.currentTime).toBe(0);
+    markEnded(video, true);
     video.dispatchEvent(new Event("ended"));
     await expect(second).resolves.toBe("completed");
   });

@@ -255,7 +255,14 @@
     openingActive = true;
     void request.then((result) => {
       openingActive = false;
-      if (result === "completed") restoreReplayFocus();
+      if (result === "completed") {
+        // Restore focus only after the DOM update removed inert from the
+        // menu: a real browser rejects .focus() on an inert descendant, and
+        // the state flip above is not applied to the DOM until the flush.
+        void tick().then(() => {
+          if (!openingActive) restoreReplayFocus();
+        });
+      }
     });
   }
   let persistenceStoreCleanup: (() => Promise<void>) | null = null;
@@ -1080,6 +1087,12 @@
       event.stopPropagation();
       event.stopImmediatePropagation();
       if (!event.repeat) openingPlayer?.finish();
+      return;
+    }
+    // The overlay's Tab cycle rides this existing capture keydown — the
+    // single global title key routing; the player ignores Tab while idle.
+    if (openingActive && event.key === "Tab") {
+      openingPlayer?.handleTab(event);
       return;
     }
     if (gameState.value !== null || event.key !== "Escape" || event.repeat) {
