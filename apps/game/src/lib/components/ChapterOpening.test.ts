@@ -264,6 +264,41 @@ describe("ChapterOpening", () => {
     await expect(second).resolves.toBe("completed");
   });
 
+  it("keeps replay B active when a late error event carries A's retained MediaError", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { player, video, container } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+
+    // Replay A hits a media error whose `error` event is queued but not yet
+    // delivered: the MediaError is already set on the element.
+    const first = player.play("chapter_1");
+    const retainedError = { code: 4, message: "A decode failure" };
+    Object.defineProperty(video, "error", {
+      value: retainedError,
+      configurable: true,
+    });
+
+    // Before delivery, A is skipped and replay B starts on the same element;
+    // skip and replay never clear the retained MediaError.
+    player.finish();
+    await expect(first).resolves.toBe("completed");
+    const second = player.play("chapter_1");
+    await tick();
+
+    // A's queued event must not finish B using A's retained error.
+    video.dispatchEvent(new Event("error"));
+    await tick();
+    expect(container.querySelector(".opening-overlay.active")).not.toBeNull();
+
+    // A genuine new MediaError from B's own playback still finishes it.
+    Object.defineProperty(video, "error", {
+      value: { code: 3, message: "B decode failure" },
+      configurable: true,
+    });
+    video.dispatchEvent(new Event("error"));
+    await expect(second).resolves.toBe("completed");
+  });
+
   it("keeps replay B active when a stale ended event from replay A arrives", async () => {
     mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
     const { player, video, container } = renderPlayer();
