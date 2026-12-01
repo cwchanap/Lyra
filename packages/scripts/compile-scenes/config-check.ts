@@ -16,6 +16,14 @@ const EXPECTED_BEFORE_DEV = "bun run scenes:compile && bun run dev:frontend";
 const EXPECTED_BEFORE_BUILD = "bun run scenes:compile && bun run build";
 const REQUIRED_RESOURCE = "resources/scenes/**/*";
 
+/**
+ * Bundle glob that must ship every chapter-opening MP4 (HPA-274). The
+ * opening allowlist in the game frontend and the asset-protocol scope below
+ * both derive their paths from this canonical directory.
+ */
+export const REQUIRED_OPENING_RESOURCE = "resources/openings/**/*";
+const REQUIRED_ASSET_PROTOCOL_SCOPE = "$RESOURCE/resources/openings/**";
+
 export type ConfigCheckResult =
   | { ok: true }
   | { ok: false; problems: string[] };
@@ -48,6 +56,7 @@ export function checkTauriConfig(
   const cfg = parsed as {
     build?: { beforeDevCommand?: string; beforeBuildCommand?: string };
     bundle?: { resources?: unknown };
+    app?: { security?: { assetProtocol?: unknown } };
   };
 
   const beforeDev = cfg.build?.beforeDevCommand;
@@ -70,6 +79,47 @@ export function checkTauriConfig(
     problems.push(
       `bundle.resources must include "${REQUIRED_RESOURCE}". Got: ${JSON.stringify(resources)}`,
     );
+  }
+
+  // HPA-274: the chapter-opening MP4s ship as bundled resources and stream
+  // through the asset protocol (WebKit needs Range support that tauri://
+  // does not provide). Require the bundle glob, the enabled protocol and the
+  // exact narrow scope; anything broader would expose filesystem paths to
+  // the webview.
+  if (
+    !Array.isArray(resources) ||
+    !resources.includes(REQUIRED_OPENING_RESOURCE)
+  ) {
+    problems.push(
+      `bundle.resources must include "${REQUIRED_OPENING_RESOURCE}". Got: ${JSON.stringify(resources)}`,
+    );
+  }
+
+  const assetProtocol = cfg.app?.security?.assetProtocol;
+  const protocol = assetProtocol as {
+    enable?: unknown;
+    scope?: unknown;
+  } | null;
+  if (!protocol || typeof protocol !== "object") {
+    problems.push(
+      `app.security.assetProtocol must be configured with { enable: true, scope: ["${REQUIRED_ASSET_PROTOCOL_SCOPE}"] } so the opening MP4 can stream. Got: ${JSON.stringify(assetProtocol)}`,
+    );
+  } else {
+    if (protocol.enable !== true) {
+      problems.push(
+        `app.security.assetProtocol.enable must be true so the opening MP4 can stream. Got: ${JSON.stringify(protocol.enable)}`,
+      );
+    }
+    const scope = Array.isArray(protocol.scope)
+      ? protocol.scope
+      : [protocol.scope];
+    const narrow =
+      scope.length === 1 && scope[0] === REQUIRED_ASSET_PROTOCOL_SCOPE;
+    if (!narrow) {
+      problems.push(
+        `app.security.assetProtocol.scope must be exactly ["${REQUIRED_ASSET_PROTOCOL_SCOPE}"] (no broader filesystem exposure). Got: ${JSON.stringify(protocol.scope)}`,
+      );
+    }
   }
 
   return problems.length === 0 ? { ok: true } : { ok: false, problems };

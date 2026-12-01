@@ -155,6 +155,16 @@ describe("gameplay audio runtime", () => {
     expect(runtime.audioPreferences.voiceEnabled).toBe(false);
   });
 
+  it("suspends the gameplay mix synchronously without disposing", async () => {
+    const runtime = await loadRuntime();
+    runtime.suspendGameplayAudio();
+    // Same stop path as game-complete: voice cut, loops stopped, singleton
+    // alive so a later new game keeps SFX working.
+    expect(controller().stopLoopChannels).toHaveBeenCalledTimes(1);
+    expect(controller().dispose).not.toHaveBeenCalled();
+    expect(controller().updateLoopChannels).not.toHaveBeenCalled();
+  });
+
   it("stops loop channels without disposing when a game-complete mode arrives", async () => {
     const runtime = await loadRuntime();
     runtime.syncGameplayAudioMode({ type: "gameComplete", storyCleared: true });

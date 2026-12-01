@@ -101,6 +101,65 @@ describe("MainMenu", () => {
     mocks.readSaveThumbnail.mockReset();
   });
 
+  it("keeps the placeholder footer text when no replay entry is provided", () => {
+    render(MainMenu, { onNewGame: vi.fn(), onExit: vi.fn() });
+
+    expect(screen.getByText("— Episode Zero · Continue? —")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "重看開場動畫" })).toBeNull();
+  });
+
+  it("replaces only the footer-center text with the replay entry", () => {
+    render(MainMenu, {
+      onNewGame: vi.fn(),
+      onExit: vi.fn(),
+      onReplay: vi.fn(),
+    });
+
+    expect(screen.queryByText("— Episode Zero · Continue? —")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "重看開場動畫" }),
+    ).toHaveTextContent("OPENING");
+    // Only the footer-center text is replaced: narration and key hints stay.
+    expect(screen.getByText(/序章·東京/)).not.toBeNull();
+    expect(screen.getByText("選擇")).not.toBeNull();
+  });
+
+  it("invokes onReplay from the footer replay entry", async () => {
+    const user = userEvent.setup();
+    const onReplay = vi.fn();
+    render(MainMenu, {
+      onNewGame: vi.fn(),
+      onExit: vi.fn(),
+      onReplay,
+    });
+
+    await user.click(screen.getByRole("button", { name: "重看開場動畫" }));
+    expect(onReplay).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the canonical card order with the replay entry last keyboard-reachable", () => {
+    render(MainMenu, {
+      onNewGame: vi.fn(),
+      onExit: vi.fn(),
+      onReplay: vi.fn(),
+    });
+
+    const buttons = screen.getAllByRole("button");
+    const labels = buttons.map((button) =>
+      (button.getAttribute("aria-label") ?? "").trim(),
+    );
+    expect(labels.slice(0, 3)).toEqual(["繼續遊戲", "載入遊戲", "開始新遊戲"]);
+    // DOM order: the replay entry (footer) is the last keyboard-reachable
+    // action, after every menu card including 06 結束偵查.
+    const replay = screen.getByRole("button", { name: "重看開場動畫" });
+    const quitCard = screen.getByRole("button", { name: /結束偵查/ });
+    expect(
+      quitCard.compareDocumentPosition(replay) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+    expect(buttons[buttons.length - 1]).toBe(replay);
+  });
+
   it("does not render sound volume controls on the start screen", () => {
     render(MainMenu, { onNewGame: vi.fn(), onExit: vi.fn() });
 
