@@ -1,0 +1,366 @@
+<script lang="ts">
+  import { onDestroy, tick } from "svelte";
+  import { audioPreferences } from "$lib/audio/gameplay-audio-runtime.svelte";
+  import { resolveOpeningUrl } from "$lib/opening/opening";
+  import { trapDialogTabKey } from "$lib/state/tab-focus-trap";
+
+  // HPA-274: the title-owned opening player. The component stays mounted
+  // with the title branch so the <video> element and its resolved source
+  // exist *before* the trusted click: play() must call video.play()
+  // synchronously inside the click's task for WKWebView autoplay policy.
+  // One request counter (voiceRequest style) rejects stale callbacks; one
+  // idempotent finish covers end / skip / error / rejected play; unmount
+  // aborts without any side effect on the game flow.
+  let { chapterId }: { chapterId: string } = $props();
+
+  export type OpeningResult = "completed" | "aborted";
+
+  let video: HTMLVideoElement | undefined = $state();
+  let overlayRoot: HTMLDivElement | undefined = $state();
+  let skipButton: HTMLButtonElement | undefined = $state();
+
+  let sourceUrl = $state<string | null>(null);
+  let activeRequest: number | null = $state(null);
+  let elapsed = $state(0);
+  let duration = $state(0);
+
+  type PendingRequest = {
+    request: number;
+    promise: Promise<OpeningResult>;
+    resolve: (result: OpeningResult) => void;
+    finished: boolean;
+  };
+  let pending: PendingRequest | null = null;
+  let requestCounter = 0;
+
+  const progress = $derived(duration > 0 ? Math.min(elapsed / duration, 1) : 0);
+
+  // Resolve once per mount and assign the source in advance so the click
+  // that starts playback never waits on path resolution.
+  $effect(() => {
+    let cancelled = false;
+    void resolveOpeningUrl(chapterId).then((url) => {
+      if (!cancelled && url && video) {
+        sourceUrl = url;
+        video.src = url;
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  // The video gain follows the existing muted/BGM-volume preferences; no
+  // second mixer and no per-opening persistence.
+  $effect(() => {
+    const media = video;
+    if (!media) return;
+    media.muted = audioPreferences.muted;
+    media.volume = audioPreferences.bgmVolume;
+  });
+
+  function formatTime(totalSeconds: number): string {
+    const safe = Number.isFinite(totalSeconds)
+      ? Math.max(0, Math.floor(totalSeconds))
+      : 0;
+    const minutes = Math.floor(safe / 60);
+    const seconds = safe % 60;
+    return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+  }
+
+  function finishRequest(request: number): void {
+    if (!pending || pending.request !== request || pending.finished) return;
+    pending.finished = true;
+    const { resolve } = pending;
+    pending = null;
+    activeRequest = null;
+    video?.pause();
+    resolve("completed");
+  }
+
+  /** Skips (or seals) the active request; idempotent, safe when idle. */
+  export function finish(): void {
+    if (pending) finishRequest(pending.request);
+  }
+
+  /** True once the per-mount source resolution has assigned a URL. */
+  export function isReady(): boolean {
+    return sourceUrl !== null;
+  }
+
+  /**
+   * Starts playback for an allowlisted chapter. Must be called synchronously
+   * from a trusted user gesture (video.play() runs in the caller's stack).
+   * Resolves `"aborted"` when no source is ready (no queued playback) and
+   * when the component unmounts mid-request; every terminal playback state
+   * (end, skip, media error, rejected play) resolves `"completed"`.
+   */
+  export function play(nextChapterId: string): Promise<OpeningResult> {
+    if (pending) return pending.promise;
+    if (nextChapterId !== chapterId || !sourceUrl || !video) {
+      // Another chapter's request, or this chapter's URL pending/unavailable:
+      // stay on the title, nothing queued.
+      return Promise.resolve("aborted");
+    }
+    const request = ++requestCounter;
+    const media = video;
+    let resolveFn: ((result: OpeningResult) => void) | undefined;
+    const promise = new Promise<OpeningResult>((resolve) => {
+      resolveFn = resolve;
+    });
+    pending = {
+      request,
+      promise,
+      resolve: resolveFn!,
+      finished: false,
+    };
+    activeRequest = request;
+    elapsed = 0;
+    duration = 0;
+    // Replays after a previous watch restart from the beginning; before
+    // metadata there is nothing to rewind.
+    if (media.readyState >= HTMLMediaElement.HAVE_METADATA) {
+      media.currentTime = 0;
+    }
+    media
+      .play()
+      .then(() => {
+        if (pending && pending.request === request) focusSkipAfterTick(request);
+      })
+      .catch(() => {
+        // Fail open: autoplay refusal is a terminal state for this request.
+        finishRequest(request);
+      });
+    return promise;
+  }
+
+  function focusSkipAfterTick(request: number): void {
+    void tick().then(() => {
+      if (pending && pending.request === request && !pending.finished) {
+        skipButton?.focus();
+      }
+    });
+  }
+
+  function handleLetterboxClick(event: MouseEvent): void {
+    if (event.target instanceof HTMLElement && event.target.closest("button")) {
+      return;
+    }
+    overlayRoot?.focus();
+  }
+
+  // Held Enter/Space on a focused skip button auto-repeats once the key
+  // initially activated on New Game / the replay entry; swallow repeats so
+  // playback cannot be instantly skipped, and leave fresh activation to the
+  // browser's native button behavior.
+  function handleSkipKeydown(event: KeyboardEvent): void {
+    if (event.repeat && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+    }
+  }
+
+  // Letterbox/Tab focus trap: while a request is active, Tab cycles within
+  // the overlay (skip button; falls back to the focusable root).
+  function handleOverlayWindowKeydown(event: KeyboardEvent): void {
+    if (event.key === "Tab") {
+      trapDialogTabKey(event, overlayRoot, { stopPropagation: true });
+    }
+  }
+
+  $effect(() => {
+    if (activeRequest === null) return;
+    window.addEventListener("keydown", handleOverlayWindowKeydown);
+    return () => {
+      window.removeEventListener("keydown", handleOverlayWindowKeydown);
+    };
+  });
+
+  function handleLoadedMetadata(): void {
+    const media = video;
+    if (!media) return;
+    duration = Number.isFinite(media.duration) ? media.duration : 0;
+  }
+
+  function handleTimeUpdate(): void {
+    const media = video;
+    if (!media) return;
+    elapsed = media.currentTime;
+  }
+
+  function handleEnded(): void {
+    if (pending) finishRequest(pending.request);
+  }
+
+  function handleError(): void {
+    // Fail open: a missing/corrupt/unsupported file ends the request exactly
+    // like a skip, and the owner stays on its current flow.
+    if (pending) finishRequest(pending.request);
+    console.warn(
+      `[Opening] ${chapterId}.mp4 failed to play; continuing without it`,
+    );
+  }
+
+  onDestroy(() => {
+    // Invalidate the active request and settle its promise as aborted
+    // without writing any seen state or continuing a start flow (the owner
+    // decides what an aborted request means).
+    if (pending && !pending.finished) {
+      pending.finished = true;
+      pending.resolve("aborted");
+      pending = null;
+    }
+    activeRequest = null;
+    const media = video;
+    if (media) {
+      media.pause();
+      media.removeAttribute("src");
+      media.load();
+    }
+  });
+</script>
+
+<div
+  class="opening-overlay"
+  class:active={activeRequest !== null}
+  bind:this={overlayRoot}
+  tabindex="-1"
+  role="presentation"
+  aria-label="開場動畫"
+  onclick={handleLetterboxClick}
+>
+  <!-- Pre-mounted outside the active block: the source must exist and be
+       playable before the trusted click arrives. -->
+  <video
+    class="opening-video"
+    bind:this={video}
+    preload="auto"
+    playsinline
+    onloadedmetadata={handleLoadedMetadata}
+    ontimeupdate={handleTimeUpdate}
+    onended={handleEnded}
+    onerror={handleError}
+  ></video>
+
+  {#if activeRequest !== null}
+    <div class="opening-progress">
+      <div
+        class="opening-progress-fill"
+        style:width={`${progress * 100}%`}
+      ></div>
+    </div>
+    <p class="opening-status" role="status">
+      OPENING · {formatTime(elapsed)} / {formatTime(duration)}
+    </p>
+    <button
+      class="opening-skip"
+      type="button"
+      bind:this={skipButton}
+      onclick={() => finish()}
+      onkeydown={handleSkipKeydown}
+    >
+      <span class="opening-skip-zh">跳過</span>
+      <span class="opening-skip-en">SKIP ▸▸</span>
+      <span class="opening-skip-key">ESC</span>
+    </button>
+  {/if}
+</div>
+
+<style>
+  .opening-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: none;
+    background: #000;
+    color: var(--bone);
+    font-family: var(--mono);
+    /* Focusable root (letterbox clicks) without joining Tab order. */
+    outline: none;
+  }
+  .opening-overlay.active {
+    display: block;
+  }
+
+  /* Centered uncropped 16:9: a 75%-height band inside the 4:3 window leaves
+     12.5% letterbox bars top and bottom (75px at the 800×600 minimum). */
+  .opening-video {
+    position: absolute;
+    top: 12.5%;
+    bottom: 12.5%;
+    left: 0;
+    width: 100%;
+    height: 75%;
+    object-fit: contain;
+    background: #000;
+  }
+
+  /* Informational 2px crimson line hugging the video's lower edge. */
+  .opening-progress {
+    position: absolute;
+    left: 0;
+    bottom: calc(12.5% - 2px);
+    width: 100%;
+    height: 2px;
+    background: rgba(212, 20, 58, 0.25);
+  }
+  .opening-progress-fill {
+    height: 100%;
+    background: var(--crimson);
+  }
+
+  .opening-status {
+    position: absolute;
+    left: 24px;
+    bottom: 28px;
+    margin: 0;
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    color: var(--bone-dim);
+    text-transform: uppercase;
+  }
+
+  .opening-skip {
+    position: absolute;
+    right: 24px;
+    bottom: 22px;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 16px 8px 18px;
+    background: rgba(7, 7, 13, 0.72);
+    color: var(--bone);
+    border: 1px solid var(--rule-strong);
+    font-family: var(--mono);
+    cursor: pointer;
+    outline: none;
+    clip-path: polygon(
+      0 0,
+      100% 0,
+      100% calc(100% - 10px),
+      calc(100% - 10px) 100%,
+      0 100%
+    );
+  }
+  .opening-skip:focus-visible {
+    border-color: var(--crimson);
+  }
+  .opening-skip-zh {
+    font-family: var(--body-jp);
+    font-weight: 700;
+    font-size: 14px;
+    letter-spacing: 0.14em;
+  }
+  .opening-skip-en {
+    font-size: 11px;
+    letter-spacing: 0.2em;
+  }
+  .opening-skip-key {
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    padding: 3px 6px 2px;
+    border: 1px solid var(--rule-strong);
+    color: var(--bone-dim);
+  }
+</style>

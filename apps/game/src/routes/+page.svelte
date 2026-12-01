@@ -41,6 +41,8 @@
     loadStoryClearedOnce,
     saveStoryClearedOnce,
   } from "$lib/state/story-clearance";
+  import { OPENING_CHAPTERS } from "$lib/opening/opening";
+  import { suspendGameplayAudio } from "$lib/audio/gameplay-audio-runtime.svelte";
   import type { SceneNavigationIndex } from "$lib/state/types";
   import type { CaseFileSection } from "$lib/case-file/types";
   import AcquisitionPopup from "$lib/components/AcquisitionPopup.svelte";
@@ -58,6 +60,7 @@
   import InterrogationStage from "$lib/components/InterrogationStage.svelte";
   import InterrogationView from "$lib/components/InterrogationView.svelte";
   import MainMenu from "$lib/components/MainMenu.svelte";
+  import ChapterOpening from "$lib/components/ChapterOpening.svelte";
   import SaveBrowser from "$lib/components/SaveBrowser.svelte";
   import SaveNameDialog, {
     type SaveNameSubmission,
@@ -220,6 +223,41 @@
       persistenceStore.exitStatus.type === "saving" ||
       persistenceStore.exitStatus.type === "failed",
   );
+  // HPA-274 replay slice: the title owns the opening player. True while the
+  // mounted ChapterOpening has an active request (replay click → finish,
+  // skip, error or teardown abort).
+  let openingActive = $state(false);
+  let openingPlayer: ChapterOpening | undefined = $state();
+  const replayChapterId: string = OPENING_CHAPTERS[0];
+
+  function replayHandler(): (() => void) | undefined {
+    // Packaged E2E builds keep the ordinary footer fallback: no replay
+    // entry, no resolution, no playback (design §3).
+    if (import.meta.env.VITE_E2E) return undefined;
+    return handleReplayOpening;
+  }
+
+  function restoreReplayFocus(): void {
+    document
+      .querySelector<HTMLElement>('[aria-label="重看開場動畫"]')
+      ?.focus({ preventScroll: true });
+  }
+
+  function handleReplayOpening(): void {
+    const player = openingPlayer;
+    if (!player || openingActive) return;
+    // URL pending or unavailable: stay on the title, nothing queued.
+    if (!player.isReady()) return;
+    // Stop the title mix synchronously inside the trusted click, before the
+    // video's audio can start; GameplayAudio is gated while openingActive.
+    suspendGameplayAudio();
+    const request = player.play(replayChapterId);
+    openingActive = true;
+    void request.then((result) => {
+      openingActive = false;
+      if (result === "completed") restoreReplayFocus();
+    });
+  }
   let persistenceStoreCleanup: (() => Promise<void>) | null = null;
   let gameBrowserMode = $state<Extract<
     SaveBrowserMode,
@@ -1034,6 +1072,16 @@
   }
 
   function handleTitleWindowKeydown(event: KeyboardEvent): void {
+    // Opening Escape is handled before the repeat early-return: consume
+    // every Escape keydown (auto-repeat included) so nothing underneath
+    // reacts; only the first non-repeated Escape finishes the request.
+    if (openingActive && event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      if (!event.repeat) openingPlayer?.finish();
+      return;
+    }
     if (gameState.value !== null || event.key !== "Escape" || event.repeat) {
       return;
     }
@@ -1816,7 +1864,8 @@
 {:else if gameState.loading}
   <main><p class="status">載入中...</p></main>
 {:else}
-  <GameplayAudio mode="mainMenu" />
+  <GameplayAudio mode="mainMenu" suspended={openingActive} />
+  <ChapterOpening chapterId={replayChapterId} bind:this={openingPlayer} />
   <MainMenu
     onNewGame={handleStartGame}
     onContinue={handleContinue}
@@ -1825,9 +1874,10 @@
     }}
     onRetryDiscovery={refreshTitleDiscovery}
     onExit={handleExit}
+    onReplay={replayHandler()}
     discovery={titleDiscovery}
     disabled={gameState.inFlight}
-    inert={titleLayerOpen}
+    inert={titleLayerOpen || openingActive}
   />
   {#if titleBrowserOpen && titleBrowserController}
     <div class="persistence-overlay" data-save-thumbnail-exclude="">

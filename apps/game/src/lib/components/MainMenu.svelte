@@ -11,6 +11,8 @@
     onArchive?: () => void;
     onSettings?: () => void;
     onExit?: () => void;
+    /** HPA-274: plays the chapter opening; omitted in packaged E2E builds. */
+    onReplay?: () => void;
     discovery?: SaveBrowserOpenResultView | null;
     disabled?: boolean;
     /** Set by +page.svelte while the save archive overlay owns the screen. */
@@ -25,6 +27,7 @@
     onArchive,
     onSettings,
     onExit,
+    onReplay,
     discovery = null,
     disabled = false,
     inert = false,
@@ -555,7 +558,23 @@
           >把這座城市的影子洗得更深了——而某個人，正在這場雨裡，<em>決定</em
           >你會先看見哪一塊真相。
         </div>
-        <div class="footer-center">— Episode Zero · Continue? —</div>
+        <div class="footer-center">
+          {#if onReplay}
+            <button
+              class="replay"
+              type="button"
+              aria-label="重看開場動畫"
+              onclick={onReplay}
+              {disabled}
+            >
+              <span class="replay-play" aria-hidden="true">▶</span>
+              <span class="replay-zh">重看開場動畫</span>
+              <span class="replay-sub">OPENING</span>
+            </button>
+          {:else}
+            — Episode Zero · Continue? —
+          {/if}
+        </div>
         <div class="keys">
           <span><kbd>↑</kbd><kbd>↓</kbd>選擇</span>
           <span><kbd>↵</kbd>確定</span>
@@ -1223,6 +1242,49 @@
     letter-spacing: 0.36em;
     color: var(--bone-faint);
     text-transform: uppercase;
+  }
+
+  /* HPA-274 replay entry (mockup: compact bordered chip, crimson play
+     triangle, bold label, letter-spaced OPENING). */
+  .footer-center .replay {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 16px 7px 18px;
+    background: rgba(20, 20, 31, 0.65);
+    color: var(--bone);
+    border: 1px solid var(--rule-strong);
+    cursor: pointer;
+    font-family: var(--mono);
+    outline: none;
+    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+    transition:
+      border-color 0.2s ease,
+      background 0.2s ease;
+  }
+  .footer-center .replay:hover:not(:disabled),
+  .footer-center .replay:focus-visible:not(:disabled) {
+    border-color: var(--crimson);
+    background: var(--char-2);
+  }
+  .footer-center .replay:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .footer-center .replay-play {
+    color: var(--crimson);
+    font-size: 11px;
+  }
+  .footer-center .replay-zh {
+    font-family: var(--body-jp);
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 0.14em;
+  }
+  .footer-center .replay-sub {
+    font-size: 10px;
+    letter-spacing: 0.22em;
+    color: var(--bone-dim);
   }
 
   .keys {
