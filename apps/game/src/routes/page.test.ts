@@ -65,6 +65,7 @@ const mocks = vi.hoisted(() => ({
   resolveOpeningUrl: vi.fn(
     async (_chapterId: string): Promise<string | null> => null,
   ),
+  releaseOpeningUrl: vi.fn(),
   currentWindow: {
     close: vi.fn(),
     isFullscreen: vi.fn(),
@@ -97,6 +98,7 @@ vi.mock("$lib/audio/gameplay-audio-runtime.svelte", () => ({
 vi.mock("$lib/opening/opening", () => ({
   OPENING_CHAPTERS: ["chapter_1"],
   resolveOpeningUrl: mocks.resolveOpeningUrl,
+  releaseOpeningUrl: mocks.releaseOpeningUrl,
 }));
 
 vi.mock("$lib/components/SaveNameDialog.svelte", async (importOriginal) => {
