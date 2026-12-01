@@ -22,6 +22,7 @@ import { tick } from "svelte";
 
 const mocks = vi.hoisted(() => ({
   resolveOpeningUrl: vi.fn(),
+  releaseOpeningUrl: vi.fn(),
   audioPreferences: {
     muted: false,
     bgmVolume: 0.55,
@@ -34,6 +35,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("$lib/opening/opening", () => ({
   resolveOpeningUrl: mocks.resolveOpeningUrl,
+  releaseOpeningUrl: mocks.releaseOpeningUrl,
 }));
 
 vi.mock("$lib/audio/gameplay-audio-runtime.svelte", () => ({
@@ -49,7 +51,7 @@ type PlayerExports = {
   handleTab: (event: KeyboardEvent) => void;
 };
 
-const READY_URL = "asset://localhost/resources/openings/chapter_1.mp4";
+const READY_URL = "blob:mocked/chapter_1.mp4";
 
 function renderPlayer(): {
   player: PlayerExports;
@@ -107,6 +109,7 @@ beforeAll(() => {
 describe("ChapterOpening", () => {
   beforeEach(() => {
     mocks.resolveOpeningUrl.mockReset();
+    mocks.releaseOpeningUrl.mockReset();
     playSpy.mockReset();
     playSpy.mockResolvedValue(undefined);
     pauseSpy.mockReset();
@@ -408,6 +411,19 @@ describe("ChapterOpening", () => {
         return "settled";
       })(),
     ).resolves.toBe("settled");
+  });
+
+  it("revokes the resolved Blob URL exactly once on unmount", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const rendered = render(ChapterOpening, { chapterId: "chapter_1" });
+    const player = rendered.component as unknown as PlayerExports;
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+    expect(mocks.releaseOpeningUrl).not.toHaveBeenCalled();
+
+    rendered.unmount();
+
+    expect(mocks.releaseOpeningUrl).toHaveBeenCalledTimes(1);
+    expect(mocks.releaseOpeningUrl).toHaveBeenCalledWith(READY_URL);
   });
 
   it("resolves every play() caller from the single active request and stays idempotent", async () => {
