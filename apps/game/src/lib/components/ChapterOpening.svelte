@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
   import { audioPreferences } from "$lib/audio/gameplay-audio-runtime.svelte";
-  import { resolveOpeningUrl } from "$lib/opening/opening";
+  import { releaseOpeningUrl, resolveOpeningUrl } from "$lib/opening/opening";
   import { trapDialogTabKey } from "$lib/state/tab-focus-trap";
 
   // HPA-274: the title-owned opening player. The component stays mounted
@@ -47,6 +47,10 @@
       if (!cancelled && url && video) {
         sourceUrl = url;
         video.src = url;
+      } else if (url) {
+        // Unmounted before the Blob URL was assigned: revoke it immediately
+        // so the media bytes are not held by an orphaned object URL.
+        releaseOpeningUrl(url);
       }
     });
     return () => {
@@ -250,6 +254,10 @@
       media.removeAttribute("src");
       media.load();
     }
+    // The Blob URL backing the source is per-mount: revoke it after the
+    // element released its reference so the media bytes can be freed.
+    releaseOpeningUrl(sourceUrl);
+    sourceUrl = null;
   });
 </script>
 
