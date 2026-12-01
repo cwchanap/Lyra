@@ -110,14 +110,17 @@ export function checkTauriConfig(
         `app.security.assetProtocol.enable must be true so the opening MP4 can stream. Got: ${JSON.stringify(protocol.enable)}`,
       );
     }
-    const scope = Array.isArray(protocol.scope)
-      ? protocol.scope
-      : [protocol.scope];
+    const scope = protocol.scope;
+    // Pinned Tauri (tauri-utils FsScope) accepts a string list or a scope
+    // object — never a bare string — so only the exact one-element array is
+    // valid here.
     const narrow =
-      scope.length === 1 && scope[0] === REQUIRED_ASSET_PROTOCOL_SCOPE;
+      Array.isArray(scope) &&
+      scope.length === 1 &&
+      scope[0] === REQUIRED_ASSET_PROTOCOL_SCOPE;
     if (!narrow) {
       problems.push(
-        `app.security.assetProtocol.scope must be exactly ["${REQUIRED_ASSET_PROTOCOL_SCOPE}"] (no broader filesystem exposure). Got: ${JSON.stringify(protocol.scope)}`,
+        `app.security.assetProtocol.scope must be exactly ["${REQUIRED_ASSET_PROTOCOL_SCOPE}"] (a one-element array; Tauri rejects a bare string, and a broader scope would expose filesystem paths to the webview). Got: ${JSON.stringify(protocol.scope)}`,
       );
     }
   }
