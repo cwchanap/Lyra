@@ -107,8 +107,7 @@ export function syncGameplayAudioMode(mode: Mode): void {
     // start a new game in the same session, and dispose() would close the SFX
     // AudioContext permanently (leaving all later SFX silent). True teardown
     // belongs to disposeGameplayAudio().
-    stopAnyDialogueVoice();
-    active.stopLoopChannels();
+    suspendGameplayAudio();
     return;
   }
   void active.updateLoopChannels(
@@ -118,6 +117,20 @@ export function syncGameplayAudioMode(mode: Mode): void {
     },
     audioPreferences,
   );
+}
+
+/**
+ * Stops the current mix (dialogue voice + loop channels) without disposing
+ * the singleton. Shared by the game-complete mode and the chapter-opening
+ * player (HPA-274), which suspends menu audio synchronously inside the
+ * trusted click that starts playback. Callers gate their own re-sync: while
+ * an opening plays, GameplayAudio passes `suspended` so the menu BGM does
+ * not restart until the video finishes or is skipped.
+ */
+export function suspendGameplayAudio(): void {
+  const active = activeController();
+  stopAnyDialogueVoice();
+  active.stopLoopChannels();
 }
 
 export function syncMainMenuAudio(): void {

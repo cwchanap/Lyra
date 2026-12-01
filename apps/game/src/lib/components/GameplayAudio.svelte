@@ -9,9 +9,16 @@
   } from "$lib/audio/gameplay-audio-runtime.svelte";
   import type { Mode } from "$lib/state/types";
 
-  let { mode }: { mode: Mode | "mainMenu" } = $props();
+  // While the chapter-opening player owns the mix (HPA-274), the owner keeps
+  // `suspended` true so this effect neither restarts the menu BGM between
+  // video finish and the next sync, nor races the video's audio.
+  let {
+    mode,
+    suspended = false,
+  }: { mode: Mode | "mainMenu"; suspended?: boolean } = $props();
 
   $effect(() => {
+    if (suspended) return;
     if (mode === "mainMenu") {
       syncMainMenuAudio();
     } else {
@@ -36,7 +43,9 @@
     // starts fetch+decode so the first real SFX play hits the buffer cache
     // instead of falling back to HTMLAudioElement while the decode races.
     preloadKnownGameplaySfx();
-    retryLockedGameplayAudio();
+    // Only the unlock retry is gated while suspended (the opening player
+    // owns the mix); normal mode sync resumes when suspension clears.
+    if (!suspended) retryLockedGameplayAudio();
   }
 
   onMount(() => {

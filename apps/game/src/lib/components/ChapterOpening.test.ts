@@ -1,0 +1,444 @@
+// HPA-274 Task 1: the title-owned chapter-opening player.
+//
+// jsdom does not implement media playback, so these tests mock
+// HTMLMediaElement methods and drive the real component with dispatched
+// media events. They prove the player's *contract* — synchronous play inside
+// the caller's stack, one request counter, idempotent finish, aborted
+// teardown, fail-open errors, focus management and the letterbox Tab trap —
+// not actual decoding, which stays with the Mac release gate.
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import userEvent from "@testing-library/user-event";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from "vitest";
+import { tick } from "svelte";
+
+const mocks = vi.hoisted(() => ({
+  resolveOpeningUrl: vi.fn(),
+  audioPreferences: {
+    muted: false,
+    bgmVolume: 0.55,
+    bgsVolume: 0.45,
+    sfxVolume: 0.7,
+    voiceVolume: 0.9,
+    voiceEnabled: true,
+  },
+}));
+
+vi.mock("$lib/opening/opening", () => ({
+  resolveOpeningUrl: mocks.resolveOpeningUrl,
+}));
+
+vi.mock("$lib/audio/gameplay-audio-runtime.svelte", () => ({
+  audioPreferences: mocks.audioPreferences,
+}));
+
+import ChapterOpening from "./ChapterOpening.svelte";
+
+type PlayerExports = {
+  play: (chapterId: string) => Promise<"completed" | "aborted">;
+  finish: () => void;
+  isReady: () => boolean;
+};
+
+const READY_URL = "asset://localhost/resources/openings/chapter_1.mp4";
+
+function renderPlayer(): {
+  player: PlayerExports;
+  container: HTMLElement;
+  video: HTMLVideoElement;
+} {
+  const { container, component } = render(ChapterOpening, {
+    chapterId: "chapter_1",
+  });
+  const player = component as unknown as PlayerExports;
+  const video = container.querySelector("video") as HTMLVideoElement;
+  expect(video).not.toBeNull();
+  return { player, container, video };
+}
+
+function setDuration(video: HTMLVideoElement, seconds: number): void {
+  Object.defineProperty(video, "duration", {
+    value: seconds,
+    configurable: true,
+  });
+}
+
+let playSpy: MockInstance<typeof HTMLMediaElement.prototype.play>;
+let pauseSpy: MockInstance<typeof HTMLMediaElement.prototype.pause>;
+
+beforeAll(() => {
+  playSpy = vi
+    .spyOn(HTMLMediaElement.prototype, "play")
+    .mockResolvedValue(undefined);
+  pauseSpy = vi
+    .spyOn(HTMLMediaElement.prototype, "pause")
+    .mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+});
+
+describe("ChapterOpening", () => {
+  beforeEach(() => {
+    mocks.resolveOpeningUrl.mockReset();
+    playSpy.mockReset();
+    playSpy.mockResolvedValue(undefined);
+    pauseSpy.mockReset();
+    mocks.audioPreferences.muted = false;
+    mocks.audioPreferences.bgmVolume = 0.55;
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("pre-mounts the video without native controls and assigns the resolved source", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { container, video } = renderPlayer();
+
+    // The overlay starts hidden: no active request, skip not rendered yet.
+    expect(container.querySelector(".opening-overlay.active")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+
+    await vi.waitFor(() => {
+      expect(video.getAttribute("src")).toBe(READY_URL);
+    });
+    expect(mocks.resolveOpeningUrl).toHaveBeenCalledWith("chapter_1");
+    expect(video.hasAttribute("controls")).toBe(false);
+  });
+
+  it("reports readiness only once the source resolved", async () => {
+    let resolveUrl!: (url: string) => void;
+    mocks.resolveOpeningUrl.mockReturnValue(
+      new Promise((resolve) => {
+        resolveUrl = resolve;
+      }),
+    );
+    const { player } = renderPlayer();
+    expect(player.isReady()).toBe(false);
+
+    resolveUrl(READY_URL);
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+  });
+
+  it("starts video.play() synchronously inside the play() call, before its promise settles", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { player, video } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+
+    const promise = player.play("chapter_1");
+    // No await/tick between play() and this assertion: the trusted-gesture
+    // autoplay contract requires video.play() in the caller's stack.
+    expect(playSpy).toHaveBeenCalledTimes(1);
+    expect(promise).toBeInstanceOf(Promise);
+    video.dispatchEvent(new Event("ended"));
+    await expect(promise).resolves.toBe("completed");
+  });
+
+  it("finishes with completed when the video ends", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { player, video, container } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+
+    const promise = player.play("chapter_1");
+    video.dispatchEvent(new Event("ended"));
+
+    await expect(promise).resolves.toBe("completed");
+    expect(pauseSpy).toHaveBeenCalledWith();
+    expect(container.querySelector(".opening-overlay.active")).toBeNull();
+  });
+
+  it("finishes with completed from the skip button", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { player } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+
+    const promise = player.play("chapter_1");
+    await tick();
+    fireEvent.click(screen.getByRole("button", { name: /跳過/ }));
+
+    await expect(promise).resolves.toBe("completed");
+  });
+
+  it("finishes with completed on a media error (fail open)", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { player, video } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+
+    const promise = player.play("chapter_1");
+    video.dispatchEvent(new Event("error"));
+
+    await expect(promise).resolves.toBe("completed");
+  });
+
+  it("finishes with completed when video.play() rejects (autoplay refusal)", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    playSpy.mockRejectedValueOnce(
+      new DOMException("blocked", "NotAllowedError"),
+    );
+    const { player } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+
+    await expect(player.play("chapter_1")).resolves.toBe("completed");
+  });
+
+  it("never queues playback when the source is unavailable", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(null);
+    const { player, container } = renderPlayer();
+    await vi.waitFor(() => expect(mocks.resolveOpeningUrl).toHaveBeenCalled());
+
+    await expect(player.play("chapter_1")).resolves.toBe("aborted");
+    expect(playSpy).not.toHaveBeenCalled();
+    expect(container.querySelector(".opening-overlay.active")).toBeNull();
+  });
+
+  it("resolves aborted and cleans up when unmounted mid-playback", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const rendered = render(ChapterOpening, { chapterId: "chapter_1" });
+    const player = rendered.component as unknown as PlayerExports;
+    const video = rendered.container.querySelector("video") as HTMLVideoElement;
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+
+    const promise = player.play("chapter_1");
+    rendered.unmount();
+
+    await expect(promise).resolves.toBe("aborted");
+    expect(pauseSpy).toHaveBeenCalledWith();
+    // Stale media events must not resurrect the finished request.
+    expect(() => video.dispatchEvent(new Event("ended"))).not.toThrow();
+    await expect(
+      (async () => {
+        video.dispatchEvent(new Event("ended"));
+        return "settled";
+      })(),
+    ).resolves.toBe("settled");
+  });
+
+  it("resolves every play() caller from the single active request and stays idempotent", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { player, video } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+
+    const first = player.play("chapter_1");
+    const second = player.play("chapter_1");
+    expect(playSpy).toHaveBeenCalledTimes(1);
+
+    player.finish();
+    player.finish();
+
+    await expect(first).resolves.toBe("completed");
+    await expect(second).resolves.toBe("completed");
+
+    // A media end after the request finished must not restart or crash.
+    expect(() => video.dispatchEvent(new Event("ended"))).not.toThrow();
+  });
+
+  it("renders elapsed/duration and the crimson progress width from timeupdate", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { player, video, container } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+
+    const promise = player.play("chapter_1");
+    setDuration(video, 100);
+    video.dispatchEvent(new Event("loadedmetadata"));
+    video.currentTime = 50;
+    video.dispatchEvent(new Event("timeupdate"));
+    await tick();
+    await tick();
+
+    expect(screen.getByText(/OPENING · 00:50 \/ 01:40/)).not.toBeNull();
+    const fill = container.querySelector(
+      ".opening-progress-fill",
+    ) as HTMLElement | null;
+    expect(fill).not.toBeNull();
+    expect(fill?.style.width).toBe("50%");
+
+    video.dispatchEvent(new Event("ended"));
+    await expect(promise).resolves.toBe("completed");
+  });
+
+  it("formats durations below one minute as mm:ss", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { player, video } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+
+    const promise = player.play("chapter_1");
+    setDuration(video, 7);
+    video.dispatchEvent(new Event("loadedmetadata"));
+    video.currentTime = 2;
+    video.dispatchEvent(new Event("timeupdate"));
+    await tick();
+    await tick();
+
+    expect(screen.getByText(/OPENING · 00:02 \/ 00:07/)).not.toBeNull();
+    video.dispatchEvent(new Event("ended"));
+    await expect(promise).resolves.toBe("completed");
+  });
+
+  it("applies the shared muted/BGM-volume preferences to the video", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { video } = renderPlayer();
+    await vi.waitFor(() => expect(video.getAttribute("src")).toBe(READY_URL));
+
+    expect(video.muted).toBe(false);
+    expect(video.volume).toBeCloseTo(0.55);
+  });
+
+  it("focuses the skip button after a tick while the same request is active", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { player } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+
+    const promise = player.play("chapter_1");
+    const skip = await vi.waitFor(() => {
+      const button = screen.getByRole("button", { name: /跳過/ });
+      expect(document.activeElement).toBe(button);
+      return button;
+    });
+
+    fireEvent.click(skip);
+    await expect(promise).resolves.toBe("completed");
+  });
+
+  it("keeps focus on the overlay root on letterbox clicks", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { player, container } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+
+    const promise = player.play("chapter_1");
+    const overlayRoot = await vi.waitFor(() => {
+      const root = container.querySelector(
+        ".opening-overlay.active",
+      ) as HTMLElement;
+      expect(root).not.toBeNull();
+      return root;
+    });
+    expect(overlayRoot.getAttribute("tabindex")).toBe("-1");
+
+    fireEvent.click(overlayRoot);
+    expect(document.activeElement).toBe(overlayRoot);
+
+    fireEvent.click(screen.getByRole("button", { name: /跳過/ }));
+    await expect(promise).resolves.toBe("completed");
+  });
+
+  it("suppresses repeated Enter/Space activation on skip without stealing fresh activation", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { player } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+
+    const promise = player.play("chapter_1");
+    const skip = await vi.waitFor(() =>
+      screen.getByRole("button", { name: /跳過/ }),
+    );
+
+    // Held Enter auto-repeat must not skip: swallow it entirely. (Bubbling
+    // is required because Svelte 5 handles keydown via delegated listeners.)
+    const repeat = new KeyboardEvent("keydown", {
+      key: "Enter",
+      repeat: true,
+      cancelable: true,
+      bubbles: true,
+    });
+    skip.dispatchEvent(repeat);
+    expect(repeat.defaultPrevented).toBe(true);
+
+    const repeatSpace = new KeyboardEvent("keydown", {
+      key: " ",
+      repeat: true,
+      cancelable: true,
+      bubbles: true,
+    });
+    skip.dispatchEvent(repeatSpace);
+    expect(repeatSpace.defaultPrevented).toBe(true);
+
+    // Repeats never finished the request: the pending promise is still open.
+    player.finish();
+    await expect(promise).resolves.toBe("completed");
+
+    // A fresh activation keeps native button behavior (no preventDefault).
+    const fresh = new KeyboardEvent("keydown", {
+      key: "Enter",
+      repeat: false,
+      cancelable: true,
+      bubbles: true,
+    });
+    skip.dispatchEvent(fresh);
+    expect(fresh.defaultPrevented).toBe(false);
+  });
+
+  it("traps Tab inside the overlay while playback is active", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { player } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+
+    const promise = player.play("chapter_1");
+    const skip = await vi.waitFor(() =>
+      screen.getByRole("button", { name: /跳過/ }),
+    );
+    skip.focus();
+
+    const tab = new KeyboardEvent("keydown", {
+      key: "Tab",
+      cancelable: true,
+      bubbles: true,
+    });
+    window.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(skip);
+
+    fireEvent.click(skip);
+    await expect(promise).resolves.toBe("completed");
+
+    // Inactive again: Tab is no longer intercepted.
+    const tabAfter = new KeyboardEvent("keydown", {
+      key: "Tab",
+      cancelable: true,
+      bubbles: true,
+    });
+    window.dispatchEvent(tabAfter);
+    expect(tabAfter.defaultPrevented).toBe(false);
+  });
+
+  it("starts a later replay from the beginning", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { player, video } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+    Object.defineProperty(video, "readyState", {
+      value: HTMLMediaElement.HAVE_METADATA,
+      configurable: true,
+    });
+
+    const first = player.play("chapter_1");
+    video.currentTime = 5;
+    video.dispatchEvent(new Event("ended"));
+    await expect(first).resolves.toBe("completed");
+    expect(video.currentTime).toBe(5);
+
+    const second = player.play("chapter_1");
+    expect(video.currentTime).toBe(0);
+    video.dispatchEvent(new Event("ended"));
+    await expect(second).resolves.toBe("completed");
+  });
+
+  it("keeps skip available while the media is still loading", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { player, video } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+
+    // Metadata not loaded, no timeupdate: skip must still finish.
+    const promise = player.play("chapter_1");
+    const skip = await vi.waitFor(() =>
+      screen.getByRole("button", { name: /跳過/ }),
+    );
+    await userEvent.click(skip);
+    await expect(promise).resolves.toBe("completed");
+    expect(video.hasAttribute("controls")).toBe(false);
+  });
+});

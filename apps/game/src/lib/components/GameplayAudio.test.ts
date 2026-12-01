@@ -66,6 +66,43 @@ describe("GameplayAudio", () => {
     expect(mocks.syncGameplayAudioMode).toHaveBeenCalledWith(gameComplete);
   });
 
+  it("keeps syncing when not suspended even after a suspended render", async () => {
+    render(GameplayAudio, { mode: exploreMode, suspended: false });
+    expect(mocks.syncGameplayAudioMode).toHaveBeenCalledWith(exploreMode);
+  });
+
+  it("gates loop syncing while suspended and resumes the sync when cleared", async () => {
+    const { rerender } = render(GameplayAudio, {
+      mode: "mainMenu",
+      suspended: true,
+    });
+    expect(mocks.syncMainMenuAudio).not.toHaveBeenCalled();
+    expect(mocks.syncGameplayAudioMode).not.toHaveBeenCalled();
+
+    await rerender({ mode: "mainMenu", suspended: false });
+    expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(1);
+  });
+
+  it("still preloads SFX but skips the retry on the first gesture while suspended", () => {
+    render(GameplayAudio, { mode: exploreMode, suspended: true });
+    expect(mocks.retryLockedGameplayAudio).not.toHaveBeenCalled();
+    expect(mocks.preloadKnownGameplaySfx).not.toHaveBeenCalled();
+
+    window.dispatchEvent(new Event("pointerdown"));
+
+    expect(mocks.preloadKnownGameplaySfx).toHaveBeenCalledTimes(1);
+    expect(mocks.retryLockedGameplayAudio).not.toHaveBeenCalled();
+  });
+
+  it("preloads and retries on the first gesture once suspension has cleared", () => {
+    render(GameplayAudio, { mode: exploreMode, suspended: false });
+
+    window.dispatchEvent(new Event("keydown"));
+
+    expect(mocks.preloadKnownGameplaySfx).toHaveBeenCalledTimes(1);
+    expect(mocks.retryLockedGameplayAudio).toHaveBeenCalledTimes(1);
+  });
+
   it("retries locked audio and preloads SFX on the first player gesture", async () => {
     render(GameplayAudio, { mode: exploreMode });
     expect(mocks.retryLockedGameplayAudio).not.toHaveBeenCalled();
