@@ -106,6 +106,26 @@ describe("checkTauriConfig — opening wiring", () => {
     expect(result.ok).toBe(false);
   });
 
+  it("fails when the assetProtocol scope is a bare string instead of an array", () => {
+    // Pinned Tauri (tauri-utils FsScope) accepts a string list or a scope
+    // object — never a bare string. The exact narrow value as a scalar must
+    // be rejected too, not silently accepted.
+    const config = validConfig();
+    (
+      config.app as {
+        security: { assetProtocol: { scope: unknown } };
+      }
+    ).security.assetProtocol.scope = "$RESOURCE/resources/openings/**";
+    writeConfig(config);
+    const result = checkTauriConfig(repoRoot);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.problems.join("\n")).toContain(
+        "$RESOURCE/resources/openings/**",
+      );
+    }
+  });
+
   it("fails when the assetProtocol scope is broader than the openings directory", () => {
     const config = validConfig();
     (

@@ -116,21 +116,26 @@
     };
     activeRequest = request;
     elapsed = 0;
-    duration = 0;
+    // A replay of already-preloaded media (or any later watch) may have its
+    // metadata loaded: keep the known duration instead of flashing 00:00 as
+    // the total for the whole playback.
+    duration =
+      media.readyState >= HTMLMediaElement.HAVE_METADATA &&
+      Number.isFinite(media.duration)
+        ? media.duration
+        : 0;
     // Replays after a previous watch restart from the beginning; before
     // metadata there is nothing to rewind.
     if (media.readyState >= HTMLMediaElement.HAVE_METADATA) {
       media.currentTime = 0;
     }
-    media
-      .play()
-      .then(() => {
-        if (pending && pending.request === request) focusSkipAfterTick(request);
-      })
-      .catch(() => {
-        // Fail open: autoplay refusal is a terminal state for this request.
-        finishRequest(request);
-      });
+    // Focus skip after the render tick regardless of the play promise: a
+    // loading stall must still leave the overlay keyboard-reachable.
+    focusSkipAfterTick(request);
+    media.play().catch(() => {
+      // Fail open: autoplay refusal is a terminal state for this request.
+      finishRequest(request);
+    });
     return promise;
   }
 
@@ -161,21 +166,15 @@
     }
   }
 
-  // Letterbox/Tab focus trap: while a request is active, Tab cycles within
-  // the overlay (skip button; falls back to the focusable root).
-  function handleOverlayWindowKeydown(event: KeyboardEvent): void {
-    if (event.key === "Tab") {
-      trapDialogTabKey(event, overlayRoot, { stopPropagation: true });
-    }
-  }
-
-  $effect(() => {
+  /**
+   * Tab cycle inside the overlay, called from the title window's existing
+   * capture keydown (+page.svelte) while a request is active — the design
+   * keeps a single title key routing; no extra listener of this component.
+   */
+  export function handleTab(event: KeyboardEvent): void {
     if (activeRequest === null) return;
-    window.addEventListener("keydown", handleOverlayWindowKeydown);
-    return () => {
-      window.removeEventListener("keydown", handleOverlayWindowKeydown);
-    };
-  });
+    trapDialogTabKey(event, overlayRoot, { stopPropagation: true });
+  }
 
   function handleLoadedMetadata(): void {
     const media = video;
@@ -190,10 +189,21 @@
   }
 
   function handleEnded(): void {
+    const media = video;
+    // Only an `ended` that still describes the current media state may
+    // finish the request: a queued event from a skipped replay (media
+    // replayed from 0, ended flag cleared) arrives with ended === false.
+    if (!media || !media.ended) return;
     if (pending) finishRequest(pending.request);
   }
 
   function handleError(): void {
+    const media = video;
+    // Real browsers set media.error before firing `error`; a stale dispatch
+    // without that state (e.g. from a skipped replay) is not a failure of
+    // the current request. (`== null` also covers jsdom, which leaves the
+    // property undefined instead of null.)
+    if (!media || media.error == null) return;
     // Fail open: a missing/corrupt/unsupported file ends the request exactly
     // like a skip, and the owner stays on its current flow.
     if (pending) finishRequest(pending.request);
