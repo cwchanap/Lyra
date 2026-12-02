@@ -443,10 +443,17 @@ describe("ChapterOpening", () => {
     rendered.unmount();
 
     resolveUrl(READY_URL);
+    // Unmount itself releases null, so a total-count check can pass before
+    // the late callback runs. Wait for the callback's own effect — a
+    // READY_URL release — then count only READY_URL calls: exactly one
+    // fails both a missing and a doubled late release.
     await vi.waitFor(() =>
-      expect(mocks.releaseOpeningUrl).toHaveBeenCalledTimes(1),
+      expect(mocks.releaseOpeningUrl).toHaveBeenCalledWith(READY_URL),
     );
-    expect(mocks.releaseOpeningUrl).toHaveBeenCalledWith(READY_URL);
+    const lateReleases = mocks.releaseOpeningUrl.mock.calls.filter(
+      (call) => call[0] === READY_URL,
+    );
+    expect(lateReleases).toHaveLength(1);
     expect(video.getAttribute("src")).toBeNull();
     expect(player.isReady()).toBe(false);
   });
