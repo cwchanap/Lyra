@@ -16,7 +16,17 @@
   // One request counter (voiceRequest style) rejects stale callbacks; one
   // idempotent finish covers end / skip / error / rejected play; unmount
   // aborts without any side effect on the game flow.
-  let { chapterId }: { chapterId: string } = $props();
+  let {
+    chapterId,
+    onSealed,
+  }: {
+    chapterId: string;
+    /** Fires synchronously when the active request seals (end/skip/error),
+     * before the awaited play() result resumes the caller — the owner uses
+     * it to turn the handoff cover on in the same flush that retires the
+     * overlay while the title branch is still mounted. */
+    onSealed?: () => void;
+  } = $props();
 
   export type OpeningResult = "completed" | "aborted";
 
@@ -96,6 +106,10 @@
     // attempt after a real source was available; only this path consumes
     // seen eligibility.
     if (markSeen && isOpeningChapter(chapterId)) markOpeningSeen(chapterId);
+    // Notify at the seal, not at the awaited result: the overlay leaves in
+    // this flush while the title branch may still be mounted, and the
+    // owner's handoff state must be live in that same flush.
+    onSealed?.();
     resolve("completed");
   }
 
