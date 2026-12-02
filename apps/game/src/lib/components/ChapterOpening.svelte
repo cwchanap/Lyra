@@ -336,14 +336,15 @@
     background: #000;
   }
 
-  /* Informational 2px crimson line hugging the video's lower edge. */
+  /* 2px line hugging the video's lower edge: crimson fill over a faint
+     neutral track (mockup track ≈ bone at 12% on the letterbox black). */
   .opening-progress {
     position: absolute;
     left: 0;
     bottom: calc(12.5% - 2px);
     width: 100%;
     height: 2px;
-    background: rgba(212, 20, 58, 0.25);
+    background: rgba(236, 228, 207, 0.12);
   }
   .opening-progress-fill {
     height: 100%;
@@ -353,10 +354,10 @@
   .opening-status {
     position: absolute;
     left: 24px;
-    bottom: 28px;
+    bottom: 26px;
     margin: 0;
-    font-size: 11px;
-    letter-spacing: 0.18em;
+    font-size: 10px;
+    letter-spacing: 0.14em;
     color: var(--bone-dim);
     text-transform: uppercase;
   }
@@ -368,19 +369,21 @@
     display: inline-flex;
     align-items: center;
     gap: 10px;
-    padding: 9px 16px 8px 18px;
+    padding: 9px 12px 8px 14px;
     background: rgba(7, 7, 13, 0.72);
     color: var(--bone);
     border: 1px solid var(--rule-strong);
     font-family: var(--mono);
     cursor: pointer;
     outline: none;
+    /* Reference footprint 160×36 with top-right and bottom-left cuts. */
     clip-path: polygon(
       0 0,
-      100% 0,
-      100% calc(100% - 10px),
-      calc(100% - 10px) 100%,
-      0 100%
+      calc(100% - 10px) 0,
+      100% 10px,
+      100% 100%,
+      10px 100%,
+      0 calc(100% - 10px)
     );
   }
   .opening-skip:focus-visible {
@@ -390,16 +393,19 @@
     font-family: var(--body-jp);
     font-weight: 700;
     font-size: 14px;
-    letter-spacing: 0.14em;
+    line-height: 1;
+    letter-spacing: 0.07em;
   }
   .opening-skip-en {
-    font-size: 11px;
-    letter-spacing: 0.2em;
+    font-size: 10px;
+    line-height: 1;
+    letter-spacing: 0.12em;
   }
   .opening-skip-key {
     font-size: 10px;
+    line-height: 1;
     letter-spacing: 0.14em;
-    padding: 3px 6px 2px;
+    padding: 3px 4px 2px;
     border: 1px solid var(--rule-strong);
     color: var(--bone-dim);
   }

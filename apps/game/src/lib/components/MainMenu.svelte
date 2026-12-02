@@ -17,6 +17,10 @@
     disabled?: boolean;
     /** Set by +page.svelte while the save archive overlay owns the screen. */
     inert?: boolean;
+    /** Set by +page.svelte while the chapter opening plays: hides the
+     * narrow-breakpoint scroll surface so its scrollbar cannot bleed over
+     * the overlay (the scroll position is preserved for the return). */
+    suppressScroll?: boolean;
   };
 
   const {
@@ -31,6 +35,7 @@
     discovery = null,
     disabled = false,
     inert = false,
+    suppressScroll = false,
   }: Props = $props();
 
   let clock = $state("— : — : —");
@@ -233,7 +238,12 @@
   });
 </script>
 
-<div class="lyra-menu" bind:this={menuRoot} {inert}>
+<div
+  class="lyra-menu"
+  class:scroll-suppressed={suppressScroll}
+  bind:this={menuRoot}
+  {inert}
+>
   <div class="stage" aria-hidden="true">
     <canvas class="weather" bind:this={weather}></canvas>
     <div class="halftone"></div>
@@ -1247,8 +1257,9 @@
     text-transform: uppercase;
   }
 
-  /* HPA-274 replay entry (mockup: compact bordered chip, crimson play
-     triangle, bold label, letter-spaced OPENING). */
+  /* HPA-274 replay entry (mockup: compact bordered chip with top-right and
+     bottom-left corner cuts, cream play triangle, display label,
+     letter-spaced OPENING). */
   .footer-center .replay {
     display: inline-flex;
     align-items: center;
@@ -1260,7 +1271,14 @@
     cursor: pointer;
     font-family: var(--mono);
     outline: none;
-    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+    clip-path: polygon(
+      0 0,
+      calc(100% - 10px) 0,
+      100% 10px,
+      100% 100%,
+      10px 100%,
+      0 calc(100% - 10px)
+    );
     transition:
       border-color 0.2s ease,
       background 0.2s ease;
@@ -1275,12 +1293,11 @@
     cursor: not-allowed;
   }
   .footer-center .replay-play {
-    color: var(--crimson);
+    color: var(--bone);
     font-size: 11px;
   }
   .footer-center .replay-zh {
-    font-family: var(--body-jp);
-    font-weight: 700;
+    font-family: var(--display-jp);
     font-size: 13px;
     letter-spacing: 0.14em;
   }
@@ -1315,6 +1332,13 @@
     .lyra-menu {
       overflow-y: auto;
     }
+    /* While the chapter opening overlay covers the menu, hide the scroll
+       surface: the fixed overlay cannot cover the scrollbar, which painted
+       over the video. overflow-y hidden keeps scrollTop, so the return to
+       auto restores the exact position. */
+    .lyra-menu.scroll-suppressed {
+      overflow-y: hidden;
+    }
     .menu {
       grid-template-columns: 1fr;
       grid-template-rows: auto auto auto auto;
@@ -1329,6 +1353,13 @@
     .deck {
       grid-column: 1;
       grid-row: 3;
+    }
+    /* The footer keeps the inherited grid-row: 3 on desktop, where it spans
+       both columns below the hero/deck row. At this breakpoint the deck owns
+       row 3, so the replay-bearing footer must flow into its own row 4 or
+       its click target lands on top of the 02 載入遊戲 card. */
+    .footer {
+      grid-row: 4;
     }
     .continue-recap {
       position: static;

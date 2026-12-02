@@ -1891,6 +1891,7 @@
     discovery={titleDiscovery}
     disabled={gameState.inFlight}
     inert={titleLayerOpen || openingActive}
+    suppressScroll={openingActive}
   />
   {#if titleBrowserOpen && titleBrowserController}
     <div class="persistence-overlay" data-save-thumbnail-exclude="">
