@@ -94,6 +94,43 @@ describe("GameplayAudio", () => {
     expect(mocks.retryLockedGameplayAudio).not.toHaveBeenCalled();
   });
 
+  it("still preloads SFX once on a first suspended keydown and skips the retry", () => {
+    render(GameplayAudio, { mode: exploreMode, suspended: true });
+
+    window.dispatchEvent(new Event("keydown"));
+
+    expect(mocks.preloadKnownGameplaySfx).toHaveBeenCalledTimes(1);
+    expect(mocks.retryLockedGameplayAudio).not.toHaveBeenCalled();
+
+    // The gesture consumed the one-shot listeners: a later gesture while
+    // still suspended neither preloads again nor retries.
+    window.dispatchEvent(new Event("pointerdown"));
+    expect(mocks.preloadKnownGameplaySfx).toHaveBeenCalledTimes(1);
+    expect(mocks.retryLockedGameplayAudio).not.toHaveBeenCalled();
+  });
+
+  it("never fires the unlock retry around a suspension; the normal sync resumes instead", async () => {
+    // Opening flow: the first gesture lands while the opening/handoff owns
+    // the mix. SFX still warms; the unlock retry is skipped, and suspension
+    // clearing resumes the BGM through the normal mode sync — not through
+    // any late retry.
+    const { rerender } = render(GameplayAudio, {
+      mode: "mainMenu",
+      suspended: true,
+    });
+    window.dispatchEvent(new Event("pointerdown"));
+    expect(mocks.preloadKnownGameplaySfx).toHaveBeenCalledTimes(1);
+    expect(mocks.retryLockedGameplayAudio).not.toHaveBeenCalled();
+
+    await rerender({ mode: "mainMenu", suspended: false });
+    expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(1);
+
+    // Listeners were consumed by the suspended gesture: nothing retries now.
+    window.dispatchEvent(new Event("keydown"));
+    expect(mocks.retryLockedGameplayAudio).not.toHaveBeenCalled();
+    expect(mocks.preloadKnownGameplaySfx).toHaveBeenCalledTimes(1);
+  });
+
   it("preloads and retries on the first gesture once suspension has cleared", () => {
     render(GameplayAudio, { mode: exploreMode, suspended: false });
 

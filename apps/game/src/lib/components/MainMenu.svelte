@@ -15,7 +15,8 @@
     onReplay?: () => void;
     discovery?: SaveBrowserOpenResultView | null;
     disabled?: boolean;
-    /** Set by +page.svelte while the save archive overlay owns the screen. */
+    /** Set by +page.svelte while a title overlay owns the screen (save
+     * archive, recovery dialog, chapter opening, new-game handoff). */
     inert?: boolean;
     /** Set by +page.svelte while the chapter opening plays: hides the
      * narrow-breakpoint scroll surface so its scrollbar cannot bleed over
