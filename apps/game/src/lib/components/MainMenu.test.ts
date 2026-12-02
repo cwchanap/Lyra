@@ -400,6 +400,28 @@ describe("MainMenu", () => {
     expect(menu).not.toHaveClass("scroll-suppressed");
   });
 
+  // HPA-274 fix wave 2: hiding the classic scrollbar can reflow content and
+  // clamp a bottom-scrolled menu, so the behavior the suppression class must
+  // protect is the scroll offset itself. jsdom cannot reproduce the browser's
+  // scrollbar-gutter reflow/clamping, but it does retain scrollTop, so pin
+  // the offset across the exact rerender sequence +page performs (same root
+  // node, class on while suppressed, offset intact on the return).
+  it("keeps the menu's scroll offset through the scroll-suppression toggle", async () => {
+    const props = { onNewGame: vi.fn() };
+    const { rerender } = render(MainMenu, props);
+    const menu = document.querySelector<HTMLElement>(".lyra-menu")!;
+    menu.scrollTop = 240;
+    expect(menu.scrollTop).toBe(240);
+
+    await rerender({ ...props, suppressScroll: true });
+    expect(menu).toHaveClass("scroll-suppressed");
+    expect(menu.scrollTop).toBe(240);
+
+    await rerender({ ...props, suppressScroll: false });
+    expect(menu).not.toHaveClass("scroll-suppressed");
+    expect(menu.scrollTop).toBe(240);
+  });
+
   // HPA-830: window keydown listeners do not become idle when the DOM turns
   // inert, so the component itself must early-return on its own inert prop.
   // Dispatching on window (not a menu element) is the point: the guard must
