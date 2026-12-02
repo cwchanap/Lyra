@@ -383,6 +383,23 @@ describe("MainMenu", () => {
     expect(document.querySelector<HTMLElement>(".lyra-menu")?.inert).toBe(true);
   });
 
+  // HPA-274: +page passes suppressScroll while the chapter opening plays;
+  // the narrow-breakpoint scroll surface (and its scrollbar) hides behind
+  // this class on the root node, and the scroll position survives the
+  // overflow-y auto ↔ hidden toggle.
+  it("toggles the scroll-suppression class on the root with suppressScroll", async () => {
+    const props = { onNewGame: vi.fn() };
+    const { rerender } = render(MainMenu, props);
+    const menu = document.querySelector<HTMLElement>(".lyra-menu")!;
+    expect(menu).not.toHaveClass("scroll-suppressed");
+
+    await rerender({ ...props, suppressScroll: true });
+    expect(menu).toHaveClass("scroll-suppressed");
+
+    await rerender({ ...props, suppressScroll: false });
+    expect(menu).not.toHaveClass("scroll-suppressed");
+  });
+
   // HPA-830: window keydown listeners do not become idle when the DOM turns
   // inert, so the component itself must early-return on its own inert prop.
   // Dispatching on window (not a menu element) is the point: the guard must
