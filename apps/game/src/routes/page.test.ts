@@ -69,6 +69,10 @@ const mocks = vi.hoisted(() => ({
   openingSeen: false,
   shouldAutoPlay: vi.fn(),
   markOpeningSeen: vi.fn(),
+  // Observed through the ChapterOpening module wrapper below: whether the
+  // page ever calls the player's finish() export (an idle call is a no-op,
+  // invisible in media events).
+  playerFinish: vi.fn(),
   currentWindow: {
     close: vi.fn(),
     isFullscreen: vi.fn(),
@@ -147,6 +151,39 @@ vi.mock(
     };
   },
 );
+
+// Wraps the mounted player's finish() export so tests can observe whether
+// the page calls it at all — an idle finish() is a no-op, so neither media
+// events nor seen writes would reveal the call.
+vi.mock("$lib/components/ChapterOpening.svelte", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("$lib/components/ChapterOpening.svelte")
+    >();
+  const Actual = actual.default as unknown as (
+    anchor: Node,
+    props: Record<string, unknown>,
+  ) => Record<string, unknown>;
+  return {
+    ...actual,
+    default: (anchor: Node, props: Record<string, unknown>) => {
+      const instance = Actual(anchor, props);
+      const originalFinish = instance.finish as (...args: unknown[]) => unknown;
+      // Dev-mode Svelte exposes exports as getters; a configurable
+      // redefinition covers both that and the plain prod property.
+      Object.defineProperty(instance, "finish", {
+        configurable: true,
+        get:
+          () =>
+          (...args: unknown[]) => {
+            mocks.playerFinish();
+            return originalFinish.apply(instance, args);
+          },
+      });
+      return instance;
+    },
+  };
+});
 
 beforeEach(() => {
   acquisitionController.clear();
@@ -4468,6 +4505,7 @@ describe("+page first New Game slice", () => {
       "asset://localhost/resources/openings/chapter_1.mp4",
     );
     mocks.markOpeningSeen.mockReset();
+    mocks.playerFinish.mockReset();
     mocks.openingSeen = false;
     mocks.shouldAutoPlay.mockReset();
     mocks.shouldAutoPlay.mockImplementation(
@@ -4614,15 +4652,19 @@ describe("+page first New Game slice", () => {
     expect(mocks.markOpeningSeen).toHaveBeenCalledTimes(1);
     expect(mocks.markOpeningSeen).toHaveBeenCalledWith("chapter_1");
     const handoff = observeTitleHandoff();
-    handoff.sample();
-    await waitFor(() => {
+    try {
       handoff.sample();
-      expect(gameState.loading).toBe(true);
-    });
-    handoff.stop();
-    expect(handoff.states).not.toContain("playback-fault");
-    expect(handoff.states).not.toContain("uncovered-title");
-    expect(handoff.states).toContain("covered");
+      await waitFor(() => {
+        handoff.sample();
+        expect(gameState.loading).toBe(true);
+      });
+      expect(handoff.states).not.toContain("playback-fault");
+      expect(handoff.states).not.toContain("uncovered-title");
+      expect(handoff.states).toContain("covered");
+    } finally {
+      // An assertion failure must not leak the observer into later tests.
+      handoff.stop();
+    }
     expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(1);
     expect(startCalls).toBe(1);
 
@@ -4664,35 +4706,40 @@ describe("+page first New Game slice", () => {
     // consumed seen.
     endPlayback();
     const handoff = observeTitleHandoff();
-    handoff.sample();
-    await waitFor(() => {
+    let dialog!: HTMLElement;
+    try {
       handoff.sample();
-      expect(gameState.loading).toBe(true);
-    });
-    expect(handoff.states).not.toContain("playback-fault");
-    expect(handoff.states).not.toContain("uncovered-title");
-    expect(handoff.states).toContain("covered");
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(1);
-    expect(mocks.markOpeningSeen).toHaveBeenCalledWith("chapter_1");
-    expect(startCalls).toBe(1);
+      await waitFor(() => {
+        handoff.sample();
+        expect(gameState.loading).toBe(true);
+      });
+      expect(handoff.states).not.toContain("playback-fault");
+      expect(handoff.states).not.toContain("uncovered-title");
+      expect(handoff.states).toContain("covered");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(1);
+      expect(mocks.markOpeningSeen).toHaveBeenCalledWith("chapter_1");
+      expect(startCalls).toBe(1);
 
-    rejectStart({
-      code: "saveWriteFailed",
-      message: "無法儲存新遊戲",
-      failureToken: "new-game-token",
-    });
+      rejectStart({
+        code: "saveWriteFailed",
+        message: "無法儲存新遊戲",
+        failureToken: "new-game-token",
+      });
 
-    // Keep watching through the rejection and the recovery dialog remount:
-    // the handoff cover must be gone by the time the dialog mounts — it
-    // must not cover the recovery dialog.
-    const dialog = await waitFor(() => {
-      handoff.sample();
-      return screen.getByRole("dialog", { name: "無法儲存新遊戲" });
-    });
-    handoff.stop();
-    expect(handoff.states).not.toContain("cover-over-dialog");
-    expect(handoff.states).not.toContain("uncovered-title");
+      // Keep watching through the rejection and the recovery dialog remount:
+      // the handoff cover must be gone by the time the dialog mounts — it
+      // must not cover the recovery dialog.
+      dialog = await waitFor(() => {
+        handoff.sample();
+        return screen.getByRole("dialog", { name: "無法儲存新遊戲" });
+      });
+      expect(handoff.states).not.toContain("cover-over-dialog");
+      expect(handoff.states).not.toContain("uncovered-title");
+    } finally {
+      // An assertion failure must not leak the observer into later tests.
+      handoff.stop();
+    }
     expect(within(dialog).getByRole("button", { name: "重試" })).toBeEnabled();
     // The playback attempt itself completed, so the seen write stands.
     expect(mocks.markOpeningSeen).toHaveBeenCalledWith("chapter_1");
@@ -4827,11 +4874,16 @@ describe("+page first New Game slice", () => {
       expect(activeOverlay()).toBeNull();
       expect(document.querySelector(".starting-cover")).not.toBeNull();
 
+      // Baseline observed directly on the player: the playback Escape above
+      // is the one and only finish() call so far.
+      expect(mocks.playerFinish).toHaveBeenCalledTimes(1);
+
       // A REPEATED Escape in that window must stay in the handoff branch:
       // consumed, with no second skip and no title action underneath. (A
       // repeated keydown can never fall through to the inFlight guard — the
       // repeat early-return above it returns without consuming — so this
       // consumption can only come from the handoff branch itself.)
+      const pausesBeforeRepeated = pauseMock.mock.calls.length;
       const handoffEscape = new KeyboardEvent("keydown", {
         key: "Escape",
         cancelable: true,
@@ -4841,6 +4893,12 @@ describe("+page first New Game slice", () => {
       document.body.dispatchEvent(handoffEscape);
       expect(handoffEscape.defaultPrevented).toBe(true);
       expect(propagated).not.toHaveBeenCalled();
+      // No second skip around the repeated dispatch itself: finish() is not
+      // called again — observed directly on the player, because an idle
+      // finish() is a no-op that would not show in the pause count — and
+      // the dispatch adds no media action.
+      expect(mocks.playerFinish).toHaveBeenCalledTimes(1);
+      expect(pauseMock.mock.calls.length).toBe(pausesBeforeRepeated);
       expect(startCalls).toBe(0);
       expect(screen.queryByRole("dialog")).toBeNull();
 
@@ -4858,8 +4916,10 @@ describe("+page first New Game slice", () => {
       document.body.dispatchEvent(lateEscape);
       expect(lateEscape.defaultPrevented).toBe(true);
       expect(propagated).not.toHaveBeenCalled();
-      // No second skip: the handoff Escape adds no media action.
+      // No second skip: the handoff Escape adds no media action and does
+      // not call the player's finish() either.
       expect(pauseMock.mock.calls.length).toBe(pausesAtHandoff);
+      expect(mocks.playerFinish).toHaveBeenCalledTimes(1);
       expect(startCalls).toBe(1);
     } finally {
       window.removeEventListener("keydown", propagated);

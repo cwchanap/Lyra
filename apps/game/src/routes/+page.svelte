@@ -1027,10 +1027,12 @@
         openingActive = false;
         // Aborted (teardown while playing): the page is going away, no start.
         if (result === "aborted") return;
-        // One rendered handoff frame between the finished opening and the
-        // persistence dispatch: the title stays mounted, covered and inert
-        // with loading/inFlight not yet begun, before the loading branch
-        // (or, on failure, the recovery dialog) takes over.
+        // One flush between the finished opening and the persistence
+        // dispatch: tick() guarantees only that the pending DOM updates are
+        // flushed (the overlay retired, the title mounted, covered and inert
+        // with loading/inFlight not yet begun, before the loading branch or,
+        // on failure, the recovery dialog takes over) — not a paint and not
+        // a native input opportunity.
         await tick();
       }
       await startNewGameWithPersistence();
