@@ -4525,6 +4525,46 @@ describe("+page first New Game slice", () => {
     video!.dispatchEvent(new Event("ended"));
   }
 
+  // Samples the title-handoff DOM contract at every DOM mutation: the
+  // handoff windows are one flush wide, and a MutationObserver callback
+  // runs inside them, so waitFor's interval cannot jump the states over.
+  // The invariant under test: once the opening has finished, the still-
+  // mounted title stays inert under the black handoff cover until the
+  // loading branch (success) or the recovery dialog (failure) takes over,
+  // and the cover never sits over a recovery dialog.
+  function observeTitleHandoff(): {
+    states: string[];
+    sample: () => void;
+    stop: () => void;
+  } {
+    const states: string[] = [];
+    const sample = (): void => {
+      const menu = document.querySelector<HTMLElement>(".lyra-menu");
+      const covered = document.querySelector(".starting-cover") !== null;
+      if (menu === null) {
+        states.push("unmounted");
+      } else if (activeOverlay() !== null) {
+        // Playback: inert under the overlay, and the cover must NOT render
+        // (at z-index 100 it would hide the z-60 player and intercept Skip).
+        states.push(menu.inert && !covered ? "playback" : "playback-fault");
+      } else if (screen.queryByRole("dialog") !== null) {
+        // Settlement: the cover must not cover the recovery dialog.
+        states.push(covered ? "cover-over-dialog" : "dialog-uncovered");
+      } else {
+        // The opening finished and the title is still mounted before
+        // settlement: inert and covered, never interactive.
+        states.push(menu.inert && covered ? "covered" : "uncovered-title");
+      }
+    };
+    const observer = new MutationObserver(sample);
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+    });
+    return { states, sample, stop: () => observer.disconnect() };
+  }
+
   async function renderSetTitle(): Promise<void> {
     render(Page);
     await waitFor(() =>
@@ -4564,25 +4604,25 @@ describe("+page first New Game slice", () => {
 
     endPlayback();
 
-    // Completion consumes seen and hands off to persistence. From the video
-    // finishing until the loading branch settles the handoff, the title must
-    // never flash interactive — it is either gone (loading took over) or
-    // still inert — and the title BGM must not resync before settlement.
+    // Completion consumes seen and hands off to persistence. From the
+    // opening sealing (the overlay retires) until the loading branch settles
+    // the handoff, the title must never flash interactive and must never be
+    // uncovered: every sample with the menu still mounted finds it inert
+    // under the black handoff cover — the finished opening leaves the title
+    // mounted only in that covered state — and the title BGM must not resync
+    // before settlement.
     expect(mocks.markOpeningSeen).toHaveBeenCalledTimes(1);
     expect(mocks.markOpeningSeen).toHaveBeenCalledWith("chapter_1");
-    const titleStates: string[] = [];
+    const handoff = observeTitleHandoff();
+    handoff.sample();
     await waitFor(() => {
-      const menu = document.querySelector<HTMLElement>(".lyra-menu");
-      titleStates.push(
-        menu === null
-          ? "unmounted"
-          : menu.inert
-            ? "inert"
-            : "interactive-flash",
-      );
+      handoff.sample();
       expect(gameState.loading).toBe(true);
     });
-    expect(titleStates).not.toContain("interactive-flash");
+    handoff.stop();
+    expect(handoff.states).not.toContain("playback-fault");
+    expect(handoff.states).not.toContain("uncovered-title");
+    expect(handoff.states).toContain("covered");
     expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(1);
     expect(startCalls).toBe(1);
 
@@ -4618,22 +4658,20 @@ describe("+page first New Game slice", () => {
 
     // Playback completes, dispatches persistence, and stays pending: until
     // the deferred rejection settles it, no dialog may appear, the title
-    // must never flash interactive, and the title BGM must not resume — the
-    // completed playback attempt has already consumed seen.
+    // must never flash interactive or uncovered (it is either gone because
+    // loading took over, or inert under the handoff cover), and the title
+    // BGM must not resume — the completed playback attempt has already
+    // consumed seen.
     endPlayback();
-    const titleStates: string[] = [];
+    const handoff = observeTitleHandoff();
+    handoff.sample();
     await waitFor(() => {
-      const menu = document.querySelector<HTMLElement>(".lyra-menu");
-      titleStates.push(
-        menu === null
-          ? "unmounted"
-          : menu.inert
-            ? "inert"
-            : "interactive-flash",
-      );
+      handoff.sample();
       expect(gameState.loading).toBe(true);
     });
-    expect(titleStates).not.toContain("interactive-flash");
+    expect(handoff.states).not.toContain("playback-fault");
+    expect(handoff.states).not.toContain("uncovered-title");
+    expect(handoff.states).toContain("covered");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(1);
     expect(mocks.markOpeningSeen).toHaveBeenCalledWith("chapter_1");
@@ -4645,9 +4683,16 @@ describe("+page first New Game slice", () => {
       failureToken: "new-game-token",
     });
 
-    const dialog = await screen.findByRole("dialog", {
-      name: "無法儲存新遊戲",
+    // Keep watching through the rejection and the recovery dialog remount:
+    // the handoff cover must be gone by the time the dialog mounts — it
+    // must not cover the recovery dialog.
+    const dialog = await waitFor(() => {
+      handoff.sample();
+      return screen.getByRole("dialog", { name: "無法儲存新遊戲" });
     });
+    handoff.stop();
+    expect(handoff.states).not.toContain("cover-over-dialog");
+    expect(handoff.states).not.toContain("uncovered-title");
     expect(within(dialog).getByRole("button", { name: "重試" })).toBeEnabled();
     // The playback attempt itself completed, so the seen write stands.
     expect(mocks.markOpeningSeen).toHaveBeenCalledWith("chapter_1");
@@ -4743,7 +4788,7 @@ describe("+page first New Game slice", () => {
     expect(mocks.markOpeningSeen).toHaveBeenCalledTimes(1);
   });
 
-  it("consumes Escape in the title-only handoff without a second skip", async () => {
+  it("consumes repeated Escape in the title-only handoff without a second skip", async () => {
     const user = userEvent.setup();
     let resolveStart!: (result: unknown) => void;
     mockTitleCommands(
@@ -4768,19 +4813,50 @@ describe("+page first New Game slice", () => {
       expect(playbackEscape.defaultPrevented).toBe(true);
       expect(propagated).not.toHaveBeenCalled();
 
-      // The request's continuation dispatches persistence; while it stays
-      // pending, the title-only handoff consumes every further Escape
-      // without a second skip or any other action underneath. (The loading
-      // branch's teardown of the player itself pauses the media once more.)
-      await waitFor(() => expect(gameState.loading).toBe(true));
-      const pausesAtHandoff = pauseMock.mock.calls.length;
+      // Two microtask hops after the ended event: the seal flush has
+      // retired the overlay and rendered the handoff cover, and the page
+      // continuation has released openingActive — but the persistence
+      // dispatch has not begun. This is the title-only handoff window,
+      // before loading/inFlight begins, with the title still mounted.
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(gameState.loading).toBe(false);
+      expect(gameState.inFlight).toBe(false);
+      expect(startCalls).toBe(0);
+      expect(document.querySelector<HTMLElement>(".lyra-menu")).not.toBeNull();
+      expect(activeOverlay()).toBeNull();
+      expect(document.querySelector(".starting-cover")).not.toBeNull();
+
+      // A REPEATED Escape in that window must stay in the handoff branch:
+      // consumed, with no second skip and no title action underneath. (A
+      // repeated keydown can never fall through to the inFlight guard — the
+      // repeat early-return above it returns without consuming — so this
+      // consumption can only come from the handoff branch itself.)
       const handoffEscape = new KeyboardEvent("keydown", {
         key: "Escape",
         cancelable: true,
         bubbles: true,
+        repeat: true,
       });
       document.body.dispatchEvent(handoffEscape);
       expect(handoffEscape.defaultPrevented).toBe(true);
+      expect(propagated).not.toHaveBeenCalled();
+      expect(startCalls).toBe(0);
+      expect(screen.queryByRole("dialog")).toBeNull();
+
+      // The persistence dispatch follows the handoff frame; while it stays
+      // pending, a further non-repeated Escape is still consumed without a
+      // second skip or any other action underneath. (The loading branch's
+      // teardown of the player itself pauses the media once more.)
+      await waitFor(() => expect(gameState.loading).toBe(true));
+      const pausesAtHandoff = pauseMock.mock.calls.length;
+      const lateEscape = new KeyboardEvent("keydown", {
+        key: "Escape",
+        cancelable: true,
+        bubbles: true,
+      });
+      document.body.dispatchEvent(lateEscape);
+      expect(lateEscape.defaultPrevented).toBe(true);
       expect(propagated).not.toHaveBeenCalled();
       // No second skip: the handoff Escape adds no media action.
       expect(pauseMock.mock.calls.length).toBe(pausesAtHandoff);

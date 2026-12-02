@@ -232,6 +232,11 @@
   // and covered between the opening finishing and the loading/gameplay
   // branches taking over, and holds the menu-BGM suspension across the seam.
   let startingNewGame = $state(false);
+  // HPA-274: set the moment the opening request seals (end/skip/media
+  // error) — earlier than the awaited play() result resumes — so the handoff
+  // cover turns on in the same flush that retires the overlay while the
+  // title branch is still mounted. Reset on the next fresh New Game.
+  let openingSealed = $state(false);
   let openingPlayer: ChapterOpening | undefined = $state();
   const replayChapterId: string = OPENING_CHAPTERS[0];
 
@@ -1010,6 +1015,7 @@
       shouldAutoPlay(replayChapterId) &&
       player.isReady();
     startingNewGame = true;
+    openingSealed = false;
     try {
       if (playOpening) {
         // Suspend the title mix synchronously in the click stack, before the
@@ -1021,6 +1027,11 @@
         openingActive = false;
         // Aborted (teardown while playing): the page is going away, no start.
         if (result === "aborted") return;
+        // One rendered handoff frame between the finished opening and the
+        // persistence dispatch: the title stays mounted, covered and inert
+        // with loading/inFlight not yet begun, before the loading branch
+        // (or, on failure, the recovery dialog) takes over.
+        await tick();
       }
       await startNewGameWithPersistence();
     } finally {
@@ -1926,7 +1937,13 @@
   <main><p class="status">載入中...</p></main>
 {:else}
   <GameplayAudio mode="mainMenu" suspended={openingActive || startingNewGame} />
-  <ChapterOpening chapterId={replayChapterId} bind:this={openingPlayer} />
+  <ChapterOpening
+    chapterId={replayChapterId}
+    onSealed={() => {
+      openingSealed = true;
+    }}
+    bind:this={openingPlayer}
+  />
   <MainMenu
     onNewGame={handleStartGame}
     onContinue={handleContinue}
@@ -1941,14 +1958,15 @@
     inert={titleLayerOpen || openingActive || startingNewGame}
     suppressScroll={openingActive}
   />
-  {#if startingNewGame && !openingActive && !titleLayerOpen}
+  {#if startingNewGame && !titleLayerOpen && (openingSealed || !openingActive)}
     <!-- Black handoff cover: keeps the title invisible between the opening
-         finishing and the loading/gameplay branches taking over. Rendered
-         only after the player resolves (never during playback: at
-         z-index 100 it would hide the z-60 player and intercept pointer
-         clicks on Skip). Lives in the title branch only (never over
-         gameplay) and sits below the recovery dialogs (z-index 120) so a
-         failure dialog stays visible. -->
+         finishing and the loading/gameplay branches taking over. Turns on in
+         the same flush that seals the request and retires the overlay (never
+         during playback: at z-index 100 it would hide the z-60 player and
+         intercept pointer clicks on Skip), so the finished opening leaves
+         the title mounted only covered and inert. Lives in the title branch
+         only (never over gameplay) and sits below the recovery dialogs
+         (z-index 120) so a failure dialog stays visible. -->
     <div class="starting-cover" aria-hidden="true"></div>
   {/if}
   {#if titleBrowserOpen && titleBrowserController}
