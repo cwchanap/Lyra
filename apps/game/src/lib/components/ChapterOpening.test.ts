@@ -236,12 +236,12 @@ describe("ChapterOpening", () => {
     await expect(promise).resolves.toBe("completed");
   });
 
-  it("finishes with completed on a media error (fail open)", async () => {
+  it("finishes with completed on a media error and consumes seen (fail open)", async () => {
     mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
     const { player, video } = renderPlayer();
     await vi.waitFor(() => expect(player.isReady()).toBe(true));
 
-    const promise = player.play("chapter_1");
+    const promise = player.play("chapter_1", { markSeen: true });
     // Real browsers set the media error state before firing `error`.
     Object.defineProperty(video, "error", {
       value: { code: 4, message: "decode failure" },
@@ -250,6 +250,10 @@ describe("ChapterOpening", () => {
     video.dispatchEvent(new Event("error"));
 
     await expect(promise).resolves.toBe("completed");
+    // A terminal media failure after a source was available is a completed
+    // automatic attempt: seen eligibility must be consumed.
+    expect(mocks.markOpeningSeen).toHaveBeenCalledTimes(1);
+    expect(mocks.markOpeningSeen).toHaveBeenCalledWith("chapter_1");
   });
 
   it("keeps the active request when an error event describes no media error state", async () => {
@@ -377,7 +381,7 @@ describe("ChapterOpening", () => {
     await expect(second).resolves.toBe("completed");
   });
 
-  it("finishes with completed when video.play() rejects (autoplay refusal)", async () => {
+  it("finishes with completed when video.play() rejects and consumes seen (autoplay refusal)", async () => {
     mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
     playSpy.mockRejectedValueOnce(
       new DOMException("blocked", "NotAllowedError"),
@@ -385,7 +389,13 @@ describe("ChapterOpening", () => {
     const { player } = renderPlayer();
     await vi.waitFor(() => expect(player.isReady()).toBe(true));
 
-    await expect(player.play("chapter_1")).resolves.toBe("completed");
+    await expect(player.play("chapter_1", { markSeen: true })).resolves.toBe(
+      "completed",
+    );
+    // A refused play is still a completed automatic attempt: seen must be
+    // consumed so the next New Game cannot loop the failing intro.
+    expect(mocks.markOpeningSeen).toHaveBeenCalledTimes(1);
+    expect(mocks.markOpeningSeen).toHaveBeenCalledWith("chapter_1");
   });
 
   it("never queues playback when the source is unavailable", async () => {
@@ -710,23 +720,41 @@ describe("ChapterOpening", () => {
     expect(mocks.markOpeningSeen).toHaveBeenCalledTimes(1);
   });
 
-  it("writes seen on skip and on a refused play, but never on aborted teardown", async () => {
+  it("writes seen on ended, skip and a refused play, but never on aborted teardown", async () => {
     mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
     const rendered = render(ChapterOpening, { chapterId: "chapter_1" });
     const player = rendered.component as unknown as PlayerExports;
+    const video = rendered.container.querySelector("video") as HTMLVideoElement;
     await vi.waitFor(() => expect(player.isReady()).toBe(true));
 
-    // Skip still counts as a completed attempt...
+    // A completed end still counts...
     const first = player.play("chapter_1", { markSeen: true });
-    player.finish();
+    markEnded(video, true);
+    video.dispatchEvent(new Event("ended"));
     await expect(first).resolves.toBe("completed");
     expect(mocks.markOpeningSeen).toHaveBeenCalledTimes(1);
 
-    // ...an unmount abort does not.
+    // ...so does skip...
     const second = player.play("chapter_1", { markSeen: true });
+    player.finish();
+    await expect(second).resolves.toBe("completed");
+    expect(mocks.markOpeningSeen).toHaveBeenCalledTimes(2);
+
+    // ...and so does a refused play: the automatic error path must consume
+    // seen even though video.play() rejected instead of finishing cleanly.
+    playSpy.mockRejectedValueOnce(
+      new DOMException("blocked", "NotAllowedError"),
+    );
+    const third = player.play("chapter_1", { markSeen: true });
+    await expect(third).resolves.toBe("completed");
+    expect(mocks.markOpeningSeen).toHaveBeenCalledTimes(3);
+    expect(mocks.markOpeningSeen).toHaveBeenLastCalledWith("chapter_1");
+
+    // ...but an unmount abort does not.
+    const fourth = player.play("chapter_1", { markSeen: true });
     rendered.unmount();
-    await expect(second).resolves.toBe("aborted");
-    expect(mocks.markOpeningSeen).toHaveBeenCalledTimes(1);
+    await expect(fourth).resolves.toBe("aborted");
+    expect(mocks.markOpeningSeen).toHaveBeenCalledTimes(3);
   });
 
   it("warns when a still-active request's play promise rejects, silently for a stale one", async () => {
@@ -770,6 +798,32 @@ describe("ChapterOpening", () => {
     await tick();
     await tick();
 
+    expect(screen.getByText(/OPENING · 00:00 \/ 00:00/)).not.toBeNull();
+    const fill = container.querySelector(
+      ".opening-progress-fill",
+    ) as HTMLElement | null;
+    expect(fill?.style.width).toBe("0%");
+
+    markEnded(video, true);
+    video.dispatchEvent(new Event("ended"));
+    await expect(promise).resolves.toBe("completed");
+  });
+
+  it("treats an explicit zero duration like unknown (00:00 total, no progress)", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { player, video, container } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+
+    const promise = player.play("chapter_1");
+    setDuration(video, 0);
+    video.dispatchEvent(new Event("loadedmetadata"));
+    video.currentTime = 0.5;
+    video.dispatchEvent(new Event("timeupdate"));
+    await tick();
+    await tick();
+
+    // duration > 0 is false for 0: elapsed shows, total stays 00:00 and the
+    // 0.5s elapsed must not divide by zero into a full or NaN progress bar.
     expect(screen.getByText(/OPENING · 00:00 \/ 00:00/)).not.toBeNull();
     const fill = container.querySelector(
       ".opening-progress-fill",

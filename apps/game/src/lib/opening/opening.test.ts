@@ -165,11 +165,49 @@ describe("opening seen set", () => {
 
     // The in-memory fallback answers writes too: after a mark, reads stay
     // seen even though storage never yielded a usable value. (The mark also
-    // overwrites the malformed payload with a valid set.)
+    // overwrites the malformed payload with a valid set.) The session's own
+    // mark is honored against any storage read — the player finished the
+    // intro this session, so no read path may resurrect its eligibility.
     markOpeningSeen("chapter_1", storage);
     expect(shouldAutoPlay("chapter_1", storage)).toBe(false);
     expect(warnSpy).toHaveBeenCalledTimes(1);
-    expect(shouldAutoPlay("chapter_1", memoryStorage())).toBe(true);
+    expect(shouldAutoPlay("chapter_1", memoryStorage())).toBe(false);
+  });
+
+  it("honors the in-memory mark when only setItem throws", () => {
+    // Reads work (nothing persisted yet) but every write fails: without the
+    // session mark, the next New Game in the same session would replay.
+    const storage: FakeStorage = {
+      getItem: () => null,
+      setItem: () => {
+        throw new DOMException("full", "QuotaExceededError");
+      },
+    };
+
+    expect(shouldAutoPlay("chapter_1", storage)).toBe(true);
+    expect(warnSpy).not.toHaveBeenCalled();
+
+    markOpeningSeen("chapter_1", storage);
+    expect(warnSpy).toHaveBeenCalledTimes(1); // write failure, own latch
+    expect(loadOpeningSeen(storage).has("chapter_1")).toBe(true);
+    expect(shouldAutoPlay("chapter_1", storage)).toBe(false);
+  });
+
+  it("unions the session mark into a valid stored set when the write fails", () => {
+    // A valid stored set that predates the mark, and a store refusing the
+    // update: reads must merge both, not report the stale stored set alone.
+    const storage: FakeStorage = {
+      getItem: () => JSON.stringify({ version: 1, chapters: [] }),
+      setItem: () => {
+        throw new DOMException("denied", "SecurityError");
+      },
+    };
+
+    expect(loadOpeningSeen(storage).size).toBe(0);
+    markOpeningSeen("chapter_1", storage);
+    expect(warnSpy).toHaveBeenCalledTimes(1); // write failure, own latch
+    expect(loadOpeningSeen(storage).has("chapter_1")).toBe(true);
+    expect(shouldAutoPlay("chapter_1", storage)).toBe(false);
   });
 
   it("warns once and uses in-memory state when storage denies access", () => {
