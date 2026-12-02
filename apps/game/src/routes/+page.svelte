@@ -41,7 +41,7 @@
     loadStoryClearedOnce,
     saveStoryClearedOnce,
   } from "$lib/state/story-clearance";
-  import { OPENING_CHAPTERS } from "$lib/opening/opening";
+  import { OPENING_CHAPTERS, shouldAutoPlay } from "$lib/opening/opening";
   import { suspendGameplayAudio } from "$lib/audio/gameplay-audio-runtime.svelte";
   import type { SceneNavigationIndex } from "$lib/state/types";
   import type { CaseFileSection } from "$lib/case-file/types";
@@ -227,6 +227,11 @@
   // mounted ChapterOpening has an active request (replay click → finish,
   // skip, error or teardown abort).
   let openingActive = $state(false);
+  // HPA-274 first New Game: true from the fresh New Game click until the
+  // persistence handoff (or its failure) completes. Keeps the title inert
+  // and covered between the opening finishing and the loading/gameplay
+  // branches taking over, and holds the menu-BGM suspension across the seam.
+  let startingNewGame = $state(false);
   let openingPlayer: ChapterOpening | undefined = $state();
   const replayChapterId: string = OPENING_CHAPTERS[0];
 
@@ -245,7 +250,7 @@
 
   function handleReplayOpening(): void {
     const player = openingPlayer;
-    if (!player || openingActive) return;
+    if (!player || openingActive || startingNewGame) return;
     // URL pending or unavailable: stay on the title, nothing queued.
     if (!player.isReady()) return;
     // Stop the title mix synchronously inside the trusted click, before the
@@ -979,13 +984,47 @@
     }
   }
 
-  async function handleStartGame(): Promise<void> {
+  async function startNewGameWithPersistence(): Promise<void> {
     newGameFailure = null;
     confirmingNewGameWithoutSaving = false;
     try {
       await startPersistedGame();
     } catch (error) {
       newGameFailure = asGameError(error);
+    }
+  }
+
+  /**
+   * The fresh MainMenu New Game action only. An eligible unseen chapter with
+   * a ready URL plays the opening inside this trusted click and consumes its
+   * seen eligibility on completion; a seen/pending/unavailable/E2E entry
+   * bypasses straight to persistence. The 重試 recovery action never routes
+   * here — it calls startNewGameWithPersistence() directly, so a retry after
+   * a pending-URL bypass cannot start a playback.
+   */
+  async function handleStartGame(): Promise<void> {
+    if (openingActive || startingNewGame || gameState.inFlight) return;
+    const player = openingPlayer;
+    const playOpening =
+      player !== undefined &&
+      shouldAutoPlay(replayChapterId) &&
+      player.isReady();
+    startingNewGame = true;
+    try {
+      if (playOpening) {
+        // Suspend the title mix synchronously in the click stack, before the
+        // video's audio can start; startingNewGame keeps it suspended across
+        // the completion-to-persistence seam so menu BGM cannot restart.
+        suspendGameplayAudio();
+        openingActive = true;
+        const result = await player.play(replayChapterId, { markSeen: true });
+        openingActive = false;
+        // Aborted (teardown while playing): the page is going away, no start.
+        if (result === "aborted") return;
+      }
+      await startNewGameWithPersistence();
+    } finally {
+      startingNewGame = false;
     }
   }
 
@@ -1093,6 +1132,15 @@
     // single global title key routing; the player ignores Tab while idle.
     if (openingActive && event.key === "Tab") {
       openingPlayer?.handleTab(event);
+      return;
+    }
+    // Title-only handoff between the opening finishing and the persistence
+    // start (or its recovery dialog): consume every Escape so nothing under-
+    // neath — including a second skip of the finished request — reacts.
+    if (startingNewGame && event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
       return;
     }
     if (gameState.value !== null || event.key !== "Escape" || event.repeat) {
@@ -1877,7 +1925,7 @@
 {:else if gameState.loading}
   <main><p class="status">載入中...</p></main>
 {:else}
-  <GameplayAudio mode="mainMenu" suspended={openingActive} />
+  <GameplayAudio mode="mainMenu" suspended={openingActive || startingNewGame} />
   <ChapterOpening chapterId={replayChapterId} bind:this={openingPlayer} />
   <MainMenu
     onNewGame={handleStartGame}
@@ -1890,9 +1938,16 @@
     onReplay={replayHandler()}
     discovery={titleDiscovery}
     disabled={gameState.inFlight}
-    inert={titleLayerOpen || openingActive}
+    inert={titleLayerOpen || openingActive || startingNewGame}
     suppressScroll={openingActive}
   />
+  {#if startingNewGame && !titleLayerOpen}
+    <!-- Black handoff cover: keeps the title invisible between the opening
+         finishing and the loading/gameplay branches taking over. Lives in
+         the title branch only (never over gameplay) and sits below the
+         recovery dialogs (z-index 120) so a failure dialog stays visible. -->
+    <div class="starting-cover" aria-hidden="true"></div>
+  {/if}
   {#if titleBrowserOpen && titleBrowserController}
     <div class="persistence-overlay" data-save-thumbnail-exclude="">
       {#if titleBrowserController.layer === "browser"}
@@ -2034,8 +2089,10 @@
               disabled={persistenceCancellationInFlight}
               onclick={cancelNewGameFailure}>取消</button
             >
-            <button type="button" data-recovery-focus onclick={handleStartGame}
-              >重試</button
+            <button
+              type="button"
+              data-recovery-focus
+              onclick={startNewGameWithPersistence}>重試</button
             >
             {#if newGameFailure.failureToken}
               <button
@@ -2189,6 +2246,12 @@
     place-items: center;
     padding: 20px;
     background: rgb(0 0 0 / 78%);
+  }
+  .starting-cover {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    background: #000;
   }
   .recovery-dialog {
     box-sizing: border-box;

@@ -53,6 +53,153 @@ export function openingFileFor(chapterId: string): string | null {
   return isOpeningChapter(chapterId) ? `${chapterId}.mp4` : null;
 }
 
+// --- Per-installation seen set (HPA-274 Task 2) ----------------------------
+//
+// Same contract as state/story-clearance.ts: injected StorageLike with
+// warn-once failures and an in-memory fallback. One automatic entry (first
+// New Game with a ready URL) marks the chapter seen; manual replay and
+// aborted/never-attempted entries never do. No migration and no store
+// framework — a single versioned chapter-ID set.
+
+export const OPENING_SEEN_STORAGE_KEY = "lyra.openingSeen.v1";
+
+const OPENING_SEEN_STORAGE_VERSION = 1;
+
+type StorageLike = Pick<Storage, "getItem" | "setItem">;
+
+let storageUnavailableWarned = false;
+let readFailureWarned = false;
+let writeFailureWarned = false;
+
+// Session fallback for missing/denied/malformed storage: a mark is still
+// honored for the lifetime of the installation even when nothing persists.
+const memorySeen = new Set<OpeningChapterId>();
+
+function describeError(error: unknown): string {
+  if (error instanceof Error) return error.name || error.message;
+  return String(error);
+}
+
+/**
+ * The browser storage for the seen set, or null when unavailable (SSR,
+ * blocked localStorage). Tests inject their own StorageLike instead.
+ */
+export function browserOpeningSeenStorage(): StorageLike | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage;
+  } catch (error) {
+    if (!storageUnavailableWarned) {
+      storageUnavailableWarned = true;
+      console.warn(
+        `[Opening] localStorage unavailable (${describeError(error)}); seen openings only persist for this session`,
+      );
+    }
+    return null;
+  }
+}
+
+function isVersionedChapterSet(
+  value: unknown,
+): value is { version: number; chapters: unknown[] } {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as { version?: unknown; chapters?: unknown };
+  return (
+    record.version === OPENING_SEEN_STORAGE_VERSION &&
+    Array.isArray(record.chapters)
+  );
+}
+
+/**
+ * The set of chapters whose openings were already watched. Unreadable or
+ * malformed storage warns once and falls back to the in-memory session set.
+ */
+export function loadOpeningSeen(
+  storage: StorageLike | null = browserOpeningSeenStorage(),
+): ReadonlySet<OpeningChapterId> {
+  if (!storage) return new Set(memorySeen);
+  try {
+    const raw = storage.getItem(OPENING_SEEN_STORAGE_KEY);
+    if (raw === null) return new Set();
+    const parsed: unknown = JSON.parse(raw);
+    if (!isVersionedChapterSet(parsed)) {
+      throw new Error("unexpected stored shape");
+    }
+    return new Set(
+      parsed.chapters.filter(
+        (id): id is OpeningChapterId =>
+          typeof id === "string" && isOpeningChapter(id),
+      ),
+    );
+  } catch (error) {
+    if (!readFailureWarned) {
+      readFailureWarned = true;
+      console.warn(
+        `[Opening] stored opening seen set could not be read (${describeError(error)}); automatic replay eligibility falls back to in-memory state`,
+      );
+    }
+    return new Set(memorySeen);
+  }
+}
+
+/**
+ * Records that a chapter's opening was watched, consuming its automatic
+ * eligibility. The in-memory set always updates so eligibility is honored
+ * within the session even when storage denies the write.
+ */
+export function markOpeningSeen(
+  chapterId: OpeningChapterId,
+  storage: StorageLike | null = browserOpeningSeenStorage(),
+): void {
+  memorySeen.add(chapterId);
+  if (!storage) return;
+  try {
+    const merged = new Set(loadOpeningSeen(storage));
+    merged.add(chapterId);
+    storage.setItem(
+      OPENING_SEEN_STORAGE_KEY,
+      JSON.stringify({
+        version: OPENING_SEEN_STORAGE_VERSION,
+        chapters: [...merged],
+      }),
+    );
+  } catch (error) {
+    if (!writeFailureWarned) {
+      writeFailureWarned = true;
+      console.warn(
+        `[Opening] opening seen set could not be saved (${describeError(error)}); automatic replay eligibility only persists for this session`,
+      );
+    }
+  }
+}
+
+/**
+ * True when a first New Game for this chapter should play the opening
+ * automatically: allowlisted, not already seen, and not a packaged E2E build.
+ */
+export function shouldAutoPlay(
+  chapterId: string,
+  storage: StorageLike | null = browserOpeningSeenStorage(),
+): boolean {
+  return (
+    !import.meta.env.VITE_E2E &&
+    isOpeningChapter(chapterId) &&
+    !loadOpeningSeen(storage).has(chapterId)
+  );
+}
+
+/**
+ * Reset the module-scoped in-memory seen set and warn-once latches. Intended
+ * only for tests (same rationale as __resetStoryClearanceWarningLatches); has
+ * no effect in production.
+ */
+export function __resetOpeningSeenState(): void {
+  memorySeen.clear();
+  storageUnavailableWarned = false;
+  readFailureWarned = false;
+  writeFailureWarned = false;
+}
+
 let resolutionFailureWarned = false;
 
 /**

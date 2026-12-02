@@ -14,7 +14,15 @@
 //    fail CI before any packaging happens, design F2).
 import { readdirSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
 
 const mocks = vi.hoisted(() => ({
   resolveResource: vi.fn(),
@@ -33,10 +41,15 @@ vi.mock("@tauri-apps/api/core", () => ({
 import {
   OPENING_FILENAMES,
   OPENING_RESOURCE_DIRECTORY,
+  OPENING_SEEN_STORAGE_KEY,
+  __resetOpeningSeenState,
   isOpeningChapter,
+  loadOpeningSeen,
+  markOpeningSeen,
   openingFileFor,
   releaseOpeningUrl,
   resolveOpeningUrl,
+  shouldAutoPlay,
 } from "./opening";
 
 // The tracked resources directory lives at apps/game/src-tauri/resources/
@@ -56,6 +69,158 @@ describe("opening allowlist ↔ tracked file set", () => {
     for (const file of OPENING_FILENAMES) {
       expect(statSync(resolve(openingsDir, file)).size).toBeGreaterThan(0);
     }
+  });
+});
+
+// HPA-274 Task 2: the per-installation seen set. Storage contract mirrors
+// state/story-clearance.ts: injected StorageLike, warn-once failures, and an
+// in-memory fallback so an unreadable/denied store degrades to session-only
+// state instead of replaying the opening every New Game.
+type FakeStorage = {
+  getItem: (key: string) => string | null;
+  setItem: (key: string, value: string) => void;
+};
+
+function memoryStorage(): FakeStorage & { map: Map<string, string> } {
+  const map = new Map<string, string>();
+  return {
+    map,
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => void map.set(key, value),
+  };
+}
+
+describe("opening seen set", () => {
+  let warnSpy: MockInstance<typeof console.warn>;
+
+  beforeEach(() => {
+    warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    __resetOpeningSeenState();
+  });
+
+  afterEach(() => {
+    window.localStorage.removeItem(OPENING_SEEN_STORAGE_KEY);
+    __resetOpeningSeenState();
+    warnSpy.mockRestore();
+  });
+
+  it("starts unseen and flips shouldAutoPlay off after marking", () => {
+    const storage = memoryStorage();
+    expect(shouldAutoPlay("chapter_1", storage)).toBe(true);
+    expect(shouldAutoPlay("chapter_2", storage)).toBe(false);
+
+    markOpeningSeen("chapter_1", storage);
+
+    expect(shouldAutoPlay("chapter_1", storage)).toBe(false);
+    expect(shouldAutoPlay("chapter_2", storage)).toBe(false);
+  });
+
+  it("persists across a simulated relaunch (fresh in-memory state, same storage)", () => {
+    const storage = memoryStorage();
+    markOpeningSeen("chapter_1", storage);
+
+    // Relaunch: the module's in-memory mirror is gone; only the stored
+    // versioned set can answer.
+    __resetOpeningSeenState();
+
+    expect(loadOpeningSeen(storage).has("chapter_1")).toBe(true);
+    expect(shouldAutoPlay("chapter_1", storage)).toBe(false);
+  });
+
+  it("stores a versioned chapter-ID set under the stable key", () => {
+    const storage = memoryStorage();
+    markOpeningSeen("chapter_1", storage);
+
+    expect(storage.map.get(OPENING_SEEN_STORAGE_KEY)).toBe(
+      JSON.stringify({ version: 1, chapters: ["chapter_1"] }),
+    );
+  });
+
+  it("ignores unknown chapter ids and foreign versions in stored state", () => {
+    const storage = memoryStorage();
+    storage.map.set(
+      OPENING_SEEN_STORAGE_KEY,
+      JSON.stringify({ version: 1, chapters: ["chapter_2", "chapter_1"] }),
+    );
+    expect(loadOpeningSeen(storage).has("chapter_1")).toBe(true);
+    expect(loadOpeningSeen(storage).has("chapter_2" as never)).toBe(false);
+
+    storage.map.set(
+      OPENING_SEEN_STORAGE_KEY,
+      JSON.stringify({ version: 2, chapters: ["chapter_1"] }),
+    );
+    expect(loadOpeningSeen(storage).size).toBe(0);
+  });
+
+  it("warns once and falls back to in-memory state for malformed storage", () => {
+    const storage: FakeStorage = {
+      getItem: () => "not json",
+      setItem: () => {},
+    };
+
+    expect(loadOpeningSeen(storage).size).toBe(0);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(shouldAutoPlay("chapter_1", storage)).toBe(true);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+
+    // The in-memory fallback answers writes too: after a mark, reads stay
+    // seen even though storage never yielded a usable value. (The mark also
+    // overwrites the malformed payload with a valid set.)
+    markOpeningSeen("chapter_1", storage);
+    expect(shouldAutoPlay("chapter_1", storage)).toBe(false);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(shouldAutoPlay("chapter_1", memoryStorage())).toBe(true);
+  });
+
+  it("warns once and uses in-memory state when storage denies access", () => {
+    const denied: FakeStorage = {
+      getItem: () => {
+        throw new DOMException("denied", "SecurityError");
+      },
+      setItem: () => {
+        throw new DOMException("denied", "SecurityError");
+      },
+    };
+
+    expect(shouldAutoPlay("chapter_1", denied)).toBe(true);
+    expect(warnSpy).toHaveBeenCalledTimes(1); // read failure
+    markOpeningSeen("chapter_1", denied);
+    expect(shouldAutoPlay("chapter_1", denied)).toBe(false);
+    expect(warnSpy).toHaveBeenCalledTimes(2); // + write failure (own latch)
+
+    // Relaunch (fresh memory) without storage falls back to unseen: warn-once
+    // must not suppress the fresh session's own read warning.
+    __resetOpeningSeenState();
+    expect(shouldAutoPlay("chapter_1", denied)).toBe(true);
+    expect(warnSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps session-only state when no storage exists at all", () => {
+    markOpeningSeen("chapter_1", null);
+    expect(loadOpeningSeen(null).has("chapter_1")).toBe(true);
+    expect(shouldAutoPlay("chapter_1", null)).toBe(false);
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it("reads the real browser storage when no storage is injected", () => {
+    expect(shouldAutoPlay("chapter_1")).toBe(true);
+    markOpeningSeen("chapter_1");
+    expect(shouldAutoPlay("chapter_1")).toBe(false);
+    expect(loadOpeningSeen(window.localStorage).has("chapter_1")).toBe(true);
+  });
+
+  it("never autoplays in packaged E2E builds regardless of seen state", () => {
+    vi.stubEnv("VITE_E2E", "true");
+    const storage = memoryStorage();
+    expect(shouldAutoPlay("chapter_1", storage)).toBe(false);
+
+    // The E2E gate itself never consumes eligibility — the caller simply
+    // never marks; a defensive mark is still recorded for the real session.
+    markOpeningSeen("chapter_1", storage);
+    expect(shouldAutoPlay("chapter_1", storage)).toBe(false);
+
+    vi.unstubAllEnvs();
+    expect(shouldAutoPlay("chapter_1", storage)).toBe(false);
   });
 });
 

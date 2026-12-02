@@ -66,6 +66,9 @@ const mocks = vi.hoisted(() => ({
     async (_chapterId: string): Promise<string | null> => null,
   ),
   releaseOpeningUrl: vi.fn(),
+  openingSeen: false,
+  shouldAutoPlay: vi.fn(),
+  markOpeningSeen: vi.fn(),
   currentWindow: {
     close: vi.fn(),
     isFullscreen: vi.fn(),
@@ -99,6 +102,9 @@ vi.mock("$lib/opening/opening", () => ({
   OPENING_CHAPTERS: ["chapter_1"],
   resolveOpeningUrl: mocks.resolveOpeningUrl,
   releaseOpeningUrl: mocks.releaseOpeningUrl,
+  isOpeningChapter: (chapterId: string) => chapterId === "chapter_1",
+  markOpeningSeen: mocks.markOpeningSeen,
+  shouldAutoPlay: mocks.shouldAutoPlay,
 }));
 
 vi.mock("$lib/components/SaveNameDialog.svelte", async (importOriginal) => {
@@ -4070,6 +4076,12 @@ describe("+page chapter-opening replay slice", () => {
     mocks.resolveOpeningUrl.mockResolvedValue(
       "asset://localhost/resources/openings/chapter_1.mp4",
     );
+    mocks.markOpeningSeen.mockReset();
+    mocks.openingSeen = false;
+    mocks.shouldAutoPlay.mockReset();
+    mocks.shouldAutoPlay.mockImplementation(
+      () => !mocks.openingSeen && !import.meta.env.VITE_E2E,
+    );
     gameState.value = null;
     gameState.error = null;
     gameState.loading = false;
@@ -4104,7 +4116,6 @@ describe("+page chapter-opening replay slice", () => {
 
   function mockTitleCommands(): void {
     mocks.invoke.mockImplementation(async (command: string) => {
-      console.log("[PROBE] invoke", command);
       if (command === "list_saves") return titleDiscovery();
       if (command === "get_persistence_status") return { type: "healthy" };
       if (command === "get_thumbnail_activity") return { type: "idle" };
@@ -4296,9 +4307,9 @@ describe("+page chapter-opening replay slice", () => {
     unmount();
 
     expect(activeOverlay()).toBeNull();
-    expect(mocks.syncMainMenuAudio.mock.calls.length).toBeLessThan(
-      beforeSync + 2,
-    );
+    // The aborted request settles without resuming the title BGM: the
+    // whole page is going away, so there is no sync at all after unmount.
+    expect(mocks.syncMainMenuAudio.mock.calls.length).toBe(beforeSync);
   });
 
   it("keeps the ordinary footer fallback in packaged E2E builds", async () => {
@@ -4310,6 +4321,406 @@ describe("+page chapter-opening replay slice", () => {
     expect(
       await screen.findByText("— Episode Zero · Continue? —"),
     ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "重看開場動畫" })).toBeNull();
+  });
+});
+
+// HPA-274 Task 2: the first-New-Game slice. jsdom cannot decode media, so
+// these tests mock HTMLMediaElement and prove the page-level contract: an
+// unseen eligible New Game plays the opening inside the trusted click and
+// consumes seen on completion; seen/pending/unavailable/E2E entries bypass
+// straight to persistence; the persistence helper owns the 重試 path; and
+// Continue/manual load/scene jump never touch the player or the seen set —
+// not actual decoding, which stays with the release gate.
+describe("+page first New Game slice", () => {
+  let canvasGetContextSpy: MockInstance<
+    typeof HTMLCanvasElement.prototype.getContext
+  >;
+  let playMock: ReturnType<typeof vi.fn>;
+  let pauseMock: ReturnType<typeof vi.fn>;
+  let warnSpy: ReturnType<typeof vi.spyOn>;
+  let startCalls = 0;
+
+  function mockTitleCommands(
+    start: (attempt: number) => Promise<unknown> = async () => ({
+      state: currentState(),
+      thumbnailCapture: null,
+    }),
+  ): void {
+    mocks.invoke.mockImplementation(async (command: string) => {
+      if (command === "list_saves") return titleDiscovery();
+      if (command === "get_persistence_status") return { type: "healthy" };
+      if (command === "get_thumbnail_activity") return { type: "idle" };
+      if (command === "get_exit_status") return { type: "idle" };
+      if (command === "start_game") {
+        startCalls += 1;
+        return await start(startCalls);
+      }
+      return {};
+    });
+  }
+
+  beforeEach(() => {
+    startCalls = 0;
+    canvasGetContextSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue(null);
+    playMock = vi
+      .spyOn(HTMLMediaElement.prototype, "play")
+      .mockImplementation(
+        vi.fn(async () => undefined),
+      ) as unknown as ReturnType<typeof vi.fn>;
+    pauseMock = vi
+      .spyOn(HTMLMediaElement.prototype, "pause")
+      .mockImplementation(vi.fn()) as unknown as ReturnType<typeof vi.fn>;
+    vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(vi.fn());
+    mocks.invoke.mockReset();
+    mocks.syncGameplayAudioMode.mockReset();
+    mocks.syncMainMenuAudio.mockReset();
+    mocks.suspendGameplayAudio.mockReset();
+    mocks.disposeGameplayAudio.mockReset();
+    mocks.resolveOpeningUrl.mockReset();
+    mocks.resolveOpeningUrl.mockResolvedValue(
+      "asset://localhost/resources/openings/chapter_1.mp4",
+    );
+    mocks.markOpeningSeen.mockReset();
+    mocks.openingSeen = false;
+    mocks.shouldAutoPlay.mockReset();
+    mocks.shouldAutoPlay.mockImplementation(
+      () => !mocks.openingSeen && !import.meta.env.VITE_E2E,
+    );
+    gameState.value = null;
+    gameState.error = null;
+    gameState.loading = false;
+    gameState.inFlight = false;
+    warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    cleanup();
+    canvasGetContextSpy.mockRestore();
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    gameState.value = null;
+    gameState.error = null;
+    gameState.loading = false;
+    gameState.inFlight = false;
+  });
+
+  // Same rationale as the replay slice: the persistence store's start()
+  // always settles with a warning in this harness; awaiting it pins the
+  // async tail so it cannot resolve against the next test's invoke mock.
+  async function waitForStoreSettled(): Promise<void> {
+    await waitFor(() =>
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[Persistence] Status store unavailable",
+        expect.any(TypeError),
+      ),
+    );
+  }
+
+  function activeOverlay(): Element | null {
+    return document.querySelector(".opening-overlay.active");
+  }
+
+  async function waitForReadyVideo(): Promise<HTMLVideoElement> {
+    return vi.waitFor(() => {
+      const video = document.querySelector("video");
+      expect(video?.getAttribute("src")).not.toBeNull();
+      return video as HTMLVideoElement;
+    });
+  }
+
+  // Real engines set `ended` before firing the ended event; jsdom keeps the
+  // flag false forever, so mark the state before dispatching. jsdom mocks
+  // media events — this drives the component's event contract, not playback.
+  function endPlayback(): void {
+    const video = document.querySelector("video");
+    expect(video).not.toBeNull();
+    Object.defineProperty(video, "ended", { value: true, configurable: true });
+    video!.dispatchEvent(new Event("ended"));
+  }
+
+  async function renderSetTitle(): Promise<void> {
+    render(Page);
+    await waitFor(() =>
+      expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(1),
+    );
+    await waitForStoreSettled();
+    await waitForReadyVideo();
+  }
+
+  it("plays the unseen opening, consumes seen, then starts persistence exactly once", async () => {
+    const user = userEvent.setup();
+    let resolveStart!: (result: unknown) => void;
+    mockTitleCommands(
+      () =>
+        new Promise((resolve) => {
+          resolveStart = resolve;
+        }),
+    );
+    await renderSetTitle();
+    const newGame = await screen.findByRole("button", { name: "開始新遊戲" });
+
+    await user.click(newGame);
+
+    // Trusted click: suspend the title mix, then start playback in the same
+    // stack; the title is inert under the overlay with the handoff cover
+    // armed, and nothing was persisted yet.
+    expect(mocks.suspendGameplayAudio).toHaveBeenCalledTimes(1);
+    expect(playMock).toHaveBeenCalledTimes(1);
+    expect(mocks.suspendGameplayAudio.mock.invocationCallOrder[0]).toBeLessThan(
+      playMock.mock.invocationCallOrder[0],
+    );
+    expect(startCalls).toBe(0);
+    expect(document.querySelector<HTMLElement>(".lyra-menu")?.inert).toBe(true);
+    expect(document.querySelector(".starting-cover")).not.toBeNull();
+
+    endPlayback();
+
+    // Completion consumes seen and hands off to persistence; the deferred
+    // start must not restart the title BGM during the handoff (suspension
+    // holds until the loading branch replaces the title).
+    expect(mocks.markOpeningSeen).toHaveBeenCalledTimes(1);
+    expect(mocks.markOpeningSeen).toHaveBeenCalledWith("chapter_1");
+    await screen.findByText("載入中...");
+    expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(1);
+    expect(startCalls).toBe(1);
+
+    resolveStart({ state: currentState(), thumbnailCapture: null });
+
+    await waitFor(() => expect(gameState.value).not.toBeNull());
+    expect(startCalls).toBe(1);
+    // Normal handoff: the title audio controller is disposed before the
+    // gameplay sync takes the mix over.
+    expect(mocks.disposeGameplayAudio).toHaveBeenCalledTimes(1);
+    expect(mocks.syncGameplayAudioMode).toHaveBeenCalledTimes(1);
+    expect(mocks.disposeGameplayAudio.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.syncGameplayAudioMode.mock.invocationCallOrder[0]!,
+    );
+    expect(document.querySelector(".starting-cover")).toBeNull();
+  });
+
+  it("resumes the title BGM with the recovery dialog when the persistence start fails", async () => {
+    const user = userEvent.setup();
+    mockTitleCommands(async () => {
+      throw {
+        code: "saveWriteFailed",
+        message: "無法儲存新遊戲",
+        failureToken: "new-game-token",
+      };
+    });
+    await renderSetTitle();
+    const newGame = await screen.findByRole("button", { name: "開始新遊戲" });
+
+    await user.click(newGame);
+
+    // Playback completes, then the persistence start fails.
+    endPlayback();
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "無法儲存新遊戲",
+    });
+    expect(within(dialog).getByRole("button", { name: "重試" })).toBeEnabled();
+    // The playback attempt itself completed, so the seen write stands.
+    expect(mocks.markOpeningSeen).toHaveBeenCalledWith("chapter_1");
+    expect(startCalls).toBe(1);
+    // The title branch remounted: menu BGM resumes through the normal sync,
+    // and the handoff cover is gone so the dialog is not obscured.
+    expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(2);
+    expect(document.querySelector(".starting-cover")).toBeNull();
+  });
+
+  it("bypasses a pending URL, and 重試 retries persistence without playback or seen writes", async () => {
+    const user = userEvent.setup();
+    let resolveUrl!: (url: string | null) => void;
+    const urlPromise = new Promise<string | null>((resolve) => {
+      resolveUrl = resolve;
+    });
+    mocks.resolveOpeningUrl.mockImplementation(() => urlPromise);
+    mockTitleCommands(async (attempt) => {
+      if (attempt === 1) {
+        throw {
+          code: "saveWriteFailed",
+          message: "無法儲存新遊戲",
+          failureToken: "retry-token",
+        };
+      }
+      return { state: currentState(), thumbnailCapture: null };
+    });
+    render(Page);
+    await waitForStoreSettled();
+    await user.click(await screen.findByRole("button", { name: "開始新遊戲" }));
+
+    // URL pending: immediate persistence bypass — no playback, no seen write.
+    const dialog = await screen.findByRole("dialog", {
+      name: "無法儲存新遊戲",
+    });
+    expect(playMock).not.toHaveBeenCalled();
+    expect(mocks.suspendGameplayAudio).not.toHaveBeenCalled();
+    expect(mocks.markOpeningSeen).not.toHaveBeenCalled();
+    expect(startCalls).toBe(1);
+
+    // The URL arrives while the recovery dialog is up.
+    resolveUrl("asset://localhost/resources/openings/chapter_1.mp4");
+    await waitFor(() =>
+      expect(document.querySelector("video")?.getAttribute("src")).not.toBe(
+        null,
+      ),
+    );
+
+    // 重試 reaches the persistence helper directly: exactly one more start
+    // call, still no playback and no seen mutation.
+    await user.click(within(dialog).getByRole("button", { name: "重試" }));
+    await waitFor(() => expect(gameState.value).not.toBeNull());
+    expect(startCalls).toBe(2);
+    expect(playMock).not.toHaveBeenCalled();
+    expect(mocks.markOpeningSeen).not.toHaveBeenCalled();
+  });
+
+  it("starts immediately without playback or a seen write when the opening was already seen", async () => {
+    mocks.openingSeen = true;
+    const user = userEvent.setup();
+    mockTitleCommands();
+    await renderSetTitle();
+    const newGame = await screen.findByRole("button", { name: "開始新遊戲" });
+
+    await user.click(newGame);
+
+    await waitFor(() => expect(gameState.value).not.toBeNull());
+    expect(playMock).not.toHaveBeenCalled();
+    expect(mocks.suspendGameplayAudio).not.toHaveBeenCalled();
+    expect(mocks.markOpeningSeen).not.toHaveBeenCalled();
+    expect(startCalls).toBe(1);
+  });
+
+  it("ignores a New Game click while an opening request is active", async () => {
+    const user = userEvent.setup();
+    mockTitleCommands();
+    await renderSetTitle();
+    const newGame = await screen.findByRole("button", { name: "開始新遊戲" });
+
+    await user.click(newGame);
+    expect(playMock).toHaveBeenCalledTimes(1);
+
+    // jsdom does not enforce inert; the fresh-handler guard must refuse.
+    await user.click(newGame);
+    expect(playMock).toHaveBeenCalledTimes(1);
+    expect(startCalls).toBe(0);
+
+    endPlayback();
+    await waitFor(() => expect(gameState.value).not.toBeNull());
+    expect(startCalls).toBe(1);
+    expect(mocks.markOpeningSeen).toHaveBeenCalledTimes(1);
+  });
+
+  it("never starts the game when the page unmounts mid-playback", async () => {
+    const user = userEvent.setup();
+    mockTitleCommands();
+    const { unmount } = render(Page);
+    await screen.findByRole("button", { name: "開始新遊戲" });
+    await waitForStoreSettled();
+    await waitForReadyVideo();
+
+    await user.click(screen.getByRole("button", { name: "開始新遊戲" }));
+    await waitFor(() => expect(activeOverlay()).not.toBeNull());
+
+    unmount();
+    // Let the aborted request's continuation settle: it must not resume the
+    // start flow and must not consume seen.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(startCalls).toBe(0);
+    expect(mocks.markOpeningSeen).not.toHaveBeenCalled();
+    // Teardown still paused the media (no sound bleeding past the page).
+    expect(pauseMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("never plays the opening or writes seen for Continue", async () => {
+    const user = userEvent.setup();
+    mocks.invoke.mockImplementation(async (command: string) => {
+      if (command === "list_saves") {
+        return titleDiscovery(validSlotStatus("save-1"));
+      }
+      if (command === "get_persistence_status") return { type: "healthy" };
+      if (command === "get_thumbnail_activity") return { type: "idle" };
+      if (command === "get_exit_status") return { type: "idle" };
+      if (command === "continue_game") {
+        return { state: currentState(), thumbnailCapture: null };
+      }
+      return {};
+    });
+    render(Page);
+    await waitForStoreSettled();
+    const continueButton = await screen.findByRole("button", {
+      name: "繼續遊戲",
+    });
+    await waitFor(() => expect(continueButton).toBeEnabled());
+
+    await user.click(continueButton);
+
+    await waitFor(() => expect(gameState.value).not.toBeNull());
+    expect(playMock).not.toHaveBeenCalled();
+    expect(mocks.suspendGameplayAudio).not.toHaveBeenCalled();
+    expect(mocks.markOpeningSeen).not.toHaveBeenCalled();
+  });
+
+  it("never plays the opening or writes seen for a manual title load", async () => {
+    const user = userEvent.setup();
+    mocks.invoke.mockImplementation(async (command: string) => {
+      if (command === "list_saves") {
+        return titleDiscovery(validSlotStatus("save-1"));
+      }
+      if (command === "get_persistence_status") return { type: "healthy" };
+      if (command === "get_thumbnail_activity") return { type: "idle" };
+      if (command === "get_exit_status") return { type: "idle" };
+      if (command === "load_save") {
+        return { state: currentState(), thumbnailCapture: null };
+      }
+      return {};
+    });
+    render(Page);
+    await waitForStoreSettled();
+
+    await user.click(await screen.findByRole("button", { name: "載入遊戲" }));
+    // Selecting a valid slot in the title browser starts the load directly.
+    await user.click(
+      await screen.findByRole("button", { name: "選擇自動存檔 1" }),
+    );
+
+    await waitFor(() => expect(gameState.value).not.toBeNull());
+    expect(playMock).not.toHaveBeenCalled();
+    expect(mocks.markOpeningSeen).not.toHaveBeenCalled();
+  });
+
+  it("never plays the opening or writes seen for an in-game scene jump", async () => {
+    const user = userEvent.setup();
+    stubInvokeForSceneNavigation();
+    mocks.currentWindow.isFullscreen.mockResolvedValue(false);
+    seedGameState();
+    render(Page);
+
+    await user.keyboard("{Escape}");
+    const dialog = await screen.findByRole("dialog", { name: "遊戲選單" });
+    await user.click(within(dialog).getByRole("button", { name: /場景跳轉/ }));
+    await user.click(await screen.findByRole("button", { name: /第二場景/ }));
+
+    await waitFor(() => expect(gameState.value?.scene.id).toBe("scene_2"));
+    expect(playMock).not.toHaveBeenCalled();
+    expect(mocks.markOpeningSeen).not.toHaveBeenCalled();
+  });
+
+  it("keeps packaged E2E New Game direct without playback or seen writes", async () => {
+    vi.stubEnv("VITE_E2E", "true");
+    const user = userEvent.setup();
+    mockTitleCommands();
+    render(Page);
+    await waitForStoreSettled();
+    await user.click(await screen.findByRole("button", { name: "開始新遊戲" }));
+
+    await waitFor(() => expect(gameState.value).not.toBeNull());
+    expect(playMock).not.toHaveBeenCalled();
+    expect(mocks.suspendGameplayAudio).not.toHaveBeenCalled();
+    expect(mocks.markOpeningSeen).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "重看開場動畫" })).toBeNull();
   });
 });
