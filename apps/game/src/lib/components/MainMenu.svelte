@@ -1334,10 +1334,14 @@
     }
     /* While the chapter opening overlay covers the menu, hide the scroll
        surface: the fixed overlay cannot cover the scrollbar, which painted
-       over the video. overflow-y hidden keeps scrollTop, so the return to
-       auto restores the exact position. */
+       over the video. Hiding the scrollbar also removes its classic gutter,
+       which lets content reflow wider and can clamp a bottom-scrolled menu's
+       offset before the return to auto — scrollbar-gutter stable keeps the
+       layout width identical while hidden. When no scrollbar was showing,
+       scrollTop is 0, so the temporarily reserved gutter cannot move it. */
     .lyra-menu.scroll-suppressed {
       overflow-y: hidden;
+      scrollbar-gutter: stable;
     }
     .menu {
       grid-template-columns: 1fr;
