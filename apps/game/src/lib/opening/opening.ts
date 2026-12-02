@@ -5,11 +5,12 @@
 // opening and how their MP4 is resolved. The opening videos ship as tracked
 // Tauri resources at `resources/openings/<chapter>.mp4` (outside static/ and
 // the scene compiler). The asset protocol serves those bytes to `fetch()`,
-// but a Linux release build on WebKitGTK 2.52.6 never loads an `asset://`
-// URL in a <video> element (readyState 0, networkState 3, no media error)
-// even though fetch() of the same URL returns 200 with the exact bundled
-// file, so the resolver reads the file once per title mount and hands the
-// <video> a Blob object URL instead, revoked when the title unmounts.
+// but the tested Linux release build on WebKitGTK 2.52.6 did not load the
+// opening's `asset://` URL in a <video> element (readyState 0, networkState
+// 3, no media error) even though fetch() of that same URL returned 200 with
+// the exact bundled file, so the resolver reads the file once per title
+// mount and hands the <video> a Blob object URL instead, revoked when the
+// title unmounts.
 // `packages/scripts/compile-scenes/config-check.ts` guards the matching
 // bundle glob and asset-protocol scope; the game Vitest suite pins the
 // on-disk file set to OPENING_FILENAMES.
