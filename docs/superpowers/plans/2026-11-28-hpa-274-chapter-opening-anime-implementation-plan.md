@@ -1,6 +1,6 @@
 # HPA-274 — Chapter Opening Anime Player: Implementation Plan
 
-> Draft / planning only; revised after [design review F1–F6](https://github.com/cwchanap/Lyra/pull/142#pullrequestreview-6104128917) and [round 2 findings R2-1–R2-4](https://github.com/cwchanap/Lyra/pull/142#pullrequestreview-6104390053). No implementation or acceptance has been run. [Design](../specs/2026-11-28-hpa-274-chapter-opening-anime-design.md) · [Linear HPA-274](https://linear.app/cwchanap/issue/HPA-274/play-a-skippable-intro-anime-when-each-chapter-starts-chapter-1-first).
+> Implemented — all three tasks are done and verified on a Linux release build (WebKitGTK 2.52.6; the owner accepted any platform), with the evidence recorded in PR #142; revised after [design review F1–F6](https://github.com/cwchanap/Lyra/pull/142#pullrequestreview-6104128917) and [round 2 findings R2-1–R2-4](https://github.com/cwchanap/Lyra/pull/142#pullrequestreview-6104390053). [Design](../specs/2026-11-28-hpa-274-chapter-opening-anime-design.md) · [Linear HPA-274](https://linear.app/cwchanap/issue/HPA-274/play-a-skippable-intro-anime-when-each-chapter-starts-chapter-1-first).
 >
 > All three tasks are commits on the **same draft PR #142**. HPA-268 owns the final music and MP4 replacement. Chapter 2+ organic rollover is deferred until there is a real later opening asset; see design §6. No gameplay overlay, engine or save changes.
 
@@ -26,7 +26,7 @@
 
 ## Task 3 — MCP E2E and closeout
 
-Use MCP-accessible terminal/computer driver on the same Mac release platform as Task 1. Release lacks the debug-only Tauri MCP bridge and VITE_E2E skips the opening. Do not enable the bridge in production or treat a synthetic JS click as a trusted gesture. The existing packaged WDIO smoke via MCP terminal is a regression gate, not feature playback proof. No separate native platform matrix, new runner or human acceptance gate.
+Use MCP-accessible terminal/computer driver on the same release platform as Task 1 (planned for macOS; actually run on Linux — WebKitGTK 2.52.6 — after the owner accepted any platform). Release lacks the debug-only Tauri MCP bridge and VITE_E2E skips the opening. Do not enable the bridge in production or treat a synthetic JS click as a trusted gesture. The existing packaged WDIO smoke via MCP terminal is a regression gate, not feature playback proof. No separate native platform matrix, new runner or human acceptance gate.
 
 | Release scenario | Observable result |
 | --- | --- |
