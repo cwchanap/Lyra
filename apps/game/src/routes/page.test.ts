@@ -4162,6 +4162,11 @@ describe("+page chapter-opening replay slice", () => {
     // does not reflect the inert attribute; assert the IDL property, same
     // convention as MainMenu.test.ts.)
     expect(document.querySelector<HTMLElement>(".lyra-menu")?.inert).toBe(true);
+    // The scroll surface (and its scrollbar) hides behind the suppression
+    // class only while the opening plays.
+    expect(document.querySelector<HTMLElement>(".lyra-menu")).toHaveClass(
+      "scroll-suppressed",
+    );
     expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(1);
 
     endPlayback();
@@ -4172,6 +4177,9 @@ describe("+page chapter-opening replay slice", () => {
       expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(2);
       expect(document.querySelector<HTMLElement>(".lyra-menu")?.inert).toBe(
         false,
+      );
+      expect(document.querySelector<HTMLElement>(".lyra-menu")).not.toHaveClass(
+        "scroll-suppressed",
       );
       expect(replay).toHaveFocus();
     });
