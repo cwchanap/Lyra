@@ -118,19 +118,23 @@ export function loadOpeningSeen(
   storage: StorageLike | null = browserOpeningSeenStorage(),
 ): ReadonlySet<OpeningChapterId> {
   if (!storage) return new Set(memorySeen);
+  let stored: ReadonlySet<OpeningChapterId>;
   try {
     const raw = storage.getItem(OPENING_SEEN_STORAGE_KEY);
-    if (raw === null) return new Set();
-    const parsed: unknown = JSON.parse(raw);
-    if (!isVersionedChapterSet(parsed)) {
-      throw new Error("unexpected stored shape");
+    if (raw === null) {
+      stored = new Set();
+    } else {
+      const parsed: unknown = JSON.parse(raw);
+      if (!isVersionedChapterSet(parsed)) {
+        throw new Error("unexpected stored shape");
+      }
+      stored = new Set(
+        parsed.chapters.filter(
+          (id): id is OpeningChapterId =>
+            typeof id === "string" && isOpeningChapter(id),
+        ),
+      );
     }
-    return new Set(
-      parsed.chapters.filter(
-        (id): id is OpeningChapterId =>
-          typeof id === "string" && isOpeningChapter(id),
-      ),
-    );
   } catch (error) {
     if (!readFailureWarned) {
       readFailureWarned = true;
@@ -140,6 +144,11 @@ export function loadOpeningSeen(
     }
     return new Set(memorySeen);
   }
+  // A usable read does not override the session's own marks: a mark can be
+  // memory-only because its write failed (quota/denied) or storage was
+  // unavailable earlier in the session, and honoring it is what keeps a
+  // finished intro from replaying on the next New Game.
+  return memorySeen.size === 0 ? stored : new Set([...stored, ...memorySeen]);
 }
 
 /**

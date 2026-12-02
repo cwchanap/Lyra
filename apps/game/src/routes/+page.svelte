@@ -1941,11 +1941,14 @@
     inert={titleLayerOpen || openingActive || startingNewGame}
     suppressScroll={openingActive}
   />
-  {#if startingNewGame && !titleLayerOpen}
+  {#if startingNewGame && !openingActive && !titleLayerOpen}
     <!-- Black handoff cover: keeps the title invisible between the opening
-         finishing and the loading/gameplay branches taking over. Lives in
-         the title branch only (never over gameplay) and sits below the
-         recovery dialogs (z-index 120) so a failure dialog stays visible. -->
+         finishing and the loading/gameplay branches taking over. Rendered
+         only after the player resolves (never during playback: at
+         z-index 100 it would hide the z-60 player and intercept pointer
+         clicks on Skip). Lives in the title branch only (never over
+         gameplay) and sits below the recovery dialogs (z-index 120) so a
+         failure dialog stays visible. -->
     <div class="starting-cover" aria-hidden="true"></div>
   {/if}
   {#if titleBrowserOpen && titleBrowserController}
