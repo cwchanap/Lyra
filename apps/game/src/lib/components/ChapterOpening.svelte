@@ -1,7 +1,12 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
   import { audioPreferences } from "$lib/audio/gameplay-audio-runtime.svelte";
-  import { releaseOpeningUrl, resolveOpeningUrl } from "$lib/opening/opening";
+  import {
+    isOpeningChapter,
+    markOpeningSeen,
+    releaseOpeningUrl,
+    resolveOpeningUrl,
+  } from "$lib/opening/opening";
   import { trapDialogTabKey } from "$lib/state/tab-focus-trap";
 
   // HPA-274: the title-owned opening player. The component stays mounted
@@ -33,6 +38,10 @@
     // the failed-element reset below; a skipped replay retains it); a stale
     // error dispatch must not finish this request with it.
     errorAtPlay: MediaError | null;
+    // Automatic first entry (New Game) consumes the chapter's seen
+    // eligibility on a completed attempt; manual replay never does. An
+    // aborted teardown never reaches the write either.
+    markSeen: boolean;
   };
   let pending: PendingRequest | null = null;
   let requestCounter = 0;
@@ -79,10 +88,14 @@
   function finishRequest(request: number): void {
     if (!pending || pending.request !== request || pending.finished) return;
     pending.finished = true;
-    const { resolve } = pending;
+    const { resolve, markSeen } = pending;
     pending = null;
     activeRequest = null;
     video?.pause();
+    // End, skip, media error and refused play all count as a completed
+    // attempt after a real source was available; only this path consumes
+    // seen eligibility.
+    if (markSeen && isOpeningChapter(chapterId)) markOpeningSeen(chapterId);
     resolve("completed");
   }
 
@@ -101,9 +114,14 @@
    * from a trusted user gesture (video.play() runs in the caller's stack).
    * Resolves `"aborted"` when no source is ready (no queued playback) and
    * when the component unmounts mid-request; every terminal playback state
-   * (end, skip, media error, rejected play) resolves `"completed"`.
+   * (end, skip, media error, rejected play) resolves `"completed"`. Only a
+   * caller passing `markSeen` (the automatic first New Game entry) consumes
+   * the chapter's seen eligibility, and only on `"completed"`.
    */
-  export function play(nextChapterId: string): Promise<OpeningResult> {
+  export function play(
+    nextChapterId: string,
+    options?: { markSeen?: boolean },
+  ): Promise<OpeningResult> {
     if (pending) return pending.promise;
     if (nextChapterId !== chapterId || !sourceUrl || !video) {
       // Another chapter's request, or this chapter's URL pending/unavailable:
@@ -132,6 +150,7 @@
       resolve: resolveFn!,
       finished: false,
       errorAtPlay: media.error,
+      markSeen: options?.markSeen === true,
     };
     activeRequest = request;
     elapsed = 0;
@@ -151,8 +170,15 @@
     // Focus skip after the render tick regardless of the play promise: a
     // loading stall must still leave the overlay keyboard-reachable.
     focusSkipAfterTick(request);
-    media.play().catch(() => {
+    media.play().catch((error: unknown) => {
       // Fail open: autoplay refusal is a terminal state for this request.
+      // A rejection landing after the request already finished (skip, newer
+      // request, teardown) is stale — settle it silently.
+      if (pending && pending.request === request && !pending.finished) {
+        console.warn(
+          `[Opening] ${chapterId}.mp4 playback was refused (${error instanceof Error ? error.name : String(error)}); continuing without it`,
+        );
+      }
       finishRequest(request);
     });
     return promise;
