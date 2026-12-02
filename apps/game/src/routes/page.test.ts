@@ -4200,11 +4200,34 @@ describe("+page chapter-opening replay slice", () => {
   it("consumes repeated Escape keydowns and finishes on the first non-repeated one", async () => {
     await startReplay();
 
-    fireEvent.keyDown(window, { key: "Escape", repeat: true });
-    expect(activeOverlay()).not.toBeNull();
-    expect(mocks.suspendGameplayAudio).toHaveBeenCalledTimes(1);
+    // A bubble-phase window listener behind the capture handler proves the
+    // Escape is consumed (propagation blocked), not merely defaulted.
+    const propagated = vi.fn();
+    window.addEventListener("keydown", propagated);
+    try {
+      const repeat = new KeyboardEvent("keydown", {
+        key: "Escape",
+        repeat: true,
+        cancelable: true,
+        bubbles: true,
+      });
+      document.body.dispatchEvent(repeat);
+      expect(repeat.defaultPrevented).toBe(true);
+      expect(propagated).not.toHaveBeenCalled();
+      expect(activeOverlay()).not.toBeNull();
+      expect(mocks.suspendGameplayAudio).toHaveBeenCalledTimes(1);
 
-    fireEvent.keyDown(window, { key: "Escape" });
+      const first = new KeyboardEvent("keydown", {
+        key: "Escape",
+        cancelable: true,
+        bubbles: true,
+      });
+      document.body.dispatchEvent(first);
+      expect(first.defaultPrevented).toBe(true);
+      expect(propagated).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("keydown", propagated);
+    }
 
     await waitFor(() => {
       expect(activeOverlay()).toBeNull();
@@ -4212,6 +4235,67 @@ describe("+page chapter-opening replay slice", () => {
     });
     // Exactly one finish: the repeat did not double-fire.
     expect(pauseMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Tab and Shift+Tab trapped through the route after a letterbox click", async () => {
+    await startReplay();
+
+    // Letterbox click: focus lands on the overlay root, which is not in the
+    // trap's control list — the root-focus path of trapDialogTabKey.
+    const overlayRoot = document.querySelector(
+      ".opening-overlay.active",
+    ) as HTMLElement;
+    fireEvent.click(overlayRoot);
+    expect(document.activeElement).toBe(overlayRoot);
+
+    const propagated = vi.fn();
+    window.addEventListener("keydown", propagated);
+    try {
+      // Tab moves from the root to the first (only) control: Skip.
+      const tab = new KeyboardEvent("keydown", {
+        key: "Tab",
+        cancelable: true,
+        bubbles: true,
+      });
+      document.body.dispatchEvent(tab);
+      expect(tab.defaultPrevented).toBe(true);
+      expect(propagated).not.toHaveBeenCalled();
+      const skip = screen.getByRole("button", { name: /跳過/ });
+      expect(document.activeElement).toBe(skip);
+
+      // Shift+Tab wraps back: still inside the overlay, never escaping.
+      const shiftTab = new KeyboardEvent("keydown", {
+        key: "Tab",
+        shiftKey: true,
+        cancelable: true,
+        bubbles: true,
+      });
+      document.body.dispatchEvent(shiftTab);
+      expect(shiftTab.defaultPrevented).toBe(true);
+      expect(propagated).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(skip);
+
+      fireEvent.click(skip);
+      await waitFor(() => expect(activeOverlay()).toBeNull());
+    } finally {
+      window.removeEventListener("keydown", propagated);
+    }
+  });
+
+  it("plays explicit replay even when the chapter was already seen, without writing seen", async () => {
+    mocks.openingSeen = true;
+    const replay = await startReplay();
+
+    // Seen state must not block the manual entry (and must not be written).
+    expect(mocks.markOpeningSeen).not.toHaveBeenCalled();
+    endPlayback();
+
+    await waitFor(() => {
+      expect(activeOverlay()).toBeNull();
+      expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(2);
+      expect(replay).toHaveFocus();
+    });
+    expect(mocks.markOpeningSeen).not.toHaveBeenCalled();
   });
 
   it("restores replay focus only after the DOM update removed the menu inert", async () => {
@@ -4465,8 +4549,9 @@ describe("+page first New Game slice", () => {
     await user.click(newGame);
 
     // Trusted click: suspend the title mix, then start playback in the same
-    // stack; the title is inert under the overlay with the handoff cover
-    // armed, and nothing was persisted yet.
+    // stack; the title is inert under the overlay and nothing was persisted
+    // yet. The handoff cover must NOT render during playback: at z-index 100
+    // it would hide the z-60 player and intercept pointer clicks on Skip.
     expect(mocks.suspendGameplayAudio).toHaveBeenCalledTimes(1);
     expect(playMock).toHaveBeenCalledTimes(1);
     expect(mocks.suspendGameplayAudio.mock.invocationCallOrder[0]).toBeLessThan(
@@ -4474,18 +4559,34 @@ describe("+page first New Game slice", () => {
     );
     expect(startCalls).toBe(0);
     expect(document.querySelector<HTMLElement>(".lyra-menu")?.inert).toBe(true);
-    expect(document.querySelector(".starting-cover")).not.toBeNull();
+    expect(document.querySelector(".starting-cover")).toBeNull();
+    expect(activeOverlay()).not.toBeNull();
 
     endPlayback();
 
-    // Completion consumes seen and hands off to persistence; the deferred
-    // start must not restart the title BGM during the handoff (suspension
-    // holds until the loading branch replaces the title).
+    // Completion consumes seen and hands off to persistence. From the video
+    // finishing until the loading branch settles the handoff, the title must
+    // never flash interactive — it is either gone (loading took over) or
+    // still inert — and the title BGM must not resync before settlement.
     expect(mocks.markOpeningSeen).toHaveBeenCalledTimes(1);
     expect(mocks.markOpeningSeen).toHaveBeenCalledWith("chapter_1");
-    await screen.findByText("載入中...");
+    const titleStates: string[] = [];
+    await waitFor(() => {
+      const menu = document.querySelector<HTMLElement>(".lyra-menu");
+      titleStates.push(
+        menu === null
+          ? "unmounted"
+          : menu.inert
+            ? "inert"
+            : "interactive-flash",
+      );
+      expect(gameState.loading).toBe(true);
+    });
+    expect(titleStates).not.toContain("interactive-flash");
     expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(1);
     expect(startCalls).toBe(1);
+
+    await screen.findByText("載入中...");
 
     resolveStart({ state: currentState(), thumbnailCapture: null });
 
@@ -4503,20 +4604,46 @@ describe("+page first New Game slice", () => {
 
   it("resumes the title BGM with the recovery dialog when the persistence start fails", async () => {
     const user = userEvent.setup();
-    mockTitleCommands(async () => {
-      throw {
-        code: "saveWriteFailed",
-        message: "無法儲存新遊戲",
-        failureToken: "new-game-token",
-      };
-    });
+    let rejectStart!: (reason: unknown) => void;
+    mockTitleCommands(
+      () =>
+        new Promise((_, reject) => {
+          rejectStart = reject;
+        }),
+    );
     await renderSetTitle();
     const newGame = await screen.findByRole("button", { name: "開始新遊戲" });
 
     await user.click(newGame);
 
-    // Playback completes, then the persistence start fails.
+    // Playback completes, dispatches persistence, and stays pending: until
+    // the deferred rejection settles it, no dialog may appear, the title
+    // must never flash interactive, and the title BGM must not resume — the
+    // completed playback attempt has already consumed seen.
     endPlayback();
+    const titleStates: string[] = [];
+    await waitFor(() => {
+      const menu = document.querySelector<HTMLElement>(".lyra-menu");
+      titleStates.push(
+        menu === null
+          ? "unmounted"
+          : menu.inert
+            ? "inert"
+            : "interactive-flash",
+      );
+      expect(gameState.loading).toBe(true);
+    });
+    expect(titleStates).not.toContain("interactive-flash");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(1);
+    expect(mocks.markOpeningSeen).toHaveBeenCalledWith("chapter_1");
+    expect(startCalls).toBe(1);
+
+    rejectStart({
+      code: "saveWriteFailed",
+      message: "無法儲存新遊戲",
+      failureToken: "new-game-token",
+    });
 
     const dialog = await screen.findByRole("dialog", {
       name: "無法儲存新遊戲",
@@ -4561,11 +4688,13 @@ describe("+page first New Game slice", () => {
     expect(mocks.markOpeningSeen).not.toHaveBeenCalled();
     expect(startCalls).toBe(1);
 
-    // The URL arrives while the recovery dialog is up.
+    // The URL arrives while the recovery dialog is up — and it must be the
+    // exact resolved URL (a missing video would make `?.getAttribute`
+    // undefined, so compare against the value, never just non-null).
     resolveUrl("asset://localhost/resources/openings/chapter_1.mp4");
     await waitFor(() =>
-      expect(document.querySelector("video")?.getAttribute("src")).not.toBe(
-        null,
+      expect(document.querySelector("video")?.getAttribute("src")).toBe(
+        "asset://localhost/resources/openings/chapter_1.mp4",
       ),
     );
 
@@ -4609,6 +4738,58 @@ describe("+page first New Game slice", () => {
     expect(startCalls).toBe(0);
 
     endPlayback();
+    await waitFor(() => expect(gameState.value).not.toBeNull());
+    expect(startCalls).toBe(1);
+    expect(mocks.markOpeningSeen).toHaveBeenCalledTimes(1);
+  });
+
+  it("consumes Escape in the title-only handoff without a second skip", async () => {
+    const user = userEvent.setup();
+    let resolveStart!: (result: unknown) => void;
+    mockTitleCommands(
+      () =>
+        new Promise((resolve) => {
+          resolveStart = resolve;
+        }),
+    );
+    await renderSetTitle();
+    await user.click(await screen.findByRole("button", { name: "開始新遊戲" }));
+
+    const propagated = vi.fn();
+    window.addEventListener("keydown", propagated);
+    try {
+      // During playback the first Escape finishes the request — consumed.
+      const playbackEscape = new KeyboardEvent("keydown", {
+        key: "Escape",
+        cancelable: true,
+        bubbles: true,
+      });
+      document.body.dispatchEvent(playbackEscape);
+      expect(playbackEscape.defaultPrevented).toBe(true);
+      expect(propagated).not.toHaveBeenCalled();
+
+      // The request's continuation dispatches persistence; while it stays
+      // pending, the title-only handoff consumes every further Escape
+      // without a second skip or any other action underneath. (The loading
+      // branch's teardown of the player itself pauses the media once more.)
+      await waitFor(() => expect(gameState.loading).toBe(true));
+      const pausesAtHandoff = pauseMock.mock.calls.length;
+      const handoffEscape = new KeyboardEvent("keydown", {
+        key: "Escape",
+        cancelable: true,
+        bubbles: true,
+      });
+      document.body.dispatchEvent(handoffEscape);
+      expect(handoffEscape.defaultPrevented).toBe(true);
+      expect(propagated).not.toHaveBeenCalled();
+      // No second skip: the handoff Escape adds no media action.
+      expect(pauseMock.mock.calls.length).toBe(pausesAtHandoff);
+      expect(startCalls).toBe(1);
+    } finally {
+      window.removeEventListener("keydown", propagated);
+    }
+
+    resolveStart({ state: currentState(), thumbnailCapture: null });
     await waitFor(() => expect(gameState.value).not.toBeNull());
     expect(startCalls).toBe(1);
     expect(mocks.markOpeningSeen).toHaveBeenCalledTimes(1);
