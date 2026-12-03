@@ -42,7 +42,10 @@
     saveStoryClearedOnce,
   } from "$lib/state/story-clearance";
   import { OPENING_CHAPTERS, shouldAutoPlay } from "$lib/opening/opening";
-  import { suspendGameplayAudio } from "$lib/audio/gameplay-audio-runtime.svelte";
+  import {
+    preloadKnownGameplaySfx,
+    suspendGameplayAudio,
+  } from "$lib/audio/gameplay-audio-runtime.svelte";
   import type { SceneNavigationIndex } from "$lib/state/types";
   import type { CaseFileSection } from "$lib/case-file/types";
   import AcquisitionPopup from "$lib/components/AcquisitionPopup.svelte";
@@ -1136,6 +1139,10 @@
     // reacts; only the first non-repeated Escape finishes the request.
     if (openingActive && event.key === "Escape") {
       event.preventDefault();
+      // The consume stops propagation before GameplayAudio's bubble unlock
+      // listener sees the gesture; note it for the SFX preload (one-shot,
+      // loop mix untouched while the opening owns it) — HPA-274.
+      preloadKnownGameplaySfx();
       event.stopPropagation();
       event.stopImmediatePropagation();
       if (!event.repeat) openingPlayer?.finish();
@@ -1144,6 +1151,7 @@
     // The overlay's Tab cycle rides this existing capture keydown — the
     // single global title key routing; the player ignores Tab while idle.
     if (openingActive && event.key === "Tab") {
+      preloadKnownGameplaySfx();
       openingPlayer?.handleTab(event);
       return;
     }
@@ -1152,6 +1160,7 @@
     // neath — including a second skip of the finished request — reacts.
     if (startingNewGame && event.key === "Escape") {
       event.preventDefault();
+      preloadKnownGameplaySfx();
       event.stopPropagation();
       event.stopImmediatePropagation();
       return;

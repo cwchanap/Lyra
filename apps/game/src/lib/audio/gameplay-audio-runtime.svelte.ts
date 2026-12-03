@@ -164,8 +164,17 @@ export function playGameplaySfxEvent(event: GameplaySfxEvent): void {
  * falls back per-asset). Safe to call before any gesture: `preloadSfx`
  * constructs the AudioContext lazily on first use, which is gesture-adjacent
  * when invoked from the gesture handler.
+ *
+ * One-shot per session: two surfaces observe gestures (GameplayAudio's
+ * window listeners and +page's opening/handoff consume branches, which must
+ * note a gesture the capture handler stops before the listeners see it —
+ * HPA-274), so the guard keeps the preload to exactly one pass. Dispose
+ * resets it, matching the remounted component's fresh listener.
  */
+let sfxPreloadDone = false;
 export function preloadKnownGameplaySfx(): void {
+  if (sfxPreloadDone) return;
+  sfxPreloadDone = true;
   const controller = activeController();
   for (const assetId of mappedGameplaySfxAssetIds()) {
     controller.preloadSfx(assetId);
@@ -188,6 +197,7 @@ export function disposeGameplayAudio(): void {
   voiceRequest += 1;
   controller.dispose();
   disposed = true;
+  sfxPreloadDone = false;
 }
 
 export function resetAudioPreferences(): void {
