@@ -2,10 +2,11 @@
 //
 // checkTauriConfig must fail loudly — at scenes:compile time, before any
 // packaging — when the chapter-opening resource glob, the enabled asset
-// protocol or its narrow $RESOURCE scope are missing or wrong. WebKit on
-// macOS cannot stream the opening MP4 through the tauri:// protocol (no
-// Range support), so a silently broken wiring would only surface at the Mac
-// release gate. These fixtures pin the exact wiring instead.
+// protocol or its narrow $RESOURCE scope are missing or wrong. WebKitGTK
+// never loads the opening's custom-scheme URL in a video element (the player
+// ships the bytes via fetch + Blob URL instead), so a silently broken wiring
+// would only surface at the packaged release gate. These fixtures pin the
+// exact wiring instead.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
