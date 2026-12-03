@@ -4160,7 +4160,7 @@ describe("+page chapter-opening replay slice", () => {
       if (command === "get_persistence_status") return { type: "healthy" };
       if (command === "get_thumbnail_activity") return { type: "idle" };
       if (command === "get_exit_status") return { type: "idle" };
-      throw new Error("[PROBE-FALLBACK] unexpected command: " + command);
+      throw new Error("[TITLE-HARNESS] unexpected command: " + command);
     });
   }
 
@@ -4917,7 +4917,8 @@ describe("+page first New Game slice", () => {
       expect(playbackEscape.defaultPrevented).toBe(true);
       expect(propagated).not.toHaveBeenCalled();
 
-      // Two microtask hops after the ended event: the seal flush has
+      // Two microtask hops after the playback Escape finishes the request:
+      // the seal flush has
       // retired the overlay and rendered the handoff cover, and the page
       // continuation has released openingActive — but the persistence
       // dispatch has not begun. This is the title-only handoff window,
@@ -4959,7 +4960,8 @@ describe("+page first New Game slice", () => {
       expect(startCalls).toBe(0);
       expect(screen.queryByRole("dialog")).toBeNull();
 
-      // The persistence dispatch follows the handoff frame; while it stays
+      // The persistence dispatch follows the DOM flush that rendered the
+      // handoff cover; while it stays
       // pending, a further non-repeated Escape is still consumed without a
       // second skip or any other action underneath. (The loading branch's
       // teardown of the player itself pauses the media once more.)
