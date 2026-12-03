@@ -4109,6 +4109,9 @@ describe("+page chapter-opening replay slice", () => {
     mocks.syncMainMenuAudio.mockReset();
     mocks.suspendGameplayAudio.mockReset();
     mocks.disposeGameplayAudio.mockReset();
+    // userEvent-based tests fire pointerdown, which reaches GameplayAudio's
+    // unlock listener; the SFX-preload tests assert exact call counts.
+    mocks.preloadKnownGameplaySfx.mockReset();
     mocks.resolveOpeningUrl.mockReset();
     mocks.resolveOpeningUrl.mockResolvedValue(
       "asset://localhost/resources/openings/chapter_1.mp4",
@@ -4317,6 +4320,60 @@ describe("+page chapter-opening replay slice", () => {
     } finally {
       window.removeEventListener("keydown", propagated);
     }
+  });
+
+  // HPA-274 final fix: a click-only replay start (assistive technology,
+  // element.click()) fires no pointerdown and no keydown, so GameplayAudio's
+  // bubble-phase unlock listener is still armed when the opening consumes the
+  // first key gesture in the route's capture handler. The consume branches
+  // must note the gesture for audio before stopping propagation, or the SFX
+  // preload is deferred to a later gesture.
+  async function startReplayGestureless(): Promise<HTMLElement> {
+    mockTitleCommands();
+    render(Page);
+    const replay = await screen.findByRole("button", {
+      name: "重看開場動畫",
+    });
+    await waitFor(() =>
+      expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(1),
+    );
+    await waitForStoreSettled();
+    // element.click() dispatches only a `click` event — no pointerdown.
+    replay.click();
+    await waitFor(() => expect(activeOverlay()).not.toBeNull());
+    return replay;
+  }
+
+  it("still preloads gameplay SFX when the opening consumes a keydown after a click-only replay start", async () => {
+    await startReplayGestureless();
+
+    // Dispatched from body so it crosses window capture + bubble: the capture
+    // handler consumes it (preventDefault + stopImmediatePropagation) before
+    // GameplayAudio's bubble-phase unlock listener can observe the gesture,
+    // yet preloadKnownGameplaySfx must already have run — exactly once.
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      cancelable: true,
+      bubbles: true,
+    });
+    document.body.dispatchEvent(escape);
+    expect(escape.defaultPrevented).toBe(true);
+    expect(mocks.preloadKnownGameplaySfx).toHaveBeenCalledTimes(1);
+
+    await waitFor(() => expect(activeOverlay()).toBeNull());
+  });
+
+  it("still preloads gameplay SFX when the opening consumes a Tab after a click-only replay start", async () => {
+    await startReplayGestureless();
+
+    const tab = new KeyboardEvent("keydown", {
+      key: "Tab",
+      cancelable: true,
+      bubbles: true,
+    });
+    document.body.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(true);
+    expect(mocks.preloadKnownGameplaySfx).toHaveBeenCalledTimes(1);
   });
 
   it("plays explicit replay even when the chapter was already seen, without writing seen", async () => {
