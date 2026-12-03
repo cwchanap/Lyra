@@ -5,7 +5,8 @@
 // media events. They prove the player's *contract* — synchronous play inside
 // the caller's stack, one request counter, idempotent finish, aborted
 // teardown, fail-open errors, focus management and the letterbox Tab trap —
-// not actual decoding, which stays with the Mac release gate.
+// not actual decoding, which the packaged release gate covered on Linux
+// (WebKitGTK, per the owner's any-platform ruling).
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import {
@@ -615,11 +616,24 @@ describe("ChapterOpening", () => {
     skip.dispatchEvent(repeatSpace);
     expect(repeatSpace.defaultPrevented).toBe(true);
 
-    // Repeats never finished the request: the pending promise is still open.
-    player.finish();
-    await expect(promise).resolves.toBe("completed");
+    // Repeats never finished the request: the promise must still be open and
+    // the skip control still mounted. (A repeat handler that both swallowed
+    // the key and finished would resolve the promise and tear the overlay
+    // down before this check — the old defaultPrevented-only assertion
+    // could not catch that.)
+    const stillOpen = await Promise.race([
+      promise.then(
+        () => false,
+        () => false,
+      ),
+      Promise.resolve(true),
+    ]);
+    expect(stillOpen).toBe(true);
+    expect(screen.getByRole("button", { name: /跳過/ })).toBeDefined();
 
-    // A fresh activation keeps native button behavior (no preventDefault).
+    // A fresh activation keeps native button behavior (no preventDefault)
+    // and still finishes the request while Skip is mounted — the native
+    // click a non-repeated key produces.
     const fresh = new KeyboardEvent("keydown", {
       key: "Enter",
       repeat: false,
@@ -628,6 +642,8 @@ describe("ChapterOpening", () => {
     });
     skip.dispatchEvent(fresh);
     expect(fresh.defaultPrevented).toBe(false);
+    fireEvent.click(skip);
+    await expect(promise).resolves.toBe("completed");
   });
 
   it("cycles Tab through the exported title-routing handler while active and ignores it when idle", async () => {
