@@ -12,7 +12,7 @@
 // 3. The on-disk file set — the tracked `resources/openings/*.mp4` files
 //    must match the allowlist exactly (missing, misnamed or unlisted files
 //    fail CI before any packaging happens, design F2).
-import { readdirSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   afterEach,
@@ -67,6 +67,9 @@ describe("opening allowlist ↔ tracked file set", () => {
       .sort();
     expect(actual).toEqual([...OPENING_FILENAMES].sort());
     for (const file of OPENING_FILENAMES) {
+      // A regular non-empty file, not merely a non-empty stat: a directory
+      // or symlink named *.mp4 must fail the packaging contract here.
+      expect(lstatSync(resolve(openingsDir, file)).isFile()).toBe(true);
       expect(statSync(resolve(openingsDir, file)).size).toBeGreaterThan(0);
     }
   });
