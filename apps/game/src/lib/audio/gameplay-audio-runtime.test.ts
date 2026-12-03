@@ -261,6 +261,26 @@ describe("gameplay audio runtime", () => {
     expect(controller().preloadSfx).not.toHaveBeenCalled();
   });
 
+  // HPA-274 final fix: two surfaces note the first gesture (GameplayAudio's
+  // window listeners and +page's opening/handoff consume branches), so the
+  // preload itself must be one-shot — whichever surface fires first wins.
+  it("preloads exactly once until dispose resets the one-shot guard", async () => {
+    const runtime = await loadRuntime();
+    const assetIds = ["audio.sfx.sfx_usb_insert_chime"];
+    mocks.mappedGameplaySfxAssetIds.mockReturnValue(assetIds);
+
+    runtime.preloadKnownGameplaySfx();
+    runtime.preloadKnownGameplaySfx();
+    expect(controller().preloadSfx).toHaveBeenCalledTimes(1);
+
+    // Dispose tears the session down (remount flow); the next gesture
+    // preloads the recreated controller again.
+    runtime.disposeGameplayAudio();
+    runtime.preloadKnownGameplaySfx();
+    expect(mocks.instances).toHaveLength(2);
+    expect(controller().preloadSfx).toHaveBeenCalledTimes(1);
+  });
+
   it("disposes the controller through the explicit teardown", async () => {
     const runtime = await loadRuntime();
     runtime.disposeGameplayAudio();
