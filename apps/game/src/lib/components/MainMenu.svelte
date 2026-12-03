@@ -607,6 +607,23 @@
     color: var(--bone);
     font-family: var(--body-jp);
     overflow: hidden;
+    /* Vertical scrolling applies at every width: the desktop grid at the
+       1024×600 minimum also overflows (six cards + gaps ≥552px), so the
+       replay footer must stay reachable there too. Horizontal stays hidden. */
+    overflow-y: auto;
+  }
+
+  /* While the chapter opening overlay covers the menu, hide the scroll
+     surface: the fixed overlay cannot cover the scrollbar, which painted
+     over the video. Hiding the scrollbar also removes its classic gutter,
+     which lets content reflow wider and can clamp a bottom-scrolled menu's
+     offset before the return to auto — scrollbar-gutter stable keeps the
+     layout width identical while hidden. When no scrollbar was showing,
+     scrollTop is 0, so the temporarily reserved gutter cannot move it.
+     Applies at every width since the root scrolls vertically everywhere. */
+  .lyra-menu.scroll-suppressed {
+    overflow-y: hidden;
+    scrollbar-gutter: stable;
   }
 
   .lyra-menu *,
@@ -1330,20 +1347,6 @@
   }
 
   @media (max-width: 980px) {
-    .lyra-menu {
-      overflow-y: auto;
-    }
-    /* While the chapter opening overlay covers the menu, hide the scroll
-       surface: the fixed overlay cannot cover the scrollbar, which painted
-       over the video. Hiding the scrollbar also removes its classic gutter,
-       which lets content reflow wider and can clamp a bottom-scrolled menu's
-       offset before the return to auto — scrollbar-gutter stable keeps the
-       layout width identical while hidden. When no scrollbar was showing,
-       scrollTop is 0, so the temporarily reserved gutter cannot move it. */
-    .lyra-menu.scroll-suppressed {
-      overflow-y: hidden;
-      scrollbar-gutter: stable;
-    }
     .menu {
       grid-template-columns: 1fr;
       grid-template-rows: auto auto auto auto;
