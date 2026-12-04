@@ -42,12 +42,11 @@ import {
   OPENING_FILENAMES,
   OPENING_RESOURCE_DIRECTORY,
   OPENING_SEEN_STORAGE_KEY,
-  __resetOpeningSeenState,
+  __resetOpeningTestState,
   isOpeningChapter,
   loadOpeningSeen,
   markOpeningSeen,
   openingFileFor,
-  releaseOpeningUrl,
   resolveOpeningUrl,
   shouldAutoPlay,
 } from "./opening";
@@ -98,12 +97,13 @@ describe("opening seen set", () => {
 
   beforeEach(() => {
     warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    __resetOpeningSeenState();
+    __resetOpeningTestState();
   });
 
   afterEach(() => {
     window.localStorage.removeItem(OPENING_SEEN_STORAGE_KEY);
-    __resetOpeningSeenState();
+    __resetOpeningTestState();
+    vi.unstubAllEnvs();
     warnSpy.mockRestore();
   });
 
@@ -124,7 +124,7 @@ describe("opening seen set", () => {
 
     // Relaunch: the module's in-memory mirror is gone; only the stored
     // versioned set can answer.
-    __resetOpeningSeenState();
+    __resetOpeningTestState();
 
     expect(loadOpeningSeen(storage).has("chapter_1")).toBe(true);
     expect(shouldAutoPlay("chapter_1", storage)).toBe(false);
@@ -231,7 +231,7 @@ describe("opening seen set", () => {
 
     // Relaunch (fresh memory) without storage falls back to unseen: warn-once
     // must not suppress the fresh session's own read warning.
-    __resetOpeningSeenState();
+    __resetOpeningTestState();
     expect(shouldAutoPlay("chapter_1", denied)).toBe(true);
     expect(warnSpy).toHaveBeenCalledTimes(3);
   });
@@ -291,6 +291,7 @@ describe("resolveOpeningUrl", () => {
     mocks.resolveResource.mockReset();
     mocks.convertFileSrc.mockReset();
     mocks.fetch.mockReset();
+    __resetOpeningTestState();
     // jsdom does not implement the Blob URL store; install test doubles.
     URL.createObjectURL = vi.fn();
     URL.revokeObjectURL = vi.fn();
@@ -302,6 +303,7 @@ describe("resolveOpeningUrl", () => {
     vi.unstubAllGlobals();
     URL.createObjectURL = realCreateObjectURL;
     URL.revokeObjectURL = realRevokeObjectURL;
+    __resetOpeningTestState();
   });
 
   it("fetches the convertFileSrc URL and resolves a Blob object URL", async () => {
@@ -332,17 +334,56 @@ describe("resolveOpeningUrl", () => {
     expect(vi.mocked(URL.createObjectURL).mock.calls[0]?.[0]).toBe(blob);
   });
 
+  it("reuses a successful resolution without reading the MP4 again", async () => {
+    mocks.resolveResource.mockResolvedValue("/res/openings/chapter_1.mp4");
+    mocks.convertFileSrc.mockReturnValue(
+      "asset://localhost/openings/chapter_1.mp4",
+    );
+    mocks.fetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      blob: () => Promise.resolve(new Blob()),
+    });
+    vi.mocked(URL.createObjectURL).mockReturnValue("blob:mocked/chapter_1");
+
+    await expect(resolveOpeningUrl("chapter_1")).resolves.toBe(
+      "blob:mocked/chapter_1",
+    );
+    await expect(resolveOpeningUrl("chapter_1")).resolves.toBe(
+      "blob:mocked/chapter_1",
+    );
+    expect(mocks.resolveResource).toHaveBeenCalledTimes(1);
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+  });
+
   it("returns null without touching Tauri for non-allowlisted chapters", async () => {
     await expect(resolveOpeningUrl("chapter_2")).resolves.toBeNull();
     expect(mocks.resolveResource).not.toHaveBeenCalled();
   });
 
-  it("fails open with null when resource resolution rejects", async () => {
-    mocks.resolveResource.mockRejectedValue(new Error("no IPC"));
+  it("fails open when resource resolution rejects, then retries after eviction", async () => {
+    mocks.resolveResource
+      .mockRejectedValueOnce(new Error("no IPC"))
+      .mockResolvedValue("/res/openings/chapter_1.mp4");
+    mocks.convertFileSrc.mockReturnValue(
+      "asset://localhost/openings/chapter_1.mp4",
+    );
+    mocks.fetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      blob: () => Promise.resolve(new Blob()),
+    });
+    vi.mocked(URL.createObjectURL).mockReturnValue("blob:mocked/chapter_1");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       await expect(resolveOpeningUrl("chapter_1")).resolves.toBeNull();
       expect(warn).toHaveBeenCalled();
+
+      await expect(resolveOpeningUrl("chapter_1")).resolves.toBe(
+        "blob:mocked/chapter_1",
+      );
+      expect(mocks.resolveResource).toHaveBeenCalledTimes(2);
     } finally {
       warn.mockRestore();
     }
@@ -410,39 +451,5 @@ describe("resolveOpeningUrl", () => {
     } finally {
       warn.mockRestore();
     }
-  });
-});
-
-describe("releaseOpeningUrl", () => {
-  const realRevokeObjectURL = URL.revokeObjectURL;
-
-  beforeEach(() => {
-    URL.revokeObjectURL = vi.fn();
-  });
-
-  afterEach(() => {
-    URL.revokeObjectURL = realRevokeObjectURL;
-  });
-
-  it("revokes a resolved object URL and ignores other values", () => {
-    releaseOpeningUrl("blob:mocked/chapter_1");
-    expect(vi.mocked(URL.revokeObjectURL)).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(URL.revokeObjectURL)).toHaveBeenCalledWith(
-      "blob:mocked/chapter_1",
-    );
-
-    releaseOpeningUrl(null);
-    expect(vi.mocked(URL.revokeObjectURL)).toHaveBeenCalledTimes(1);
-  });
-
-  it("ignores a non-Blob string by delegating it to revokeObjectURL's specified no-op", () => {
-    // The resolver only ever produces Blob URLs, but the ignore contract
-    // covers other strings too: they are handed to URL.revokeObjectURL,
-    // whose specified behavior for a non-Blob URL is a no-op.
-    expect(() => releaseOpeningUrl("res/openings/chapter_1.mp4")).not.toThrow();
-    expect(vi.mocked(URL.revokeObjectURL)).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(URL.revokeObjectURL)).toHaveBeenCalledWith(
-      "res/openings/chapter_1.mp4",
-    );
   });
 });

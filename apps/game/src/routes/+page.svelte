@@ -996,6 +996,7 @@
   }
 
   async function startNewGameWithPersistence(): Promise<void> {
+    if (gameState.inFlight || persistenceCancellationInFlight) return;
     newGameFailure = null;
     confirmingNewGameWithoutSaving = false;
     try {
@@ -2134,6 +2135,7 @@
             <button
               type="button"
               data-recovery-focus
+              disabled={persistenceCancellationInFlight}
               onclick={startNewGameWithPersistence}>重試</button
             >
             {#if newGameFailure.failureToken}
