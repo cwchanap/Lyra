@@ -606,6 +606,13 @@ describe("ChapterOpening", () => {
     });
     skip.dispatchEvent(repeat);
     expect(repeat.defaultPrevented).toBe(true);
+    // Flush, then require Skip still mounted after each repeat: a repeat
+    // handler that also finished would resolve the promise and tear the
+    // overlay down before this check. (The old race-based still-open probe
+    // could not lose: its .then() added a microtask, so an already-settled
+    // promise still reported "open".)
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(screen.getByRole("button", { name: /跳過/ })).toBeDefined();
 
     const repeatSpace = new KeyboardEvent("keydown", {
       key: " ",
@@ -615,34 +622,15 @@ describe("ChapterOpening", () => {
     });
     skip.dispatchEvent(repeatSpace);
     expect(repeatSpace.defaultPrevented).toBe(true);
-
-    // Repeats never finished the request: the promise must still be open and
-    // the skip control still mounted. (A repeat handler that both swallowed
-    // the key and finished would resolve the promise and tear the overlay
-    // down before this check — the old defaultPrevented-only assertion
-    // could not catch that.)
-    const stillOpen = await Promise.race([
-      promise.then(
-        () => false,
-        () => false,
-      ),
-      Promise.resolve(true),
-    ]);
-    expect(stillOpen).toBe(true);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     expect(screen.getByRole("button", { name: /跳過/ })).toBeDefined();
 
-    // A fresh activation keeps native button behavior (no preventDefault)
-    // and still finishes the request while Skip is mounted — the native
-    // click a non-repeated key produces.
-    const fresh = new KeyboardEvent("keydown", {
-      key: "Enter",
-      repeat: false,
-      cancelable: true,
-      bubbles: true,
-    });
-    skip.dispatchEvent(fresh);
-    expect(fresh.defaultPrevented).toBe(false);
-    fireEvent.click(skip);
+    // A fresh keyboard activation finishes the request while Skip is still
+    // mounted: the non-repeated key keeps native button behavior (no
+    // preventDefault, so its native click fires) — no separate synthetic
+    // click needed.
+    skip.focus();
+    await userEvent.keyboard("{Enter}");
     await expect(promise).resolves.toBe("completed");
   });
 
