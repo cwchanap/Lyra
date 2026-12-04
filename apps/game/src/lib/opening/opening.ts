@@ -8,9 +8,10 @@
 // but the tested Linux release build on WebKitGTK 2.52.6 did not load the
 // opening's `asset://` URL in a <video> element (readyState 0, networkState
 // 3, no media error) even though fetch() of that same URL returned 200 with
-// the exact bundled file, so the resolver reads the file once per title
-// mount and hands the <video> a Blob object URL instead, revoked when the
-// title unmounts.
+// the exact bundled file, so the resolver reads the file into a Blob object
+// URL. Successful URLs are cached for the app session: manual replay must be
+// able to call video.play() synchronously in its click, and rereading a real
+// 1080p MP4 on every title mount costs memory and time.
 // `packages/scripts/compile-scenes/config-check.ts` guards the matching
 // bundle glob and asset-protocol scope; the game Vitest suite pins the
 // on-disk file set to OPENING_FILENAMES.
@@ -197,34 +198,26 @@ export function shouldAutoPlay(
   );
 }
 
+let resolutionFailureWarned = false;
+// shortcut: successful opening Blobs stay memory-resident for the app
+// session; upgrade if WebKit can stream the asset URL directly in <video>.
+const openingUrlCache = new Map<string, Promise<string | null>>();
+
 /**
- * Reset the module-scoped in-memory seen set and warn-once latches. Intended
- * only for tests (same rationale as __resetStoryClearanceWarningLatches); has
- * no effect in production.
+ * Reset the module-scoped in-memory seen set, resolution cache and warn-once
+ * latches. Intended only for tests (same rationale as
+ * __resetStoryClearanceWarningLatches); never called in production.
  */
-export function __resetOpeningSeenState(): void {
+export function __resetOpeningTestState(): void {
   memorySeen.clear();
   storageUnavailableWarned = false;
   readFailureWarned = false;
   writeFailureWarned = false;
+  resolutionFailureWarned = false;
+  openingUrlCache.clear();
 }
 
-let resolutionFailureWarned = false;
-
-/**
- * Resolves a playable Blob object URL for a chapter's opening MP4, or null
- * when the chapter is not allowlisted, the build is packaged E2E, or the
- * resource cannot be resolved or fetched (fail open, warn once). The MP4 is
- * read once per mount through the asset protocol and handed to the <video>
- * as a Blob URL (see the Linux finding in the file header); release the
- * returned URL with `releaseOpeningUrl`.
- */
-export async function resolveOpeningUrl(
-  chapterId: string,
-): Promise<string | null> {
-  const file = openingFileFor(chapterId);
-  if (!file) return null;
-  if (import.meta.env.VITE_E2E) return null;
+async function fetchOpeningUrl(file: string): Promise<string | null> {
   try {
     const path = await resolveResource(
       `resources/${OPENING_RESOURCE_DIRECTORY}/${file}`,
@@ -245,7 +238,26 @@ export async function resolveOpeningUrl(
   }
 }
 
-/** Revokes a Blob URL produced by `resolveOpeningUrl`; ignores other values. */
-export function releaseOpeningUrl(url: string | null): void {
-  if (url !== null) URL.revokeObjectURL(url);
+/**
+ * Resolves a playable Blob object URL for a chapter's opening MP4, or null
+ * when the chapter is not allowlisted, the build is packaged E2E, or the
+ * resource cannot be resolved or fetched (fail open, warn once). Successful
+ * resolutions are cached for the app session; failures are not, so a later
+ * title mount can retry them.
+ */
+export async function resolveOpeningUrl(
+  chapterId: string,
+): Promise<string | null> {
+  const file = openingFileFor(chapterId);
+  if (!file) return null;
+  if (import.meta.env.VITE_E2E) return null;
+  const cached = openingUrlCache.get(file);
+  if (cached) return cached;
+  const resolving = fetchOpeningUrl(file);
+  openingUrlCache.set(file, resolving);
+  const url = await resolving;
+  if (url === null && openingUrlCache.get(file) === resolving) {
+    openingUrlCache.delete(file);
+  }
+  return url;
 }
