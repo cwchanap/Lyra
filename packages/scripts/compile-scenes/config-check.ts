@@ -17,9 +17,9 @@ const EXPECTED_BEFORE_BUILD = "bun run scenes:compile && bun run build";
 const REQUIRED_RESOURCE = "resources/scenes/**/*";
 
 /**
- * Bundle glob that must ship every chapter-opening MP4 (HPA-274). The
- * opening allowlist in the game frontend and the asset-protocol scope below
- * both derive their paths from this canonical directory.
+ * Bundle glob that must ship every chapter-opening MP4 (HPA-274). The game
+ * frontend hard-codes the same `openings` directory in its opening module;
+ * this glob and the asset-protocol scope below must stay in sync with it.
  */
 export const REQUIRED_OPENING_RESOURCE = "resources/openings/**/*";
 const REQUIRED_ASSET_PROTOCOL_SCOPE = "$RESOURCE/resources/openings/**";
@@ -81,11 +81,11 @@ export function checkTauriConfig(
     );
   }
 
-  // HPA-274: the chapter-opening MP4s ship as bundled resources and stream
-  // through the asset protocol (WebKit needs Range support that tauri://
-  // does not provide). Require the bundle glob, the enabled protocol and the
-  // exact narrow scope; anything broader would expose filesystem paths to
-  // the webview.
+  // HPA-274: the chapter-opening MP4s ship as bundled resources. The game
+  // fetches each asset-protocol URL and copies the whole response into a
+  // session-cached Blob object URL for playback. Require the bundle glob,
+  // the enabled protocol and the exact narrow scope; anything broader would
+  // expose filesystem paths to the webview.
   if (
     !Array.isArray(resources) ||
     !resources.includes(REQUIRED_OPENING_RESOURCE)
@@ -102,12 +102,12 @@ export function checkTauriConfig(
   } | null;
   if (!protocol || typeof protocol !== "object") {
     problems.push(
-      `app.security.assetProtocol must be configured with { enable: true, scope: ["${REQUIRED_ASSET_PROTOCOL_SCOPE}"] } so the opening MP4 can stream. Got: ${JSON.stringify(assetProtocol)}`,
+      `app.security.assetProtocol must be configured with { enable: true, scope: ["${REQUIRED_ASSET_PROTOCOL_SCOPE}"] } so the opening MP4 can be fetched. Got: ${JSON.stringify(assetProtocol)}`,
     );
   } else {
     if (protocol.enable !== true) {
       problems.push(
-        `app.security.assetProtocol.enable must be true so the opening MP4 can stream. Got: ${JSON.stringify(protocol.enable)}`,
+        `app.security.assetProtocol.enable must be true so the opening MP4 can be fetched. Got: ${JSON.stringify(protocol.enable)}`,
       );
     }
     const scope = protocol.scope;
