@@ -102,18 +102,18 @@ describe("GameplayAudio", () => {
     expect(mocks.preloadKnownGameplaySfx).toHaveBeenCalledTimes(1);
     expect(mocks.retryLockedGameplayAudio).not.toHaveBeenCalled();
 
-    // The gesture consumed the one-shot listeners: a later gesture while
-    // still suspended neither preloads again nor retries.
+    // The listener stays armed through suspension without repeating the
+    // one-shot preload; it still cannot retry while the opening owns the mix.
     window.dispatchEvent(new Event("pointerdown"));
     expect(mocks.preloadKnownGameplaySfx).toHaveBeenCalledTimes(1);
     expect(mocks.retryLockedGameplayAudio).not.toHaveBeenCalled();
   });
 
-  it("never fires the unlock retry around a suspension; the normal sync resumes instead", async () => {
+  it("keeps the unlock retry armed through suspension for the next unsuspended gesture", async () => {
     // Opening flow: the first gesture lands while the opening/handoff owns
     // the mix. SFX still warms; the unlock retry is skipped, and suspension
-    // clearing resumes the BGM through the normal mode sync — not through
-    // any late retry.
+    // clearing resumes the BGM through the normal mode sync. If that sync is
+    // autoplay-blocked, the next gesture must still be able to unlock it.
     const { rerender } = render(GameplayAudio, {
       mode: "mainMenu",
       suspended: true,
@@ -125,10 +125,13 @@ describe("GameplayAudio", () => {
     await rerender({ mode: "mainMenu", suspended: false });
     expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(1);
 
-    // Listeners were consumed by the suspended gesture: nothing retries now.
+    // The suspended gesture did not consume the listeners: the next
+    // unsuspended gesture retries once and disarms them.
     window.dispatchEvent(new Event("keydown"));
-    expect(mocks.retryLockedGameplayAudio).not.toHaveBeenCalled();
+    expect(mocks.retryLockedGameplayAudio).toHaveBeenCalledTimes(1);
     expect(mocks.preloadKnownGameplaySfx).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new Event("pointerdown"));
+    expect(mocks.retryLockedGameplayAudio).toHaveBeenCalledTimes(1);
   });
 
   it("preloads and retries on the first gesture once suspension has cleared", () => {
