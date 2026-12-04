@@ -13,6 +13,8 @@
     onExit?: () => void;
     /** HPA-274: plays the chapter opening; omitted in packaged E2E builds. */
     onReplay?: () => void;
+    /** True while the opening player's source is still resolving/unavailable. */
+    replayDisabled?: boolean;
     discovery?: SaveBrowserOpenResultView | null;
     disabled?: boolean;
     /** Set by +page.svelte while a title overlay owns the screen (save
@@ -33,6 +35,7 @@
     onSettings,
     onExit,
     onReplay,
+    replayDisabled = false,
     discovery = null,
     disabled = false,
     inert = false,
@@ -44,6 +47,17 @@
   let weather: HTMLCanvasElement | undefined = $state();
   let focusTimer: number | undefined;
   let autoFocusCancelled = false;
+
+  // Held Enter/Space can still be auto-repeating when completion returns
+  // focus here from Skip; swallow repeats so the opening does not restart
+  // without a fresh activation, and leave native clicks/key activation otherwise.
+  function handleReplayKeydown(event: KeyboardEvent): void {
+    if (event.repeat && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+    }
+  }
 
   function cancelAutoFocus(): void {
     autoFocusCancelled = true;
@@ -579,7 +593,8 @@
               type="button"
               aria-label="重看開場動畫"
               onclick={onReplay}
-              {disabled}
+              onkeydown={handleReplayKeydown}
+              disabled={disabled || replayDisabled}
             >
               <span class="replay-play" aria-hidden="true">▶</span>
               <span class="replay-zh">重看開場動畫</span>

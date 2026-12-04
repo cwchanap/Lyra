@@ -4179,6 +4179,7 @@ describe("+page chapter-opening replay slice", () => {
       expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(1),
     );
     await waitForStoreSettled();
+    await waitFor(() => expect(replay).toBeEnabled());
     await user.click(replay);
     await waitFor(() => expect(activeOverlay()).not.toBeNull());
     return replay;
@@ -4197,6 +4198,26 @@ describe("+page chapter-opening replay slice", () => {
     Object.defineProperty(video, "ended", { value: true, configurable: true });
     video.dispatchEvent(new Event("ended"));
   }
+
+  it("keeps replay disabled until the opening source resolves, then enables it reactively", async () => {
+    let resolveUrl!: (url: string) => void;
+    mocks.resolveOpeningUrl.mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveUrl = resolve;
+        }),
+    );
+    mockTitleCommands();
+    render(Page);
+    const replay = await screen.findByRole("button", {
+      name: "重看開場動畫",
+    });
+    await waitForStoreSettled();
+
+    expect(replay).toBeDisabled();
+    resolveUrl("asset://localhost/resources/openings/chapter_1.mp4");
+    await waitFor(() => expect(replay).toBeEnabled());
+  });
 
   it("suspends menu audio before the video starts, plays inert, then resumes on completion", async () => {
     const replay = await startReplay();
@@ -4235,6 +4256,33 @@ describe("+page chapter-opening replay slice", () => {
       expect(replay).toHaveFocus();
     });
     expect(pauseMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not restart replay from a repeated Enter after focus returns from Skip", async () => {
+    const replay = await startReplay();
+    fireEvent.click(screen.getByRole("button", { name: /跳過/ }));
+    await waitFor(() => {
+      expect(activeOverlay()).toBeNull();
+      expect(replay).toHaveFocus();
+    });
+    expect(playMock).toHaveBeenCalledTimes(1);
+
+    const repeat = new KeyboardEvent("keydown", {
+      key: "Enter",
+      repeat: true,
+      cancelable: true,
+      bubbles: true,
+    });
+    replay.dispatchEvent(repeat);
+    expect(repeat.defaultPrevented).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(playMock).toHaveBeenCalledTimes(1);
+    expect(activeOverlay()).toBeNull();
+
+    // A later pointer activation remains a fresh, intentional replay.
+    fireEvent.click(replay);
+    await waitFor(() => expect(activeOverlay()).not.toBeNull());
+    expect(playMock).toHaveBeenCalledTimes(2);
   });
 
   it("consumes repeated Escape keydowns and finishes on the first non-repeated one", async () => {
@@ -4338,6 +4386,7 @@ describe("+page chapter-opening replay slice", () => {
       expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(1),
     );
     await waitForStoreSettled();
+    await waitFor(() => expect(replay).toBeEnabled());
     // element.click() dispatches only a `click` event — no pointerdown.
     replay.click();
     await waitFor(() => expect(activeOverlay()).not.toBeNull());
@@ -4615,6 +4664,7 @@ describe("+page first New Game slice", () => {
   async function waitForReadyVideo(): Promise<HTMLVideoElement> {
     return vi.waitFor(() => {
       const video = document.querySelector("video");
+      expect(video).not.toBeNull();
       expect(video?.getAttribute("src")).not.toBeNull();
       return video as HTMLVideoElement;
     });
