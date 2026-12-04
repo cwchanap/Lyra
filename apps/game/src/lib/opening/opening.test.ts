@@ -6,10 +6,7 @@
 //    object URL; non-allowlisted chapters, packaged E2E builds and fetch or
 //    resolution failures all fail open with `null` (design §3: no Vite
 //    fallback, no broad filesystem scope).
-// 2. The releaser — a resolved Blob URL is revoked exactly once; `null` is
-//    ignored and any other string is delegated to `URL.revokeObjectURL`,
-//    whose specified behavior for a non-Blob URL is a no-op.
-// 3. The on-disk file set — the tracked `resources/openings/*.mp4` files
+// 2. The on-disk file set — the tracked `resources/openings/*.mp4` files
 //    must match the allowlist exactly (missing, misnamed or unlisted files
 //    fail CI before any packaging happens, design F2).
 import { lstatSync, readdirSync, statSync } from "node:fs";
@@ -285,7 +282,6 @@ describe("isOpeningChapter", () => {
 
 describe("resolveOpeningUrl", () => {
   const realCreateObjectURL = URL.createObjectURL;
-  const realRevokeObjectURL = URL.revokeObjectURL;
 
   beforeEach(() => {
     mocks.resolveResource.mockReset();
@@ -294,7 +290,6 @@ describe("resolveOpeningUrl", () => {
     __resetOpeningTestState();
     // jsdom does not implement the Blob URL store; install test doubles.
     URL.createObjectURL = vi.fn();
-    URL.revokeObjectURL = vi.fn();
     vi.stubGlobal("fetch", mocks.fetch);
   });
 
@@ -302,7 +297,6 @@ describe("resolveOpeningUrl", () => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     URL.createObjectURL = realCreateObjectURL;
-    URL.revokeObjectURL = realRevokeObjectURL;
     __resetOpeningTestState();
   });
 
