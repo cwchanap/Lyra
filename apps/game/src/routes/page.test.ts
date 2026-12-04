@@ -4346,6 +4346,9 @@ describe("+page chapter-opening replay slice", () => {
 
   it("still preloads gameplay SFX when the opening consumes a keydown after a click-only replay start", async () => {
     await startReplayGestureless();
+    // The gestureless start fired no pointerdown/keydown: no preload yet.
+    expect(mocks.preloadKnownGameplaySfx).not.toHaveBeenCalled();
+    mocks.retryLockedGameplayAudio.mockReset();
 
     // Dispatched from body so it crosses window capture + bubble: the capture
     // handler consumes it (preventDefault + stopImmediatePropagation) before
@@ -4359,12 +4362,17 @@ describe("+page chapter-opening replay slice", () => {
     document.body.dispatchEvent(escape);
     expect(escape.defaultPrevented).toBe(true);
     expect(mocks.preloadKnownGameplaySfx).toHaveBeenCalledTimes(1);
+    // The noted gesture warms the SFX cache only: no loop-mix retry.
+    expect(mocks.retryLockedGameplayAudio).not.toHaveBeenCalled();
 
     await waitFor(() => expect(activeOverlay()).toBeNull());
   });
 
   it("still preloads gameplay SFX when the opening consumes a Tab after a click-only replay start", async () => {
     await startReplayGestureless();
+    // The gestureless start fired no pointerdown/keydown: no preload yet.
+    expect(mocks.preloadKnownGameplaySfx).not.toHaveBeenCalled();
+    mocks.retryLockedGameplayAudio.mockReset();
 
     const tab = new KeyboardEvent("keydown", {
       key: "Tab",
@@ -4374,6 +4382,8 @@ describe("+page chapter-opening replay slice", () => {
     document.body.dispatchEvent(tab);
     expect(tab.defaultPrevented).toBe(true);
     expect(mocks.preloadKnownGameplaySfx).toHaveBeenCalledTimes(1);
+    // The noted gesture warms the SFX cache only: no loop-mix retry.
+    expect(mocks.retryLockedGameplayAudio).not.toHaveBeenCalled();
   });
 
   it("plays explicit replay even when the chapter was already seen, without writing seen", async () => {
@@ -4739,6 +4749,86 @@ describe("+page first New Game slice", () => {
       mocks.syncGameplayAudioMode.mock.invocationCallOrder[0]!,
     );
     expect(document.querySelector(".starting-cover")).toBeNull();
+  });
+
+  // Scoped re-review: loading unmounts the title GameplayAudio and dispose
+  // clears the SFX-preload guard; the pending persistence wait's Escape
+  // consume must stay a consume only — calling preloadKnownGameplaySfx
+  // there would recreate the disposed controller for a second preload.
+  it("does not re-preload SFX when Escape lands in the pending start wait after the opening", async () => {
+    const user = userEvent.setup();
+    mocks.preloadKnownGameplaySfx.mockReset();
+    mocks.retryLockedGameplayAudio.mockReset();
+    let resolveStart!: (result: unknown) => void;
+    mockTitleCommands(
+      () =>
+        new Promise((resolve) => {
+          resolveStart = resolve;
+        }),
+    );
+    await renderSetTitle();
+    const newGame = await screen.findByRole("button", {
+      name: "開始新遊戲",
+    });
+
+    await user.click(newGame);
+    endPlayback();
+    await waitFor(() => expect(gameState.loading).toBe(true));
+
+    // The click's pointerdown was the first gesture: it preloaded SFX once
+    // on the live title. Loading has since unmounted the title audio.
+    expect(mocks.preloadKnownGameplaySfx).toHaveBeenCalledTimes(1);
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      cancelable: true,
+      bubbles: true,
+    });
+    document.body.dispatchEvent(escape);
+    // Consumption unchanged: the handoff Escape is still swallowed…
+    expect(escape.defaultPrevented).toBe(true);
+    // …but the destroyed title audio must not be recreated for a preload.
+    expect(mocks.preloadKnownGameplaySfx).toHaveBeenCalledTimes(1);
+
+    resolveStart({ state: currentState(), thumbnailCapture: null });
+    await waitFor(() => expect(gameState.value).not.toBeNull());
+  });
+
+  it("does not re-preload SFX when Escape lands in the pending start wait of the E2E bypass", async () => {
+    const user = userEvent.setup();
+    mocks.preloadKnownGameplaySfx.mockReset();
+    mocks.retryLockedGameplayAudio.mockReset();
+    vi.stubEnv("VITE_E2E", "true");
+    let resolveStart!: (result: unknown) => void;
+    mockTitleCommands(
+      () =>
+        new Promise((resolve) => {
+          resolveStart = resolve;
+        }),
+    );
+    await renderSetTitle();
+    const newGame = await screen.findByRole("button", {
+      name: "開始新遊戲",
+    });
+
+    // The bypass never plays an opening: loading begins inside the click
+    // stack. The first gesture preloaded once from the live title…
+    await user.click(newGame);
+    await waitFor(() => expect(gameState.loading).toBe(true));
+    expect(mocks.preloadKnownGameplaySfx).toHaveBeenCalledTimes(1);
+
+    // …and an Escape in the pending wait must not add a second preload —
+    // no opening ever justified a handoff preload on this path.
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      cancelable: true,
+      bubbles: true,
+    });
+    document.body.dispatchEvent(escape);
+    expect(escape.defaultPrevented).toBe(true);
+    expect(mocks.preloadKnownGameplaySfx).toHaveBeenCalledTimes(1);
+
+    resolveStart({ state: currentState(), thumbnailCapture: null });
+    await waitFor(() => expect(gameState.value).not.toBeNull());
   });
 
   it("resumes the title BGM with the recovery dialog when the persistence start fails", async () => {
