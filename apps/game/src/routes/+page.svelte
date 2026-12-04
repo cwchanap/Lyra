@@ -241,6 +241,9 @@
   // title branch is still mounted. Reset on the next fresh New Game.
   let openingSealed = $state(false);
   let openingPlayer: ChapterOpening | undefined = $state();
+  // Reads the player's internal $state through its exported predicate, so the
+  // footer replay entry re-enables when source resolution assigns the URL.
+  let openingReady = $derived(openingPlayer?.isReady() === true);
   const replayChapterId: string = OPENING_CHAPTERS[0];
 
   function replayHandler(): (() => void) | undefined {
@@ -1970,6 +1973,7 @@
     onRetryDiscovery={refreshTitleDiscovery}
     onExit={handleExit}
     onReplay={replayHandler()}
+    replayDisabled={!openingReady}
     discovery={titleDiscovery}
     disabled={gameState.inFlight}
     inert={titleLayerOpen || openingActive || startingNewGame}

@@ -137,6 +137,49 @@ describe("MainMenu", () => {
     expect(onReplay).toHaveBeenCalledTimes(1);
   });
 
+  it("disables the replay entry while the opening player is not ready", async () => {
+    const user = userEvent.setup();
+    const onReplay = vi.fn();
+    render(MainMenu, {
+      onNewGame: vi.fn(),
+      onExit: vi.fn(),
+      onReplay,
+      replayDisabled: true,
+    });
+
+    const replay = screen.getByRole("button", { name: "重看開場動畫" });
+    expect(replay).toBeDisabled();
+    await user.click(replay);
+    expect(onReplay).not.toHaveBeenCalled();
+  });
+
+  it("suppresses repeated Enter/Space on replay while fresh activation still works", async () => {
+    const user = userEvent.setup();
+    const onReplay = vi.fn();
+    render(MainMenu, {
+      onNewGame: vi.fn(),
+      onExit: vi.fn(),
+      onReplay,
+    });
+    const replay = screen.getByRole("button", { name: "重看開場動畫" });
+
+    for (const key of ["Enter", " "]) {
+      const repeat = new KeyboardEvent("keydown", {
+        key,
+        repeat: true,
+        cancelable: true,
+        bubbles: true,
+      });
+      replay.dispatchEvent(repeat);
+      expect(repeat.defaultPrevented).toBe(true);
+    }
+    expect(onReplay).not.toHaveBeenCalled();
+
+    replay.focus();
+    await user.keyboard("{Enter}");
+    expect(onReplay).toHaveBeenCalledTimes(1);
+  });
+
   // The arrow-key cycle must include the footer replay entry (it has no
   // .card class, and macOS WebKit can have native button Tab traversal
   // disabled — the arrows are its keyboard path).

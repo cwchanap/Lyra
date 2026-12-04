@@ -110,7 +110,14 @@ beforeAll(() => {
     .mockImplementation(() => {});
   loadSpy = vi
     .spyOn(HTMLMediaElement.prototype, "load")
-    .mockImplementation(() => {});
+    .mockImplementation(function (this: HTMLMediaElement) {
+      // Native load() resets the media pipeline synchronously, including the
+      // previous MediaError; keep the no-op mock faithful to that contract.
+      Object.defineProperty(this, "error", {
+        value: null,
+        configurable: true,
+      });
+    });
 });
 
 describe("ChapterOpening", () => {
@@ -297,13 +304,14 @@ describe("ChapterOpening", () => {
     });
 
     // Before delivery, A is skipped and replay B starts on the same element;
-    // skip and replay never clear the retained MediaError.
+    // the explicit replay's load() clears the retained MediaError.
     player.finish();
     await expect(first).resolves.toBe("completed");
     const second = player.play("chapter_1");
     await tick();
 
-    // A's queued event must not finish B using A's retained error.
+    // A's queued event now describes no current media error and must not
+    // finish B.
     video.dispatchEvent(new Event("error"));
     await tick();
     expect(container.querySelector(".opening-overlay.active")).not.toBeNull();
