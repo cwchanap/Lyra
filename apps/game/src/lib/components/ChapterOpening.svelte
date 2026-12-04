@@ -43,10 +43,6 @@
     promise: Promise<OpeningResult>;
     resolve: (result: OpeningResult) => void;
     finished: boolean;
-    // MediaError present on the element when this request started (after
-    // the failed-element reset below; a skipped replay retains it); a stale
-    // error dispatch must not finish this request with it.
-    errorAtPlay: MediaError | null;
     // Automatic first entry (New Game) consumes the chapter's seen
     // eligibility on a completed attempt; manual replay never does. An
     // aborted teardown never reaches the write either.
@@ -158,7 +154,6 @@
       promise,
       resolve: resolveFn!,
       finished: false,
-      errorAtPlay: media.error,
       markSeen: options?.markSeen === true,
     };
     activeRequest = request;
@@ -258,12 +253,7 @@
     // the current request. (`== null` also covers jsdom, which leaves the
     // property undefined instead of null.)
     if (!media || media.error == null) return;
-    // The error must also be newer than the pending request: a replayed
-    // element keeps the previous session's MediaError, so an error event
-    // queued from that session carries the object this request started with.
-    // Browsers create a fresh MediaError per failure, so identity is the
-    // discriminator between a stale dispatch and a genuine failure.
-    if (pending && media.error !== pending.errorAtPlay) {
+    if (pending) {
       // Fail open: a missing/corrupt/unsupported file ends the request
       // exactly like a skip, and the owner stays on its current flow.
       finishRequest(pending.request);
