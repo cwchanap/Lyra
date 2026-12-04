@@ -261,7 +261,8 @@
 
   function handleReplayOpening(): void {
     const player = openingPlayer;
-    if (!player || openingActive || startingNewGame) return;
+    if (!player || openingActive || startingNewGame || gameState.inFlight)
+      return;
     // URL pending or unavailable: stay on the title, nothing queued.
     if (!player.isReady()) return;
     // Stop the title mix synchronously inside the trusted click, before the
@@ -276,7 +277,9 @@
         // menu: a real browser rejects .focus() on an inert descendant, and
         // the state flip above is not applied to the DOM until the flush.
         void tick().then(() => {
-          if (!openingActive) restoreReplayFocus();
+          if (!openingActive && !startingNewGame && !titleLayerOpen) {
+            restoreReplayFocus();
+          }
         });
       }
     });
