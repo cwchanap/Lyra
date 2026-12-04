@@ -314,7 +314,7 @@ describe("ChapterOpening", () => {
     await expect(second).resolves.toBe("completed");
   });
 
-  it("keeps replay B active when a late error event carries A's retained MediaError", async () => {
+  it("keeps replay B active when a late error event from replay A arrives after the load reset", async () => {
     mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
     const { player, video, container } = renderPlayer();
     await vi.waitFor(() => expect(player.isReady()).toBe(true));
