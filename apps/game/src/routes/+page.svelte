@@ -1160,7 +1160,13 @@
     // neath — including a second skip of the finished request — reacts.
     if (startingNewGame && event.key === "Escape") {
       event.preventDefault();
-      preloadKnownGameplaySfx();
+      // Note the gesture only while the title handoff is still live (title
+      // mounted): once loading starts, the title GameplayAudio is destroyed,
+      // dispose clears the preload guard, and a call here would recreate the
+      // disposed controller for a second SFX preload — HPA-274.
+      if (!gameState.loading && gameState.value === null) {
+        preloadKnownGameplaySfx();
+      }
       event.stopPropagation();
       event.stopImmediatePropagation();
       return;
