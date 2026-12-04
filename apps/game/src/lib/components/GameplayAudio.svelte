@@ -33,19 +33,27 @@
   // first gesture, so a single retry arm per mount is sufficient.
   const unlockEvents = ["pointerdown", "keydown"] as const;
 
+  let unlockPreloadAttempted = false;
+
   function handleUnlockGesture(): void {
-    for (const event of unlockEvents) {
-      window.removeEventListener(event, handleUnlockGesture);
-    }
     // Warm the low-latency WebAudio decode cache for every mapped SFX on the
     // first gesture. The gesture clears the autoplay lock and is the earliest
     // gesture-adjacent moment to construct the AudioContext; preloading here
     // starts fetch+decode so the first real SFX play hits the buffer cache
     // instead of falling back to HTMLAudioElement while the decode races.
-    preloadKnownGameplaySfx();
+    if (!unlockPreloadAttempted) {
+      unlockPreloadAttempted = true;
+      preloadKnownGameplaySfx();
+    }
     // Only the unlock retry is gated while suspended (the opening player
-    // owns the mix); normal mode sync resumes when suspension clears.
-    if (!suspended) retryLockedGameplayAudio();
+    // owns the mix). Keep the one-shot listeners armed through suspension:
+    // if the normal sync after it is still autoplay-blocked, the next gesture
+    // remains able to retry the locked loop instead of having been consumed.
+    if (suspended) return;
+    for (const event of unlockEvents) {
+      window.removeEventListener(event, handleUnlockGesture);
+    }
+    retryLockedGameplayAudio();
   }
 
   onMount(() => {
