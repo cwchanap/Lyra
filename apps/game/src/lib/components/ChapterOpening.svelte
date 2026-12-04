@@ -4,7 +4,6 @@
   import {
     isOpeningChapter,
     markOpeningSeen,
-    releaseOpeningUrl,
     resolveOpeningUrl,
   } from "$lib/opening/opening";
   import { trapDialogTabKey } from "$lib/state/tab-focus-trap";
@@ -58,18 +57,14 @@
 
   const progress = $derived(duration > 0 ? Math.min(elapsed / duration, 1) : 0);
 
-  // Resolve once per mount and assign the source in advance so the click
-  // that starts playback never waits on path resolution.
+  // Resolve the cached source and assign it in advance so the click that
+  // starts playback never waits on path resolution.
   $effect(() => {
     let cancelled = false;
     void resolveOpeningUrl(chapterId).then((url) => {
       if (!cancelled && url && video) {
         sourceUrl = url;
         video.src = url;
-      } else if (url) {
-        // Unmounted before the Blob URL was assigned: revoke it immediately
-        // so the media bytes are not held by an orphaned object URL.
-        releaseOpeningUrl(url);
       }
     });
     return () => {
@@ -118,7 +113,7 @@
     if (pending) finishRequest(pending.request);
   }
 
-  /** True once the per-mount source resolution has assigned a URL. */
+  /** True once resolution has assigned a URL to this mounted element. */
   export function isReady(): boolean {
     return sourceUrl !== null;
   }
@@ -294,43 +289,50 @@
       media.removeAttribute("src");
       media.load();
     }
-    // The Blob URL backing the source is per-mount: revoke it after the
-    // element released its reference so the media bytes can be freed.
-    releaseOpeningUrl(sourceUrl);
     sourceUrl = null;
   });
 </script>
 
+<!-- Letterbox clicks only move mouse focus; keyboard focus is already owned
+     by the explicit Tab trap and Skip/Esc controls. -->
+<!-- svelte-ignore a11y_click_events_have_key_events -->
 <div
   class="opening-overlay"
   class:active={activeRequest !== null}
+  hidden={activeRequest === null}
   bind:this={overlayRoot}
   tabindex="-1"
-  role="presentation"
+  role="dialog"
+  aria-modal="true"
   aria-label="開場動畫"
   onclick={handleLetterboxClick}
 >
-  <!-- Pre-mounted outside the active block: the source must exist and be
-       playable before the trusted click arrives. -->
-  <video
-    class="opening-video"
-    bind:this={video}
-    preload="auto"
-    playsinline
-    onloadedmetadata={handleLoadedMetadata}
-    ontimeupdate={handleTimeUpdate}
-    onended={handleEnded}
-    onerror={handleError}
-  ></video>
+  <div class="opening-stage">
+    <!-- Pre-mounted outside the active block: the source must exist and be
+         playable before the trusted click arrives. -->
+    <video
+      class="opening-video"
+      bind:this={video}
+      preload="auto"
+      playsinline
+      onloadedmetadata={handleLoadedMetadata}
+      ontimeupdate={handleTimeUpdate}
+      onended={handleEnded}
+      onerror={handleError}
+    ></video>
+
+    {#if activeRequest !== null}
+      <div class="opening-progress">
+        <div
+          class="opening-progress-fill"
+          style:width={`${progress * 100}%`}
+        ></div>
+      </div>
+    {/if}
+  </div>
 
   {#if activeRequest !== null}
-    <div class="opening-progress">
-      <div
-        class="opening-progress-fill"
-        style:width={`${progress * 100}%`}
-      ></div>
-    </div>
-    <p class="opening-status" role="status">
+    <p class="opening-status">
       OPENING · {formatTime(elapsed)} / {formatTime(duration)}
     </p>
     <button
@@ -363,25 +365,30 @@
     display: block;
   }
 
-  /* Centered uncropped 16:9: a 75%-height band inside the 4:3 window leaves
-     12.5% letterbox bars top and bottom (75px at the 800×600 minimum). */
-  .opening-video {
+  /* Centered uncropped 16:9: the stage uses the full viewport on 16:9
+     screens and letterboxes only narrower windows. */
+  .opening-stage {
     position: absolute;
-    top: 12.5%;
-    bottom: 12.5%;
-    left: 0;
+    top: 50%;
+    left: 50%;
+    width: min(100vw, calc(100vh * 16 / 9));
+    aspect-ratio: 16 / 9;
+    transform: translate(-50%, -50%);
+  }
+  .opening-video {
+    display: block;
     width: 100%;
-    height: 75%;
+    height: 100%;
     object-fit: contain;
     background: #000;
   }
 
-  /* 2px line hugging the video's lower edge: crimson fill over a faint
-     neutral track (mockup track ≈ bone at 12% on the letterbox black). */
+  /* 2px line along the video's lower edge, constrained to the video width:
+     crimson fill over a faint neutral track. */
   .opening-progress {
     position: absolute;
     left: 0;
-    bottom: calc(12.5% - 2px);
+    bottom: 0;
     width: 100%;
     height: 2px;
     background: rgba(236, 228, 207, 0.12);

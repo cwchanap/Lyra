@@ -65,7 +65,6 @@ const mocks = vi.hoisted(() => ({
   resolveOpeningUrl: vi.fn(
     async (_chapterId: string): Promise<string | null> => null,
   ),
-  releaseOpeningUrl: vi.fn(),
   openingSeen: false,
   shouldAutoPlay: vi.fn(),
   markOpeningSeen: vi.fn(),
@@ -105,7 +104,6 @@ vi.mock("$lib/audio/gameplay-audio-runtime.svelte", () => ({
 vi.mock("$lib/opening/opening", () => ({
   OPENING_CHAPTERS: ["chapter_1"],
   resolveOpeningUrl: mocks.resolveOpeningUrl,
-  releaseOpeningUrl: mocks.releaseOpeningUrl,
   isOpeningChapter: (chapterId: string) => chapterId === "chapter_1",
   markOpeningSeen: mocks.markOpeningSeen,
   shouldAutoPlay: mocks.shouldAutoPlay,
@@ -757,6 +755,64 @@ describe("+page title persistence flows", () => {
       { failureToken: "new-game-cancel-token" },
       { failureToken: "new-game-cancel-token" },
     ]);
+  });
+
+  it("does not start a retry while the new-game cancellation is still running", async () => {
+    const user = userEvent.setup();
+    let startCalls = 0;
+    let cancelStarted = false;
+    let resolveCancel!: () => void;
+    const cancelInFlight = new Promise<void>((resolve) => {
+      resolveCancel = resolve;
+    });
+    mocks.invoke.mockImplementation(async (command: string) => {
+      if (command === "list_saves") return titleDiscovery();
+      if (command === "get_persistence_status") return { type: "healthy" };
+      if (command === "get_thumbnail_activity") return { type: "idle" };
+      if (command === "get_exit_status") return { type: "idle" };
+      if (command === "start_game") {
+        startCalls += 1;
+        throw {
+          code: "saveWriteFailed",
+          message: "無法儲存新遊戲",
+          failureToken: "new-game-cancel-race-token",
+        };
+      }
+      if (command === "cancel_persistence_failure") {
+        cancelStarted = true;
+        await cancelInFlight;
+        return null;
+      }
+      return {};
+    });
+
+    render(Page);
+    await user.click(await screen.findByRole("button", { name: "開始新遊戲" }));
+    const failure = await screen.findByRole("dialog", {
+      name: "無法儲存新遊戲",
+    });
+
+    // Click both buttons in the same task as the race: even before the
+    // disabled state reaches the DOM, the persistence helper must refuse the
+    // overlapping start. fireEvent (not userEvent) keeps that ordering.
+    fireEvent.click(within(failure).getByRole("button", { name: "取消" }));
+    fireEvent.click(within(failure).getByRole("button", { name: "重試" }));
+    expect(startCalls).toBe(1);
+
+    await waitFor(() => expect(cancelStarted).toBe(true));
+    await waitFor(() =>
+      expect(
+        within(failure).getByRole("button", { name: "重試" }),
+      ).toBeDisabled(),
+    );
+
+    resolveCancel();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "無法儲存新遊戲" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(startCalls).toBe(1);
   });
 
   it("does not carry a failed New Game cancellation alert into a later Return recovery", async () => {
@@ -4680,6 +4736,17 @@ describe("+page first New Game slice", () => {
     video!.dispatchEvent(new Event("ended"));
   }
 
+  // The opening overlay is a dialog even while pre-mounted inactive; only
+  // non-opening dialogs count as recovery dialogs here.
+  function nonOpeningDialog(): HTMLElement | null {
+    for (const dialog of document.querySelectorAll<HTMLElement>(
+      '[role="dialog"]',
+    )) {
+      if (!dialog.classList.contains("opening-overlay")) return dialog;
+    }
+    return null;
+  }
+
   // Samples the title-handoff DOM contract at every DOM mutation: the
   // handoff windows are one flush wide, and a MutationObserver callback
   // runs inside them, so waitFor's interval cannot jump the states over.
@@ -4702,7 +4769,7 @@ describe("+page first New Game slice", () => {
         // Playback: inert under the overlay, and the cover must NOT render
         // (at z-index 100 it would hide the z-60 player and intercept Skip).
         states.push(menu.inert && !covered ? "playback" : "playback-fault");
-      } else if (screen.queryByRole("dialog") !== null) {
+      } else if (nonOpeningDialog() !== null) {
         // Settlement: the cover must not cover the recovery dialog.
         states.push(covered ? "cover-over-dialog" : "dialog-uncovered");
       } else {
@@ -4913,7 +4980,7 @@ describe("+page first New Game slice", () => {
       expect(handoff.states).not.toContain("playback-fault");
       expect(handoff.states).not.toContain("uncovered-title");
       expect(handoff.states).toContain("covered");
-      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(nonOpeningDialog()).toBeNull();
       expect(mocks.syncMainMenuAudio).toHaveBeenCalledTimes(1);
       expect(mocks.markOpeningSeen).toHaveBeenCalledWith("chapter_1");
       expect(startCalls).toBe(1);
@@ -5098,7 +5165,7 @@ describe("+page first New Game slice", () => {
       expect(mocks.playerFinish).toHaveBeenCalledTimes(1);
       expect(pauseMock.mock.calls.length).toBe(pausesBeforeRepeated);
       expect(startCalls).toBe(0);
-      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(nonOpeningDialog()).toBeNull();
 
       // The persistence dispatch follows the DOM flush that rendered the
       // handoff cover; while it stays

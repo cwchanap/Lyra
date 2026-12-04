@@ -10,6 +10,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import {
+  afterAll,
   afterEach,
   beforeAll,
   beforeEach,
@@ -23,7 +24,6 @@ import { tick } from "svelte";
 
 const mocks = vi.hoisted(() => ({
   resolveOpeningUrl: vi.fn(),
-  releaseOpeningUrl: vi.fn(),
   markOpeningSeen: vi.fn(),
   audioPreferences: {
     muted: false,
@@ -37,7 +37,6 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("$lib/opening/opening", () => ({
   resolveOpeningUrl: mocks.resolveOpeningUrl,
-  releaseOpeningUrl: mocks.releaseOpeningUrl,
   markOpeningSeen: mocks.markOpeningSeen,
   isOpeningChapter: (chapterId: string) => chapterId === "chapter_1",
 }));
@@ -120,14 +119,21 @@ beforeAll(() => {
     });
 });
 
+afterAll(() => {
+  playSpy.mockRestore();
+  pauseSpy.mockRestore();
+  loadSpy.mockRestore();
+});
+
 describe("ChapterOpening", () => {
   beforeEach(() => {
     mocks.resolveOpeningUrl.mockReset();
-    mocks.releaseOpeningUrl.mockReset();
     mocks.markOpeningSeen.mockReset();
     playSpy.mockReset();
     playSpy.mockResolvedValue(undefined);
     pauseSpy.mockReset();
+    pauseSpy.mockImplementation(() => {});
+    loadSpy.mockClear();
     mocks.audioPreferences.muted = false;
     mocks.audioPreferences.bgmVolume = 0.55;
   });
@@ -142,6 +148,7 @@ describe("ChapterOpening", () => {
 
     // The overlay starts hidden: no active request, skip not rendered yet.
     expect(container.querySelector(".opening-overlay.active")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "開場動畫" })).toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
 
     await vi.waitFor(() => {
@@ -149,6 +156,24 @@ describe("ChapterOpening", () => {
     });
     expect(mocks.resolveOpeningUrl).toHaveBeenCalledWith("chapter_1");
     expect(video.hasAttribute("controls")).toBe(false);
+  });
+
+  it("exposes the active overlay as a modal dialog without a live time region", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { player, container } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+
+    const promise = player.play("chapter_1");
+    await tick();
+
+    const dialog = screen.getByRole("dialog", { name: "開場動畫" });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(container.querySelector(".opening-status")).not.toHaveAttribute(
+      "role",
+    );
+
+    player.finish();
+    await expect(promise).resolves.toBe("completed");
   });
 
   it("reports readiness only once the source resolved", async () => {
@@ -439,22 +464,7 @@ describe("ChapterOpening", () => {
     ).resolves.toBe("settled");
   });
 
-  it("revokes the resolved Blob URL exactly once on unmount", async () => {
-    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
-    const rendered = render(ChapterOpening, { chapterId: "chapter_1" });
-    const player = rendered.component as unknown as PlayerExports;
-    await vi.waitFor(() => expect(player.isReady()).toBe(true));
-    expect(mocks.releaseOpeningUrl).not.toHaveBeenCalled();
-
-    rendered.unmount();
-
-    expect(mocks.releaseOpeningUrl).toHaveBeenCalledTimes(1);
-    expect(mocks.releaseOpeningUrl).toHaveBeenCalledWith(READY_URL);
-  });
-
-  it("releases a Blob URL that resolves after unmount exactly once without assigning it", async () => {
-    // Deferred resolution: unmount happens while the promise is still
-    // pending, so only the late-result cleanup can release the URL.
+  it("does not assign a Blob URL that resolves after unmount", async () => {
     let resolveUrl!: (url: string | null) => void;
     mocks.resolveOpeningUrl.mockImplementation(
       () =>
@@ -469,17 +479,7 @@ describe("ChapterOpening", () => {
     rendered.unmount();
 
     resolveUrl(READY_URL);
-    // Unmount itself releases null, so a total-count check can pass before
-    // the late callback runs. Wait for the callback's own effect — a
-    // READY_URL release — then count only READY_URL calls: exactly one
-    // fails both a missing and a doubled late release.
-    await vi.waitFor(() =>
-      expect(mocks.releaseOpeningUrl).toHaveBeenCalledWith(READY_URL),
-    );
-    const lateReleases = mocks.releaseOpeningUrl.mock.calls.filter(
-      (call) => call[0] === READY_URL,
-    );
-    expect(lateReleases).toHaveLength(1);
+    await tick();
     expect(video.getAttribute("src")).toBeNull();
     expect(player.isReady()).toBe(false);
   });
