@@ -406,6 +406,33 @@ describe("OrderBoard", () => {
     );
   });
 
+  it("activates move and remove controls from the keyboard", async () => {
+    const user = userEvent.setup();
+    const upDraft = vi.fn();
+    renderBoard(boardWith(["event_1841", "event_1842", "event_1843"]), upDraft);
+    const up = screen.getByRole("button", { name: "上移：員工憑證開門" });
+    up.focus();
+    await user.keyboard("{Enter}");
+    expect(upDraft).toHaveBeenLastCalledWith(
+      {
+        kind: "order",
+        cardIds: ["event_1841", "event_1843", "event_1842"],
+      },
+      "card:event_1843",
+    );
+
+    cleanup();
+    const removeDraft = vi.fn();
+    renderBoard(boardWith(["event_1841", "event_1842"]), removeDraft);
+    const remove = screen.getByRole("button", { name: "移除：外包憑證開門" });
+    remove.focus();
+    await user.keyboard(" ");
+    expect(removeDraft).toHaveBeenLastCalledWith(
+      { kind: "order", cardIds: ["event_1841"] },
+      "card:event_1842",
+    );
+  });
+
   it("disables unavailable movable cards", () => {
     const unavailableBoard = boardWith(["event_1841"], {
       cards: fixtureBoard.cards.map((card) =>
