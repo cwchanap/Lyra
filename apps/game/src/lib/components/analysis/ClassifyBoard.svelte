@@ -219,67 +219,86 @@
     </section>
 
     <div class="groups" aria-label="分類分組">
-      {#each board.groups as group (group.id)}
-        {@const groupCards = cardsForGroup(group.id)}
-        {@const dropTarget = `classify:group:${group.id}`}
-        <section
-          class="group"
-          class:drop-target={dragTargetId === dropTarget}
-          aria-labelledby={`group-${group.id}`}
-          data-analysis-drop-target={dropTarget}
-        >
-          <header>
-            <h3 id={`group-${group.id}`}>{group.label}</h3>
-            <p>{group.description}</p>
-          </header>
-
-          {#if groupCards.length === 0}
-            <p class="empty">尚未放入卡片。</p>
-          {:else}
-            <div class="cards">
-              {#each groupCards as card (card.id)}
-                <div class="card-entry">
-                  <AnalysisCard
-                    {card}
-                    selected={selectedCardId === card.id}
-                    disabled={!editable}
-                    readOnly={!editable}
-                    dragEnabled={editable && !pending}
-                    {resolveDropTarget}
-                    onSelect={editable ? () => selectCard(card.id) : undefined}
-                    onDragStart={() => handleDragStart(card.id)}
-                    onDragTargetChange={handleDragTargetChange}
-                    onDrop={(targetId) => void dropCard(card.id, targetId)}
-                    onDragCancel={handleDragCancel}
-                  />
-                  {#if editable}
-                    <button
-                      type="button"
-                      class="remove"
-                      disabled={!card.available || pending}
-                      onclick={() => removeCard(card.id)}
-                    >
-                      移除：{card.label}
-                    </button>
-                  {/if}
-                </div>
-              {/each}
-            </div>
-          {/if}
-
-          {#if editable}
+      {#if editable}
+        <!-- The dock stays outside the scrolling group list so every destination
+             is reachable without scrolling. Each wrapper, not the assign button,
+             is the drop surface: the button is disabled until a card is
+             selected, but the destination must still be hit-testable. -->
+        <div class="dock">
+          {#each board.groups as group (group.id)}
             {@const selected = selectedCard()}
-            <button
-              type="button"
-              class="assign"
-              disabled={!selected || !selected.available || pending}
-              onclick={() => assignCard(group.id)}
+            {@const dropTarget = `classify:group:${group.id}`}
+            <div
+              class="dock-target"
+              class:drop-target={dragTargetId === dropTarget}
+              data-analysis-classify-dock-target="true"
+              data-analysis-drop-target={dropTarget}
             >
-              放入「{group.label}」
-            </button>
-          {/if}
-        </section>
-      {/each}
+              <button
+                type="button"
+                class="assign"
+                disabled={!selected || !selected.available || pending}
+                onclick={() => assignCard(group.id)}
+              >
+                放入「{group.label}」
+              </button>
+            </div>
+          {/each}
+        </div>
+      {/if}
+      <div class="group-list">
+        {#each board.groups as group (group.id)}
+          {@const groupCards = cardsForGroup(group.id)}
+          {@const dropTarget = `classify:group:${group.id}`}
+          <section
+            class="group"
+            class:drop-target={dragTargetId === dropTarget}
+            aria-labelledby={`group-${group.id}`}
+            data-analysis-drop-target={dropTarget}
+          >
+            <header>
+              <h3 id={`group-${group.id}`}>{group.label}</h3>
+              <p>{group.description}</p>
+            </header>
+
+            {#if groupCards.length === 0}
+              <p class="empty">尚未放入卡片。</p>
+            {:else}
+              <div class="cards">
+                {#each groupCards as card (card.id)}
+                  <div class="card-entry">
+                    <AnalysisCard
+                      {card}
+                      selected={selectedCardId === card.id}
+                      disabled={!editable}
+                      readOnly={!editable}
+                      dragEnabled={editable && !pending}
+                      {resolveDropTarget}
+                      onSelect={editable
+                        ? () => selectCard(card.id)
+                        : undefined}
+                      onDragStart={() => handleDragStart(card.id)}
+                      onDragTargetChange={handleDragTargetChange}
+                      onDrop={(targetId) => void dropCard(card.id, targetId)}
+                      onDragCancel={handleDragCancel}
+                    />
+                    {#if editable}
+                      <button
+                        type="button"
+                        class="remove"
+                        disabled={!card.available || pending}
+                        onclick={() => removeCard(card.id)}
+                      >
+                        移除：{card.label}
+                      </button>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+            {/if}
+          </section>
+        {/each}
+      </div>
     </div>
   </div>
 </section>
@@ -389,6 +408,30 @@
     gap: 0.85rem;
   }
 
+  .dock {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem;
+    min-width: 0;
+  }
+
+  .dock-target {
+    display: grid;
+    min-width: 0;
+  }
+
+  .dock .assign {
+    justify-self: stretch;
+    width: 100%;
+  }
+
+  .group-list {
+    display: grid;
+    align-content: start;
+    gap: 0.85rem;
+    min-width: 0;
+  }
+
   .group header {
     display: grid;
     gap: 0.15rem;
@@ -484,16 +527,23 @@
       min-height: 0;
     }
 
-    .card-pool,
-    .groups {
+    .card-pool {
       min-height: 0;
       overflow-x: hidden;
       overflow-y: auto;
     }
 
+    /* The dock is pinned above the independently scrolling group details. */
     .groups {
-      align-content: start;
-      grid-auto-rows: max-content;
+      grid-template-rows: auto minmax(0, 1fr);
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .group-list {
+      min-height: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
     }
   }
 
