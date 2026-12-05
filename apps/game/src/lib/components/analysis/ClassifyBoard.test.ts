@@ -359,6 +359,8 @@ describe("ClassifyBoard", () => {
       "grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);",
     );
     expect(source).toContain("clip-path: polygon(");
+    expect(source).toContain("box-sizing: border-box;");
+    expect(source).toContain("overflow-y: auto;");
     expect(source).toContain(".group::before");
     expect(source).toContain("font-family: var(--serif-jp)");
     expect(source).toContain("@media (max-width: 720px)");
