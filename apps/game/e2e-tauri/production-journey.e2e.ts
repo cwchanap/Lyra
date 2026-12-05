@@ -2510,6 +2510,35 @@ function orderEndGutter(
   return gutter;
 }
 
+/**
+ * Horizontal containment of every rendered order card in a compact capture,
+ * including the authored fixed prefix. Vertical overflow is legitimate (the
+ * timeline scrolls), but a card must never be clipped left or right after a
+ * placement, and the fixed card must still be rendered and measurable.
+ */
+function assertOrderCardHorizontalContainment(
+  geometry: AnalysisBoardGeometry,
+  label: string,
+  fixedAnchors: ReadonlyArray<{ cardId: string }>,
+): void {
+  expect(geometry.board.kind).toBe("order");
+  expect(geometry.cards.length).toBeGreaterThan(0);
+  for (const card of geometry.cards) {
+    expect(card.leftOverflow).toBeLessThanOrEqual(1);
+    expect(card.rightOverflow).toBeLessThanOrEqual(1);
+  }
+  for (const anchor of fixedAnchors) {
+    const fixedCard = geometry.cards.find(
+      (candidate) => candidate.id === anchor.cardId,
+    );
+    if (fixedCard === undefined) {
+      throw new Error(`${label}: fixed card ${anchor.cardId} was not measured`);
+    }
+    expect(fixedCard.leftOverflow).toBeLessThanOrEqual(1);
+    expect(fixedCard.rightOverflow).toBeLessThanOrEqual(1);
+  }
+}
+
 type CompactRect = {
   left: number;
   top: number;
@@ -2522,7 +2551,11 @@ type CompactRect = {
 type CompactMessageArea = CompactRect & {
   clientHeight: number;
   scrollHeight: number;
+  scrollTop: number;
   textLength: number;
+  text: string;
+  overflowY: string;
+  tabIndex: number;
 };
 
 type CompactFocusGeometry = CompactRect & {
@@ -2577,7 +2610,11 @@ async function probeCompactAnalysisFooter(): Promise<CompactAnalysisFooterGeomet
         ...rectOf(element),
         clientHeight: element.clientHeight,
         scrollHeight: element.scrollHeight,
+        scrollTop: element.scrollTop,
         textLength: (element.textContent ?? "").trim().length,
+        text: (element.textContent ?? "").trim(),
+        overflowY: getComputedStyle(element).overflowY,
+        tabIndex: element.tabIndex,
       };
     };
     const elementRect = (selector: string) => {
@@ -2660,10 +2697,56 @@ function expectFocusedControlVisible(
   if (focused === null) throw new Error(`${label}: no focused element`);
   expect(focused.focusKey).toBe(expectedFocusKey);
   expectRectInsideViewport(focused, probe.viewport, `${label} focused control`);
+  // The authored :focus-visible rule must actually be in effect on the focused
+  // control; a logged-but-unasserted cue could regress silently.
+  expect(focused.focusVisible).toBe(true);
+  expect(focused.outlineStyle).not.toBe("none");
+  expect(Number.parseFloat(focused.outlineWidth)).toBeGreaterThan(0);
   console.log(
     `[AnalysisCompact] ${label}: focus ${expectedFocusKey} visible=${focused.focusVisible} outline=${focused.outlineStyle} ${focused.outlineWidth}`,
   );
   return focused;
+}
+
+/**
+ * Prove an overflowing message area reaches its final line instead of hiding
+ * it: it must accept a keyboard focus stop, own a vertical scroll style, scroll
+ * to the end programmatically, and restore its original offset so the capture
+ * keeps the untouched visual state.
+ */
+async function assertMessageAreaScrollReachable(
+  selector: string,
+  label: string,
+): Promise<void> {
+  const probe = await browser.execute((targetSelector: string) => {
+    const element = document.querySelector<HTMLElement>(targetSelector);
+    if (element === null) return null;
+    const before = element.scrollTop;
+    const maxScroll = Math.max(0, element.scrollHeight - element.clientHeight);
+    element.scrollTop = element.scrollHeight;
+    const endScroll = element.scrollTop;
+    element.scrollTop = before;
+    return {
+      clientHeight: element.clientHeight,
+      scrollHeight: element.scrollHeight,
+      maxScroll,
+      endScroll,
+      overflowY: getComputedStyle(element).overflowY,
+      tabIndex: element.tabIndex,
+    };
+  }, selector);
+  if (probe === null) throw new Error(`${label}: message area is missing`);
+  expect(probe.tabIndex).toBe(0);
+  expect(probe.clientHeight).toBeGreaterThan(0);
+  expect(probe.scrollHeight).toBeGreaterThanOrEqual(probe.clientHeight);
+  if (probe.maxScroll > 1) {
+    expect(["auto", "scroll"]).toContain(probe.overflowY);
+    expect(probe.endScroll).toBeGreaterThan(0);
+    expect(probe.endScroll).toBeGreaterThanOrEqual(probe.maxScroll - 1);
+  }
+  console.log(
+    `[AnalysisCompact] ${label}: scroll ${probe.endScroll}/${probe.maxScroll}px overflowY=${probe.overflowY}`,
+  );
 }
 
 /**
@@ -2681,7 +2764,6 @@ async function runPeopleBoardAcceptance(
 ): Promise<void> {
   const expectedDockCount = board.groups.length;
   const empty = await captureBaseline("empty");
-  assertCompactAnalysisGeometry(empty, "people_board empty");
   assertClassifyDockTargets(empty, "people_board empty", expectedDockCount);
   await assertPoolEdgeReachability("people_board empty");
 
@@ -2785,6 +2867,10 @@ async function runPeopleBoardAcceptance(
     groupByCard: wrongDraft,
   });
   expect(rejectedBoard.feedback?.state).toBe("incorrect");
+  const rejectedFeedbackMessage = rejectedBoard.feedback?.message ?? "";
+  const rejectedHintMessage = rejectedBoard.hint ?? "";
+  expect(rejectedFeedbackMessage.length).toBeGreaterThan(0);
+  expect(rejectedHintMessage.length).toBeGreaterThan(0);
   await browser.waitUntil(
     async () =>
       browser.execute(
@@ -2855,9 +2941,21 @@ async function runPeopleBoardAcceptance(
   expect(hint.textLength).toBeGreaterThan(0);
   expect(feedback.clientHeight).toBeGreaterThan(0);
   expect(hint.clientHeight).toBeGreaterThan(0);
-  // Full text stays available through each box's own vertical scroll.
+  // The authored text is present in full, and each box can actually be
+  // scrolled to its final line (a hidden overflow would pass the height checks
+  // while making the ending unreachable).
+  expect(feedback.text).toContain(rejectedFeedbackMessage);
+  expect(hint.text).toContain(rejectedHintMessage);
   expect(feedback.scrollHeight).toBeGreaterThanOrEqual(feedback.clientHeight);
   expect(hint.scrollHeight).toBeGreaterThanOrEqual(hint.clientHeight);
+  await assertMessageAreaScrollReachable(
+    ".workbench-footer .feedback.rejected",
+    "people_board feedback",
+  );
+  await assertMessageAreaScrollReachable(
+    ".workbench-footer .board-hint",
+    "people_board hint",
+  );
   const dock = expectRectInsideViewport(
     withHint.dock,
     withHint.viewport,
@@ -2883,7 +2981,6 @@ async function runPeopleBoardAcceptance(
   expect(withHint.workspace?.scrollTop).toBe(beforeSubmit.workspace.scrollTop);
 
   const withHintGeometry = await captureBaseline("feedback-hint");
-  assertCompactAnalysisGeometry(withHintGeometry, "people_board feedback-hint");
   assertClassifyDockTargets(
     withHintGeometry,
     "people_board feedback-hint",
@@ -2937,12 +3034,23 @@ async function analysisStep(state: GameStateView): Promise<void> {
   if (!solution) {
     throw new Error(`no authored solution for ${scene.id}/${board.id}`);
   }
-  const captureBaseline = (draftState: string) =>
-    captureAnalysisBoardBaseline(
-      `analysis-${scene.id}-${board.id}-${draftState}`,
+  const captureBaseline = async (
+    draftState: string,
+  ): Promise<AnalysisBoardGeometry> => {
+    const name = `analysis-${scene.id}-${board.id}-${draftState}`;
+    const geometry = await captureAnalysisBoardBaseline(
+      name,
       ANALYSIS_COMPACT_ARTIFACT_DIR,
       MINIMUM_WINDOW,
     );
+    // Every compact state, including threshold and generic classify captures
+    // after placement, must keep the shared workspace non-scrolling.
+    assertCompactAnalysisGeometry(geometry, name);
+    if (board.kind === "order") {
+      assertOrderCardHorizontalContainment(geometry, name, board.fixedAnchors);
+    }
+    return geometry;
+  };
 
   if (board.id === "people_board") {
     if (board.kind !== "classify" || solution.kind !== "classify") {
