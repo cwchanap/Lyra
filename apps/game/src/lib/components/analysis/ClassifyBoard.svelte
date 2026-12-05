@@ -435,6 +435,10 @@
   .group-list {
     display: grid;
     align-content: start;
+    /* Group panels are overflow:hidden, so a bounded group list would shrink
+       their auto rows to fit instead of scrolling, clipping assigned cards.
+       Content-sized rows keep every panel whole; the list itself scrolls. */
+    grid-auto-rows: max-content;
     gap: 0.85rem;
     min-width: 0;
   }
