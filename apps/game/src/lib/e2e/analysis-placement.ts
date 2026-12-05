@@ -777,26 +777,54 @@ export async function analysisPlacementDom(
   // a later render frame. Flush tasks/microtasks, let two real frames run, then
   // flush any task the render scheduled before sampling.
   const nextFrame = () =>
-    new Promise<void>((resolve) => {
+    new Promise<boolean>((resolve) => {
       let finished = false;
-      const finish = () => {
+      const finish = (ranFrame: boolean) => {
         if (finished) return;
         finished = true;
-        resolve();
+        resolve(ranFrame);
       };
       if (typeof requestAnimationFrame === "function") {
-        requestAnimationFrame(finish);
+        requestAnimationFrame(() => finish(true));
       }
-      // Bounded fallback: an occluded/throttled window must not hang the gate.
-      setTimeout(finish, 50);
+      // Bounded fallback: a software-rendered frame can take ~100ms in the
+      // packaged WebKitGTK harness, so allow a generous frame budget. A truly
+      // throttled/occluded window still times out and cancels the gesture
+      // below rather than letting a frame-queued scroll land after pointerup.
+      setTimeout(() => finish(false), 500);
     });
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  await nextFrame();
-  await nextFrame();
+  const firstFrame = await nextFrame();
+  if (!firstFrame) {
+    cancel(destinationCenter);
+    return {
+      kind: "drag",
+      result: failure(
+        "frame-settle-timeout",
+        "the browser did not run a render frame before the gesture could be sampled",
+        "drag",
+        { measuredCard, measuredTarget, hits },
+      ),
+    };
+  }
+  const secondFrame = await nextFrame();
+  if (!secondFrame) {
+    cancel(destinationCenter);
+    return {
+      kind: "drag",
+      result: failure(
+        "frame-settle-timeout",
+        "the browser did not run the second render frame before the gesture could be sampled",
+        "drag",
+        { measuredCard, measuredTarget, hits },
+      ),
+    };
+  }
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
   const afterMoveCard = measureCard(card);
   const afterMoveTarget = measureTarget(target);
+  const sourceAfterMoveCenter = centerOf(afterMoveCard.rect);
   if (!afterMoveCard.contained) {
     cancel(destinationCenter);
     return {
@@ -834,15 +862,20 @@ export async function analysisPlacementDom(
     };
   }
 
-  const sourceAfterMove = topAt(sourceCenter.x, sourceCenter.y);
+  // A source card may reflow but remain fully visible; test its remeasured
+  // center. The destination is different: the pointer physically stayed at
+  // the pointermove coordinates, so hit-test and release exactly there. A
+  // highlight that moves the gutter away must fail, never be papered over by
+  // releasing at the gutter's new center.
+  const sourceAfterMove = topAt(
+    sourceAfterMoveCenter.x,
+    sourceAfterMoveCenter.y,
+  );
   hits.sourceAfterMove =
     sourceAfterMove !== null &&
     (sourceAfterMove === card || card.contains(sourceAfterMove))
       ? cardId
       : null;
-  // The pointer physically stayed at the pointermove coordinates. Hit-test and
-  // release exactly there: a highlight that moves the gutter away must fail,
-  // never be papered over by releasing at the gutter's new center.
   const destinationAfterMove = targetAt(
     destinationCenter.x,
     destinationCenter.y,
