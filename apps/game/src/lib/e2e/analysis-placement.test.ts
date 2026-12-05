@@ -191,9 +191,34 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
     expect(result.result).toEqual({
       ok: true,
       targetHeight: { idle: 32, active: 32 },
+      targetActive: false,
     });
     expect(events).toEqual(["down", "move", "up"]);
     expect(SCROLLED).toHaveLength(0);
+  });
+
+  it("reports when the destination shows its active drop-target state", async () => {
+    const { card, target } = mountOrderBoard();
+    const cardCenter = { x: 250, y: 180 };
+    const targetCenter = { x: 600, y: 316 };
+    stubHitTest((x, y) => {
+      if (x === cardCenter.x && y === cardCenter.y) return [card];
+      if (x === targetCenter.x && y === targetCenter.y) return [target];
+      return [];
+    });
+    card.addEventListener("pointermove", () => {
+      target.classList.add("drop-target");
+    });
+
+    const result = await analysisPlacementDom("drag", "event_1", "order:end");
+
+    expect(result.kind).toBe("drag");
+    if (result.kind !== "drag") return;
+    expect(result.result).toEqual({
+      ok: true,
+      targetHeight: { idle: 32, active: 32 },
+      targetActive: true,
+    });
   });
 
   it("reports the Order article's content-box overflow at its clipping scrollport", async () => {
@@ -285,6 +310,7 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
     expect(result.result).toEqual({
       ok: true,
       targetHeight: { idle: 60, active: 60 },
+      targetActive: false,
     });
   });
 
@@ -354,6 +380,7 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
     expect(result.result).toEqual({
       ok: true,
       targetHeight: { idle: 32, active: 32 },
+      targetActive: false,
     });
     expect(poolScrollTop).toBe(180);
     expect(destinationScrollTop).toBe(25);
@@ -493,6 +520,7 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
     expect(result.result).toEqual({
       ok: true,
       targetHeight: { idle: 32, active: 32 },
+      targetActive: false,
     });
     expect(listScrollTop).toBe(24);
     expect(SCROLLED).toHaveLength(0);
@@ -597,6 +625,7 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
     expect(result.result).toEqual({
       ok: true,
       targetHeight: { idle: 32, active: 32 },
+      targetActive: false,
     });
   });
 
@@ -658,6 +687,63 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
     ).toBe(true);
     expect(pointerUps).toBe(0);
     expect(pointerCancels).toBe(1);
+  });
+
+  it("catches a scroll that reverts before the final release sample", async () => {
+    const { pool, card, target } = mountOrderBoard();
+    let poolScrollTop = 0;
+    Object.defineProperty(pool, "scrollTop", {
+      configurable: true,
+      get: () => poolScrollTop,
+      set: (value: number) => {
+        poolScrollTop = value;
+      },
+    });
+    card.addEventListener("pointermove", () => {
+      requestAnimationFrame(() => {
+        poolScrollTop = 12;
+        requestAnimationFrame(() => {
+          poolScrollTop = 0;
+        });
+      });
+    });
+    stubHitTest((x, y) => {
+      const cardRect = card.getBoundingClientRect();
+      if (
+        x >= cardRect.left &&
+        x <= cardRect.right &&
+        y >= cardRect.top &&
+        y <= cardRect.bottom
+      ) {
+        return [card];
+      }
+      const targetRect = target.getBoundingClientRect();
+      if (
+        x >= targetRect.left &&
+        x <= targetRect.right &&
+        y >= targetRect.top &&
+        y <= targetRect.bottom
+      ) {
+        return [target];
+      }
+      return [];
+    });
+
+    const result = await analysisPlacementDom("drag", "event_1", "order:end");
+
+    const failure = expectDragFailure(result);
+    expect(failure.stage).toBe("gesture-scroll");
+    expect(failure.scroll?.firstDifferentSample?.label).toBe("first-frame");
+    expect(
+      failure.scroll?.firstDifferentSample?.snapshot.scrollports.some(
+        (entry) => entry.top === 12,
+      ),
+    ).toBe(true);
+    expect(
+      failure.scroll?.beforeRelease.scrollports.every(
+        (entry) => entry.top === 0,
+      ),
+    ).toBe(true);
   });
 
   it("catches a hover-triggered scroll in a sibling pane", async () => {
@@ -866,6 +952,7 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
     expect(result.result).toEqual({
       ok: true,
       targetHeight: { idle: 32, active: 32 },
+      targetActive: false,
     });
   });
 

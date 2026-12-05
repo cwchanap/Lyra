@@ -66,6 +66,7 @@ export type AnalysisCardMeasurement = {
 export type AnalysisTargetMeasurement = {
   id: string | null;
   dock: boolean;
+  active: boolean;
   element: string;
   rect: AnalysisRect;
   clips: AnalysisClipRect[];
@@ -115,7 +116,13 @@ export type AnalysisPlacementFailure = {
     beforePickup: AnalysisScrollSnapshot;
     beforeRelease: AnalysisScrollSnapshot;
     afterRelease: AnalysisScrollSnapshot;
+    firstDifferentSample?: AnalysisGestureScrollSample;
   } | null;
+};
+
+export type AnalysisGestureScrollSample = {
+  label: "first-frame" | "second-frame" | "before-release";
+  snapshot: AnalysisScrollSnapshot;
 };
 
 export type AnalysisScrollSnapshot = {
@@ -136,6 +143,7 @@ export type AnalysisPlacementDomResult =
             /** Destination height at pickup and while the drag preview is
              * active. A pinned gutter must not resize during the gesture. */
             targetHeight: { idle: number; active: number };
+            targetActive: boolean;
           }
         | { ok: false; failure: AnalysisPlacementFailure };
     }
@@ -350,6 +358,7 @@ export async function analysisPlacementDom(
     return {
       id: target.getAttribute("data-analysis-drop-target"),
       dock: target.hasAttribute("data-analysis-classify-dock-target"),
+      active: target.classList.contains("drop-target"),
       element: descriptorOf(target),
       rect,
       clips,
@@ -879,6 +888,7 @@ export async function analysisPlacementDom(
       ),
     };
   }
+  const firstFrameSample = scrollSnapshot(sourceList, targetList, tracked);
   const secondFrame = await nextFrame();
   if (!secondFrame) {
     cancel(destinationCenter);
@@ -892,6 +902,7 @@ export async function analysisPlacementDom(
       ),
     };
   }
+  const secondFrameSample = scrollSnapshot(sourceList, targetList, tracked);
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
   const afterMoveCard = measureCard(card);
@@ -983,7 +994,15 @@ export async function analysisPlacementDom(
   }
 
   const beforeRelease = scrollSnapshot(sourceList, targetList, tracked);
-  if (!sameSnapshot(beforePickup, beforeRelease)) {
+  const gestureSamples: AnalysisGestureScrollSample[] = [
+    { label: "first-frame", snapshot: firstFrameSample },
+    { label: "second-frame", snapshot: secondFrameSample },
+    { label: "before-release", snapshot: beforeRelease },
+  ];
+  const firstDifferentSample = gestureSamples.find(
+    (sample) => !sameSnapshot(beforePickup, sample.snapshot),
+  );
+  if (firstDifferentSample !== undefined) {
     cancel(destinationCenter);
     return {
       kind: "drag",
@@ -995,7 +1014,12 @@ export async function analysisPlacementDom(
           measuredCard: afterMoveCard,
           measuredTarget: afterMoveTarget,
           hits,
-          scroll: { beforePickup, beforeRelease, afterRelease: beforeRelease },
+          scroll: {
+            beforePickup,
+            beforeRelease,
+            afterRelease: beforeRelease,
+            firstDifferentSample,
+          },
         },
       ),
     };
@@ -1024,6 +1048,7 @@ export async function analysisPlacementDom(
         idle: measuredTarget.rect.height,
         active: afterMoveTarget.rect.height,
       },
+      targetActive: afterMoveTarget.active,
     },
   };
 }
