@@ -649,11 +649,15 @@
 
         <footer class="workbench-footer" aria-label="分析操作">
           {#if boardFeedback}
+            <!-- tabindex=0 keeps the bounded, scrollable feedback reachable by
+                 Tab so the final lines are not keyboard-only-hidden. -->
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
             <p
               bind:this={feedbackElement}
               class="feedback rejected"
               role="status"
-              tabindex="-1"
+              tabindex="0"
+              aria-label="比對結果"
               data-analysis-focus-key="feedback"
             >
               <span class="feedback-label">REJECTED</span>
@@ -662,7 +666,10 @@
           {/if}
 
           {#if mutationError}
-            <p class="feedback" role="alert">{mutationError}</p>
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+            <p class="feedback" role="alert" tabindex="0" aria-label="操作錯誤">
+              {mutationError}
+            </p>
           {/if}
 
           <div class="footer-controls">
@@ -741,7 +748,10 @@
           </div>
 
           {#if hintOpen && board.hint !== null}
-            <p class="board-hint">{boardHintText}</p>
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+            <p class="board-hint" role="region" tabindex="0" aria-label="提示">
+              {boardHintText}
+            </p>
           {/if}
         </footer>
       {:else}
@@ -1339,7 +1349,8 @@
   .board-navigation button:focus-visible,
   .footer-controls button:focus-visible,
   .hint-toggle:focus-visible,
-  [data-analysis-focus-key="feedback"]:focus-visible {
+  .feedback:focus-visible,
+  .board-hint:focus-visible {
     outline: 3px solid var(--crimson);
     outline-offset: 3px;
   }
