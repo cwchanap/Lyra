@@ -13,7 +13,6 @@ import {
   getPackagedGameState,
   jumpToProductionScene,
   loadPackagedCheckpoint,
-  measureAnalysisBoard,
   MINIMUM_WINDOW,
   observedCssViewport,
   positionAnalysisDropTarget,
@@ -21,11 +20,13 @@ import {
   returnToTitle,
   saveManualSlot,
   waitForAnalysisBoard,
+  waitForAnalysisBoardGeometry,
   waitForClassifyDraft,
   waitForPackagedGameState,
 } from "./helpers";
 import { anchors } from "./production-anchors";
 import type { GameStateView } from "$lib/state/types";
+import type { AnalysisBoardGeometry } from "$lib/e2e/analysis-placement";
 
 const ANALYSIS_SCENE_ID = "analysis_scene_8_5";
 const HEARING_SCENE_ID = "interrogation_scene_10";
@@ -291,6 +292,24 @@ async function captureCompactAnalysisBaseline(name: string): Promise<void> {
     }
   }
   if (restoreError !== undefined) throw restoreError;
+}
+
+function expectReadOnlyOrderCardsContained(
+  geometry: AnalysisBoardGeometry,
+  label: string,
+): void {
+  expect(geometry.board.kind).toBe("order");
+  expect(geometry.board.id).toBe("local_event_sequence");
+  expect(geometry.cards.length).toBeGreaterThan(0);
+  for (const card of geometry.cards) {
+    expect(card.tag).toBe("article");
+    expect(card.boxSizing).toBe("border-box");
+    expect(card.leftOverflow).toBeLessThanOrEqual(1);
+    expect(card.rightOverflow).toBeLessThanOrEqual(1);
+  }
+  console.log(
+    `[AnalysisBeat85] ${label}: measured ${geometry.cards.length} read-only Order cards at ${geometry.viewport.width}x${geometry.viewport.height}`,
+  );
 }
 
 async function assertInterrogationBrokenProgress(): Promise<void> {
@@ -1124,14 +1143,46 @@ describe("packaged Analysis Beat 8.5 journey", () => {
     const readOnlyOrder = analysisBoard(readOnlyState, "local_event_sequence");
     expect(readOnlyOrder.completed).toBe(true);
     expect(readOnlyOrder.readOnly).toBe(true);
-    const readOnlyGeometry = await measureAnalysisBoard();
-    expect(readOnlyGeometry.cards.length).toBeGreaterThan(0);
-    for (const card of readOnlyGeometry.cards) {
-      expect(card.tag).toBe("article");
-      expect(card.boxSizing).toBe("border-box");
-      expect(card.leftOverflow).toBeLessThanOrEqual(1);
-      expect(card.rightOverflow).toBeLessThanOrEqual(1);
+    const waitForReadOnlyOrderGeometry = () =>
+      waitForAnalysisBoardGeometry(
+        (geometry) =>
+          geometry.board.kind === "order" &&
+          geometry.board.id === "local_event_sequence" &&
+          geometry.cards.length > 0,
+        "read-only Order board was never measured",
+      );
+    const readOnlyGeometry = await waitForReadOnlyOrderGeometry();
+    expectReadOnlyOrderCardsContained(readOnlyGeometry, "read-only Order wide");
+
+    // The wide check does not prove the measured minimum. Repeat the same
+    // read-only containment gate at 800x600, then restore the wide viewport
+    // even when an assertion fails.
+    let compactRestoreError: unknown;
+    try {
+      await ensureMinimumWindowViewport();
+      const viewport = await observedCssViewport();
+      expect(viewport.width).toBe(MINIMUM_WINDOW.width);
+      expect(viewport.height).toBe(MINIMUM_WINDOW.height);
+      const compactGeometry = await waitForReadOnlyOrderGeometry();
+      expect(compactGeometry.viewport.width).toBe(MINIMUM_WINDOW.width);
+      expect(compactGeometry.viewport.height).toBe(MINIMUM_WINDOW.height);
+      expectReadOnlyOrderCardsContained(
+        compactGeometry,
+        "read-only Order compact",
+      );
+    } finally {
+      try {
+        await ensureCaseFileViewport();
+      } catch (error) {
+        compactRestoreError = error;
+        console.error(
+          "[AnalysisBeat85] case-file viewport restore after the read-only compact probe failed:",
+          error,
+        );
+      }
     }
+    if (compactRestoreError !== undefined) throw compactRestoreError;
+
     // Restore the threshold board for the rest of the step.
     await browser.execute(() => {
       document

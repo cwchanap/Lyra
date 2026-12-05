@@ -149,7 +149,7 @@ describe("OrderBoard", () => {
       const scroll = container.querySelector(".timeline-scroll");
       const timeline = container.querySelector("ol.timeline");
       expect(
-        container.querySelectorAll(".insertion-gutter.end-gutter"),
+        container.querySelectorAll('[data-analysis-drop-target="order:end"]'),
       ).toHaveLength(1);
       const endGutter = container.querySelector<HTMLElement>(
         '[data-analysis-drop-target="order:end"]',
