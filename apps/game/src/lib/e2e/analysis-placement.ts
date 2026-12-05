@@ -126,7 +126,14 @@ export type AnalysisScrollSnapshot = {
 export type AnalysisPlacementDomResult =
   | {
       kind: "drag";
-      result: { ok: true } | { ok: false; failure: AnalysisPlacementFailure };
+      result:
+        | {
+            ok: true;
+            /** Destination height at pickup and while the drag preview is
+             * active. A pinned gutter must not resize during the gesture. */
+            targetHeight: { idle: number; active: number };
+          }
+        | { ok: false; failure: AnalysisPlacementFailure };
     }
   | {
       kind: "position";
@@ -571,6 +578,37 @@ export async function analysisPlacementDom(
     const tracked = scrollableAncestorsOf(target);
     const before = scrollSnapshot(null, targetList, tracked);
     revealInOwnList(target, targetList);
+
+    // An internal before-gutter grew from its idle block size to the active
+    // preview size (0.62rem -> 2rem) when a drag hovers it, pushing lower
+    // timeline cards down. When the caller names the source card, reserve that
+    // growth at the list's bottom edge so a bottom-most source cannot be pushed
+    // out between pickup and release. The final target check below stays
+    // authoritative.
+    const passiveSource =
+      cardId === ""
+        ? null
+        : document.querySelector<HTMLElement>(
+            `[data-analysis-card-id="${cardId}"]`,
+          );
+    if (
+      passiveSource !== null &&
+      targetList !== null &&
+      targetList !== workspace &&
+      scrollportOf(passiveSource) === targetList &&
+      (boardRoot === null || boardRoot.contains(targetList))
+    ) {
+      const bounds = clientRectOf(targetList);
+      const sourceRect = rectOf(passiveSource);
+      const activePreviewGrowth = 24;
+      const bottomOverRun =
+        sourceRect.top +
+        sourceRect.height +
+        activePreviewGrowth -
+        (bounds.top + bounds.height);
+      if (bottomOverRun > 0) targetList.scrollTop += bottomOverRun;
+    }
+
     const after = scrollSnapshot(null, targetList, tracked);
     const measuredTarget = measureTarget(target);
     if (!measuredTarget.contained) {
@@ -944,5 +982,14 @@ export async function analysisPlacementDom(
     destinationCenter.y,
   );
 
-  return { kind: "drag", result: { ok: true } };
+  return {
+    kind: "drag",
+    result: {
+      ok: true,
+      targetHeight: {
+        idle: measuredTarget.rect.height,
+        active: afterMoveTarget.rect.height,
+      },
+    },
+  };
 }

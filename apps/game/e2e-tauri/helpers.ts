@@ -694,9 +694,97 @@ function meetsRequestedViewportTarget(
 }
 
 /**
+ * Resize-free capture of the CURRENT CSS viewport: measure it, hide/restore
+ * the capture probe, save the PNG, write the requested/observed/DPR/strict
+ * sidecar and check both artifacts. Never calls `setWindowSize`, so compact
+ * callers must settle their viewport first and assert the observed size.
+ * `metadata` rides along in the sidecar (measured board geometry).
+ * Strict mode is deliberately checked only after both artifacts are written.
+ */
+export async function captureCurrentViewport(input: {
+  name: string;
+  requested: CssViewportSize;
+  outputDirectory: string;
+  metadata?: Record<string, unknown>;
+}): Promise<MockupCaptureResult> {
+  mkdirSync(input.outputDirectory, { recursive: true });
+
+  const observed = await observedCssViewport();
+  const strict = process.env.LYRA_E2E_REQUIRE_EXACT_CAPTURE_VIEWPORT === "1";
+  const observedSuffix = `css-${observed.width}x${observed.height}`;
+  const screenshotPath = path.join(
+    input.outputDirectory,
+    `${input.name}-${observedSuffix}.png`,
+  );
+  const metadataPath = screenshotPath.replace(/\.png$/, ".json");
+
+  let hiddenCaptureProofProbe: { previousDisplay: string } | null = null;
+  try {
+    hiddenCaptureProofProbe = await browser.execute((probeSelector: string) => {
+      const probe = document.querySelector<HTMLElement>(probeSelector);
+      if (!probe) return null;
+      const previousDisplay = probe.style.display;
+      probe.style.display = "none";
+      return { previousDisplay };
+    }, anchors.captureProof.probe);
+    await browser.saveScreenshot(screenshotPath);
+  } finally {
+    if (hiddenCaptureProofProbe) {
+      await browser.execute(
+        (probeSelector: string, previousDisplay: string) => {
+          const probe = document.querySelector<HTMLElement>(probeSelector);
+          if (probe) probe.style.display = previousDisplay;
+        },
+        anchors.captureProof.probe,
+        hiddenCaptureProofProbe.previousDisplay,
+      );
+    }
+  }
+  writeFileSync(
+    metadataPath,
+    `${JSON.stringify(
+      {
+        ...(input.metadata ?? {}),
+        requested: input.requested,
+        observed: { width: observed.width, height: observed.height },
+        devicePixelRatio: observed.devicePixelRatio,
+        strict,
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  assertNonEmptyArtifact(screenshotPath);
+  assertNonEmptyArtifact(metadataPath);
+
+  const result: MockupCaptureResult = {
+    requested: input.requested,
+    observed,
+    screenshotPath,
+    metadataPath,
+    strict,
+  };
+  console.log(
+    `[MockupE2E] ${input.name}: requested ${input.requested.width}x${input.requested.height}, observed ${observed.width}x${observed.height} at DPR ${observed.devicePixelRatio}; PNG=${screenshotPath}; JSON=${metadataPath}; strict=${strict}`,
+  );
+
+  if (
+    strict &&
+    (observed.width !== input.requested.width ||
+      observed.height !== input.requested.height)
+  ) {
+    throw new Error(
+      `Exact mockup capture viewport unavailable: requested ${input.requested.width}x${input.requested.height}, observed ${observed.width}x${observed.height}`,
+    );
+  }
+
+  return result;
+}
+
+/**
  * Requests a target CSS viewport for visual evidence while retaining the
  * observed dimensions when native window chrome or DPR prevents an exact fit.
- * Strict mode is deliberately checked only after both artifacts are written.
+ * The capture itself is the shared resize-free `captureCurrentViewport` tail.
  */
 export async function captureMockupViewport(input: {
   name: string;
@@ -740,78 +828,7 @@ export async function captureMockupViewport(input: {
     );
   }
 
-  // Always take one final measurement after the compensation attempts. The
-  // screenshot filename and sidecar must describe the viewport that was
-  // actually captured, including when strict mode will reject its size.
-  observed = await observedCssViewport();
-  const strict = process.env.LYRA_E2E_REQUIRE_EXACT_CAPTURE_VIEWPORT === "1";
-  const observedSuffix = `css-${observed.width}x${observed.height}`;
-  const screenshotPath = path.join(
-    input.outputDirectory,
-    `${input.name}-${observedSuffix}.png`,
-  );
-  const metadataPath = screenshotPath.replace(/\.png$/, ".json");
-
-  let hiddenCaptureProofProbe: { previousDisplay: string } | null = null;
-  try {
-    hiddenCaptureProofProbe = await browser.execute((probeSelector: string) => {
-      const probe = document.querySelector<HTMLElement>(probeSelector);
-      if (!probe) return null;
-      const previousDisplay = probe.style.display;
-      probe.style.display = "none";
-      return { previousDisplay };
-    }, anchors.captureProof.probe);
-    await browser.saveScreenshot(screenshotPath);
-  } finally {
-    if (hiddenCaptureProofProbe) {
-      await browser.execute(
-        (probeSelector: string, previousDisplay: string) => {
-          const probe = document.querySelector<HTMLElement>(probeSelector);
-          if (probe) probe.style.display = previousDisplay;
-        },
-        anchors.captureProof.probe,
-        hiddenCaptureProofProbe.previousDisplay,
-      );
-    }
-  }
-  writeFileSync(
-    metadataPath,
-    `${JSON.stringify(
-      {
-        requested: input.requested,
-        observed: { width: observed.width, height: observed.height },
-        devicePixelRatio: observed.devicePixelRatio,
-        strict,
-      },
-      null,
-      2,
-    )}\n`,
-  );
-  assertNonEmptyArtifact(screenshotPath);
-  assertNonEmptyArtifact(metadataPath);
-
-  const result: MockupCaptureResult = {
-    requested: input.requested,
-    observed,
-    screenshotPath,
-    metadataPath,
-    strict,
-  };
-  console.log(
-    `[MockupE2E] ${input.name}: requested ${input.requested.width}x${input.requested.height}, observed ${observed.width}x${observed.height} at DPR ${observed.devicePixelRatio}; PNG=${screenshotPath}; JSON=${metadataPath}; strict=${strict}`,
-  );
-
-  if (
-    strict &&
-    (observed.width !== input.requested.width ||
-      observed.height !== input.requested.height)
-  ) {
-    throw new Error(
-      `Exact mockup capture viewport unavailable: requested ${input.requested.width}x${input.requested.height}, observed ${observed.width}x${observed.height}`,
-    );
-  }
-
-  return result;
+  return captureCurrentViewport(input);
 }
 
 export async function invokePackagedCommand<T>(
@@ -1318,7 +1335,7 @@ export function analysisBoard(
 export async function dragAnalysisCardSynthetic(
   cardId: string,
   targetId: string,
-): Promise<void> {
+): Promise<{ targetHeight: { idle: number; active: number } }> {
   let result: AnalysisPlacementDomResult;
   try {
     result = await browser.execute(
@@ -1345,18 +1362,22 @@ export async function dragAnalysisCardSynthetic(
       `analysis drag assertion failed for ${cardId} -> ${targetId}: ${JSON.stringify(failure)}`,
     );
   }
+  return { targetHeight: result.result.targetHeight };
 }
 
 /** Position a target's own scrolling list before pickup (e.g. an order
  * before-gutter above the timeline's current offset). Never scrolls the
- * shared workspace; the drag helper's own preconditions stay authoritative. */
+ * shared workspace; the drag helper's own preconditions stay authoritative.
+ * Pass the source card when the destination shares its list so the setup also
+ * reserves room for the active-gutter growth that happens after pickup. */
 export async function positionAnalysisDropTarget(
   targetId: string,
+  sourceCardId = "",
 ): Promise<void> {
   const result: AnalysisPlacementDomResult = await browser.execute(
     analysisPlacementDom,
     "position" as const,
-    "",
+    sourceCardId,
     targetId,
   );
   if (result.kind !== "position") {
@@ -1379,15 +1400,11 @@ function analysisArtifactSlug(value: string): string {
 }
 
 /**
- * Capture the current Analysis board's measured geometry and a screenshot
- * WITHOUT resizing. Compact callers settle the 800x600 minimum first; wide
- * callers keep their existing capture path. Failure evidence uses the same
- * tail so a baseline screenshot exists when a drag assertion trips.
+ * Measure the current Analysis board without touching the viewport or writing
+ * artifacts. Used by the compact callers for per-state assertions and by the
+ * screenshot helper below for its sidecar geometry.
  */
-export async function captureAnalysisBoardBaseline(
-  name: string,
-  outputDirectory: string,
-): Promise<AnalysisBoardGeometry> {
+export async function measureAnalysisBoard(): Promise<AnalysisBoardGeometry> {
   const result: AnalysisPlacementDomResult = await browser.execute(
     analysisPlacementDom,
     "measure",
@@ -1397,38 +1414,57 @@ export async function captureAnalysisBoardBaseline(
   if (result.kind !== "measure") {
     throw new Error("analysis geometry probe returned the wrong action");
   }
-  const geometry = result.geometry;
-  mkdirSync(outputDirectory, { recursive: true });
-  const suffix = `css-${geometry.viewport.width}x${geometry.viewport.height}`;
-  const screenshotPath = path.join(outputDirectory, `${name}-${suffix}.png`);
-  const metadataPath = screenshotPath.replace(/\.png$/, ".json");
+  return result.geometry;
+}
 
-  let hiddenCaptureProofProbe: { previousDisplay: string } | null = null;
-  try {
-    hiddenCaptureProofProbe = await browser.execute((probeSelector: string) => {
-      const probe = document.querySelector<HTMLElement>(probeSelector);
-      if (!probe) return null;
-      const previousDisplay = probe.style.display;
-      probe.style.display = "none";
-      return { previousDisplay };
-    }, anchors.captureProof.probe);
-    await browser.saveScreenshot(screenshotPath);
-  } finally {
-    if (hiddenCaptureProofProbe) {
-      await browser.execute(
-        (probeSelector: string, previousDisplay: string) => {
-          const probe = document.querySelector<HTMLElement>(probeSelector);
-          if (probe) probe.style.display = previousDisplay;
-        },
-        anchors.captureProof.probe,
-        hiddenCaptureProofProbe.previousDisplay,
-      );
-    }
+/**
+ * Capture the current Analysis board's measured geometry and a screenshot
+ * WITHOUT resizing. Compact callers settle the 800x600 minimum first and pass
+ * `expectedViewport` so the evidence is asserted exact regardless of the
+ * environment's capture-strictness setting. Failure evidence uses the same
+ * tail so a baseline screenshot exists when a drag assertion trips.
+ */
+export async function captureAnalysisBoardBaseline(
+  name: string,
+  outputDirectory: string,
+  expectedViewport?: CssViewportSize,
+): Promise<AnalysisBoardGeometry> {
+  const geometry = await measureAnalysisBoard();
+  const capture = await captureCurrentViewport({
+    name,
+    requested: expectedViewport ?? {
+      width: geometry.viewport.width,
+      height: geometry.viewport.height,
+    },
+    outputDirectory,
+    metadata: geometry as unknown as Record<string, unknown>,
+  });
+  if (
+    expectedViewport !== undefined &&
+    (capture.observed.width !== expectedViewport.width ||
+      capture.observed.height !== expectedViewport.height)
+  ) {
+    throw new Error(
+      `Analysis baseline ${name} captured at ${capture.observed.width}x${capture.observed.height}, expected exactly ${expectedViewport.width}x${expectedViewport.height}`,
+    );
   }
-  writeFileSync(metadataPath, `${JSON.stringify(geometry, null, 2)}\n`);
-  assertNonEmptyArtifact(screenshotPath);
-  assertNonEmptyArtifact(metadataPath);
   return geometry;
+}
+
+/**
+ * Scroll a placement board's own pending pool to one edge so the first/last
+ * card's reachability can be measured. Board-local only: never the workspace.
+ */
+export async function scrollAnalysisBoardPool(
+  edge: "top" | "bottom",
+): Promise<void> {
+  await browser.execute((selectedEdge: string) => {
+    const pool = document.querySelector<HTMLElement>(
+      ".classify-board .card-pool, .order-board .card-pool",
+    );
+    if (!pool) return;
+    pool.scrollTop = selectedEdge === "top" ? 0 : pool.scrollHeight;
+  }, edge);
 }
 
 async function writeAnalysisDragFailureArtifact(
