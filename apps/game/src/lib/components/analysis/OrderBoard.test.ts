@@ -534,19 +534,36 @@ describe("OrderBoard", () => {
     expect(screen.queryByText(/提示：/)).not.toBeInTheDocument();
   });
 
-  it("does not emit a draft when the disabled prop is true", async () => {
+  it("keeps the pinned end row mounted but target-less during a transient lock", async () => {
     const onDraft = vi.fn();
-    render(OrderBoard, {
+    const { container, rerender } = render(OrderBoard, {
       board: boardWith(["event_1841"]),
       onDraft,
-      disabled: true,
     });
+    const endGutter = container.querySelector(".insertion-gutter.end-gutter");
+    expect(endGutter).toHaveAttribute("data-analysis-drop-target", "order:end");
 
+    await rerender({ disabled: true });
+
+    // The same node keeps the pinned row occupied, so the timeline scrollport
+    // cannot grow into it while a draft write is in flight.
+    expect(container.querySelector(".insertion-gutter.end-gutter")).toBe(
+      endGutter,
+    );
+    expect(endGutter).not.toHaveAttribute("data-analysis-drop-target");
+    expect(endGutter).toHaveTextContent("放入時間線末端");
     // No mutation buttons when disabled.
     expect(
       screen.queryByRole("button", { name: "加入時間線：外包憑證開門" }),
     ).not.toBeInTheDocument();
     expect(onDraft).not.toHaveBeenCalled();
+
+    await rerender({ disabled: false });
+
+    expect(container.querySelector(".insertion-gutter.end-gutter")).toBe(
+      endGutter,
+    );
+    expect(endGutter).toHaveAttribute("data-analysis-drop-target", "order:end");
   });
 
   it("appends a pending card when dropped on the end gutter", async () => {
