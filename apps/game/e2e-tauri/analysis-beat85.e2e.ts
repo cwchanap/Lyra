@@ -19,6 +19,7 @@ import {
   returnToTitle,
   saveManualSlot,
   waitForAnalysisBoard,
+  waitForButton,
   waitForClassifyDraft,
   waitForPackagedGameState,
 } from "./helpers";
@@ -33,6 +34,11 @@ const MOCKUP_CAPTURE_OUTPUT_DIRECTORY =
 const MOCKUP_VIEWPORT = { width: 1280, height: 720 } as const;
 const INTERROGATION_STAGE_CONTROLS =
   "[data-interrogation-stage-log], [data-interrogation-case-file-objective], [data-interrogation-evidence-locker]";
+const BEAT85_CLASSIFY_CARD_GROUPS: Record<string, string> = {
+  miyake_call: "miyake_small_lies",
+  miyake_pov_replay: "earlier_third_party",
+  external_credential_event: "earlier_third_party",
+};
 
 type Rect = {
   left: number;
@@ -254,25 +260,100 @@ async function snapshotAnalysisOrderGeometry(): Promise<void> {
  * Runs outside the existing wide-geometry snapshots; interactions stay wide.
  */
 async function captureCompactAnalysisBaseline(name: string): Promise<void> {
-  await ensureMinimumWindowViewport();
   let restoreError: unknown;
+  // Arm restoration before the first resize attempt: if the window moves and
+  // then fails to settle (or an exact-size assertion fails), the finally path
+  // must still return the suite to the wide viewport.
+  let resizeAttempted = false;
   try {
+    resizeAttempted = true;
+    await ensureMinimumWindowViewport();
     const viewport = await observedCssViewport();
     expect(viewport.width).toBe(800);
     expect(viewport.height).toBe(600);
     await captureAnalysisBoardBaseline(name, MOCKUP_CAPTURE_OUTPUT_DIRECTORY);
   } finally {
-    try {
-      await ensureCaseFileViewport();
-    } catch (error) {
-      restoreError = error;
-      console.error(
-        "[AnalysisBeat85] case-file viewport restore after the compact probe failed:",
-        error,
-      );
+    if (resizeAttempted) {
+      try {
+        await ensureCaseFileViewport();
+      } catch (error) {
+        restoreError = error;
+        console.error(
+          "[AnalysisBeat85] case-file viewport restore after the compact probe failed:",
+          error,
+        );
+      }
     }
   }
   if (restoreError !== undefined) throw restoreError;
+}
+
+/**
+ * HPA-706 baseline reachability probe. The strict drag gate intentionally
+ * fails on the current layout before board 1 can be submitted, so this
+ * baseline-only path completes board 1 through its native select/assign
+ * controls (not a parallel pointer transport), reaches the still-locked
+ * Chapter 1 board 2, and records the empty/partial/populated 800x600 states
+ * BEFORE any wide drag assertion can stop the suite. The checkpoint is then
+ * reloaded so the normal coverage below starts from the unchanged board-1
+ * state. The later drag-driven board-2 captures remain in place for the fixed
+ * layout; any phase blocked at baseline is reported explicitly, not counted.
+ */
+async function captureCompactOrderBaselineViaControls(): Promise<void> {
+  const state = await waitForAnalysisBoard(
+    ANALYSIS_SCENE_ID,
+    "evidence_packages",
+  );
+  const classify = analysisBoard(state, "evidence_packages");
+  if (classify.kind !== "classify") {
+    throw new Error("evidence_packages is not classify");
+  }
+  const placed: Record<string, string> = {};
+  for (const [cardId, groupId] of Object.entries(BEAT85_CLASSIFY_CARD_GROUPS)) {
+    const group = classify.groups.find((candidate) => candidate.id === groupId);
+    if (!group) throw new Error(`missing classify group ${groupId}`);
+    await browser.execute((selectedCardId: string) => {
+      document
+        .querySelector<HTMLElement>(
+          `[data-analysis-card-id="${selectedCardId}"]`,
+        )
+        ?.click();
+    }, cardId);
+    const assignLabel = `放入「${group.label}」`;
+    await waitForButton(assignLabel, 30000);
+    await clickButton(assignLabel);
+    placed[cardId] = groupId;
+    await waitForClassifyDraft({ ...placed });
+  }
+  await submitCurrentAnalysisBoard("evidence_packages");
+  const orderState = await drainToAnalysisBoard("local_event_sequence");
+  const order = analysisBoard(orderState, "local_event_sequence");
+  if (order.kind !== "order") {
+    throw new Error("local_event_sequence is not order");
+  }
+  await captureCompactAnalysisBaseline("analysis-beat85-board2-click-empty");
+  let expectedOrder = ["event_1841"];
+  for (const [index, cardId] of [
+    "event_1842",
+    "event_1843",
+    "event_1844",
+  ].entries()) {
+    const card = order.cards.find((candidate) => candidate.id === cardId);
+    if (!card) throw new Error(`missing order card ${cardId}`);
+    const addLabel = `加入時間線：${card.label}`;
+    await waitForButton(addLabel, 30000);
+    await clickButton(addLabel);
+    expectedOrder = [...expectedOrder, cardId];
+    await waitForOrderDraft(expectedOrder);
+    if (index === 0) {
+      await captureCompactAnalysisBaseline(
+        "analysis-beat85-board2-click-partial",
+      );
+    }
+  }
+  await captureCompactAnalysisBaseline(
+    "analysis-beat85-board2-click-populated",
+  );
 }
 
 async function assertInterrogationBrokenProgress(): Promise<void> {
@@ -896,6 +977,8 @@ describe("packaged Analysis Beat 8.5 journey", () => {
     this.timeout(1_800_000);
     await resetE2eStorage();
     await loadPackagedCheckpoint("chapter-1-analysis-beat-85-ready");
+    await captureCompactOrderBaselineViaControls();
+    await loadPackagedCheckpoint("chapter-1-analysis-beat-85-ready");
 
     let state = await waitForAnalysisBoard(
       ANALYSIS_SCENE_ID,
@@ -924,9 +1007,7 @@ describe("packaged Analysis Beat 8.5 journey", () => {
       classify.groups.map((group) => [group.id, group.label]),
     );
     const cardGroupIds: Record<string, string> = {
-      miyake_call: "miyake_small_lies",
-      miyake_pov_replay: "earlier_third_party",
-      external_credential_event: "earlier_third_party",
+      ...BEAT85_CLASSIFY_CARD_GROUPS,
     };
     const expectedClassify: Record<string, string> = {};
     const placeClassifyCard = async (cardId: string, groupId: string) => {

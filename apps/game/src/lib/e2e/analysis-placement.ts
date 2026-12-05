@@ -118,6 +118,9 @@ export type AnalysisScrollSnapshot = {
   workspace: AnalysisScrollPosition | null;
   sourceList: AnalysisScrollPosition | null;
   targetList: AnalysisScrollPosition | null;
+  /** Every enclosing scrollable ancestor (including programmatically
+   * scrollable `overflow: hidden` boxes), not just the nearest vertical list. */
+  scrollports: Array<{ element: string; top: number; left: number }>;
 };
 
 export type AnalysisPlacementDomResult =
@@ -135,11 +138,11 @@ export type AnalysisPlacementDomResult =
  * THE serialized WDIO page script for HPA-706. One function carries the
  * measure/drag/position actions so the clipping math exists once in the page.
  */
-export function analysisPlacementDom(
+export async function analysisPlacementDom(
   action: string,
   cardId: string,
   targetId: string,
-): AnalysisPlacementDomResult {
+): Promise<AnalysisPlacementDomResult> {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
 
   const rectOf = (element: Element): AnalysisRect => {
@@ -242,6 +245,31 @@ export function analysisPlacementDom(
       ancestor = ancestor.parentElement;
     }
     return null;
+  };
+
+  // Any ancestor whose scroll offset can change during the gesture: normal
+  // auto/scroll ports plus `overflow: hidden` boxes with scrollable overflow
+  // (programmatic scrolling is still possible and must not evade the gate).
+  const scrollableAncestorsOf = (element: Element): HTMLElement[] => {
+    const ancestors: HTMLElement[] = [];
+    let ancestor = element.parentElement;
+    while (ancestor) {
+      if (ancestor instanceof HTMLElement) {
+        const overflowX = overflowOf(ancestor, "x");
+        const overflowY = overflowOf(ancestor, "y");
+        const scrollable =
+          overflowX === "auto" ||
+          overflowX === "scroll" ||
+          overflowY === "auto" ||
+          overflowY === "scroll" ||
+          ancestor.scrollHeight > ancestor.clientHeight + 1 ||
+          ancestor.scrollWidth > ancestor.clientWidth + 1;
+        if (scrollable) ancestors.push(ancestor);
+      }
+      if (ancestor === workspace) break;
+      ancestor = ancestor.parentElement;
+    }
+    return ancestors;
   };
 
   const overflowAgainst = (rect: AnalysisRect, bounds: AnalysisRect) => ({
@@ -422,10 +450,16 @@ export function analysisPlacementDom(
   const scrollSnapshot = (
     sourceList: HTMLElement | null,
     targetList: HTMLElement | null,
+    trackedScrollports: HTMLElement[],
   ): AnalysisScrollSnapshot => ({
     workspace: offsetOf(workspace),
     sourceList: offsetOf(sourceList),
     targetList: offsetOf(targetList),
+    scrollports: trackedScrollports.map((element) => ({
+      element: descriptorOf(element),
+      top: element.scrollTop,
+      left: element.scrollLeft,
+    })),
   });
 
   const samePosition = (
@@ -439,10 +473,25 @@ export function analysisPlacementDom(
   const sameSnapshot = (
     a: AnalysisScrollSnapshot,
     b: AnalysisScrollSnapshot,
-  ): boolean =>
-    samePosition(a.workspace, b.workspace) &&
-    samePosition(a.sourceList, b.sourceList) &&
-    samePosition(a.targetList, b.targetList);
+  ): boolean => {
+    if (
+      !samePosition(a.workspace, b.workspace) ||
+      !samePosition(a.sourceList, b.sourceList) ||
+      !samePosition(a.targetList, b.targetList) ||
+      a.scrollports.length !== b.scrollports.length
+    ) {
+      return false;
+    }
+    return a.scrollports.every((entry, index) => {
+      const other = b.scrollports[index];
+      return (
+        other !== undefined &&
+        entry.element === other.element &&
+        Math.abs(entry.top - other.top) <= 1 &&
+        Math.abs(entry.left - other.left) <= 1
+      );
+    });
+  };
 
   const failure = (
     stage: string,
@@ -520,9 +569,10 @@ export function analysisPlacementDom(
       };
     }
     const targetList = scrollportOf(target);
-    const before = scrollSnapshot(null, targetList);
+    const tracked = scrollableAncestorsOf(target);
+    const before = scrollSnapshot(null, targetList, tracked);
     revealInOwnList(target, targetList);
-    const after = scrollSnapshot(null, targetList);
+    const after = scrollSnapshot(null, targetList, tracked);
     const measuredTarget = measureTarget(target);
     if (!measuredTarget.contained) {
       return {
@@ -577,8 +627,13 @@ export function analysisPlacementDom(
     };
   }
 
+  // Resolve both lists before any setup. When the source and destination
+  // share one list (timeline reorders), the caller's explicit destination
+  // positioning is authoritative; revealing the source here would undo it.
   const sourceList = scrollportOf(card);
-  revealInOwnList(card, sourceList);
+  const targetList = scrollportOf(target);
+  const sharedList = sourceList !== null && sourceList === targetList;
+  if (!sharedList) revealInOwnList(card, sourceList);
 
   const measuredCard = measureCard(card);
   const measuredTarget = measureTarget(target);
@@ -605,12 +660,15 @@ export function analysisPlacementDom(
     };
   }
 
-  const workspaceMetrics = workspace ? metricsOf(workspace) : null;
-  if (
-    workspaceMetrics !== null &&
-    (workspaceMetrics.scrollHeight - workspaceMetrics.clientHeight > 1 ||
-      workspaceMetrics.scrollWidth - workspaceMetrics.clientWidth > 1)
-  ) {
+  const workspaceOverflows = (): boolean => {
+    if (!workspace) return false;
+    const metrics = metricsOf(workspace);
+    return (
+      metrics.scrollHeight - metrics.clientHeight > 1 ||
+      metrics.scrollWidth - metrics.clientWidth > 1
+    );
+  };
+  if (workspaceOverflows()) {
     return {
       kind: "drag",
       result: failure(
@@ -632,6 +690,11 @@ export function analysisPlacementDom(
         { measuredCard, measuredTarget },
       ),
     };
+  }
+
+  const tracked = scrollableAncestorsOf(card);
+  for (const ancestor of scrollableAncestorsOf(target)) {
+    if (!tracked.includes(ancestor)) tracked.push(ancestor);
   }
 
   const sourceCenter = centerOf(measuredCard.rect);
@@ -677,8 +740,7 @@ export function analysisPlacementDom(
     };
   }
 
-  const targetList = scrollportOf(target);
-  const beforePickup = scrollSnapshot(sourceList, targetList);
+  const beforePickup = scrollSnapshot(sourceList, targetList, tracked);
   const pointerId = 621;
   const pointerBase = {
     bubbles: true,
@@ -690,6 +752,13 @@ export function analysisPlacementDom(
   };
   const dispatch = (type: string, init: PointerEventInit) =>
     card.dispatchEvent(new PointerEvent(type, { ...pointerBase, ...init }));
+  const cancel = (point: { x: number; y: number }) =>
+    dispatch("pointercancel", {
+      button: 0,
+      buttons: 0,
+      clientX: point.x,
+      clientY: point.y,
+    });
 
   dispatch("pointerdown", {
     button: 0,
@@ -704,69 +773,111 @@ export function analysisPlacementDom(
     clientY: destinationCenter.y,
   });
 
-  const sourceAfterMove = topAt(sourceCenter.x, sourceCenter.y);
+  // The move highlights the active gutter/list through Svelte state, which can
+  // resize or scroll a pane after this turn. Let those DOM updates land before
+  // re-measuring the two ends and taking the pre-release offsets.
+  const settleAfterMove = () =>
+    new Promise<void>((resolve) => {
+      setTimeout(() => setTimeout(resolve, 0), 0);
+    });
+  await settleAfterMove();
+
+  const afterMoveCard = measureCard(card);
+  const afterMoveTarget = measureTarget(target);
+  const sourceAfterMoveCenter = centerOf(afterMoveCard.rect);
+  const destinationAfterMoveCenter = centerOf(afterMoveTarget.rect);
+  if (!afterMoveCard.contained) {
+    cancel(destinationAfterMoveCenter);
+    return {
+      kind: "drag",
+      result: failure(
+        "source-not-contained-after-move",
+        `analysis card ${cardId} became clipped after the pointer moved`,
+        "drag",
+        { measuredCard: afterMoveCard, measuredTarget: afterMoveTarget, hits },
+      ),
+    };
+  }
+  if (workspaceOverflows()) {
+    cancel(destinationAfterMoveCenter);
+    return {
+      kind: "drag",
+      result: failure(
+        "workspace-overflow-after-move",
+        "the Analysis workspace started scrolling after the pointer moved",
+        "drag",
+        { measuredCard: afterMoveCard, measuredTarget: afterMoveTarget, hits },
+      ),
+    };
+  }
+  if (!afterMoveTarget.contained) {
+    cancel(destinationAfterMoveCenter);
+    return {
+      kind: "drag",
+      result: failure(
+        "target-not-contained-after-move",
+        `drop target ${targetId} became clipped after the pointer moved`,
+        "drag",
+        { measuredCard: afterMoveCard, measuredTarget: afterMoveTarget, hits },
+      ),
+    };
+  }
+
+  const sourceAfterMove = topAt(
+    sourceAfterMoveCenter.x,
+    sourceAfterMoveCenter.y,
+  );
   hits.sourceAfterMove =
     sourceAfterMove !== null &&
     (sourceAfterMove === card || card.contains(sourceAfterMove))
       ? cardId
       : null;
   const destinationAfterMove = targetAt(
-    destinationCenter.x,
-    destinationCenter.y,
+    destinationAfterMoveCenter.x,
+    destinationAfterMoveCenter.y,
   );
   hits.destinationAfterMove = destinationAfterMove;
   if (sourceAfterMove === null || hits.sourceAfterMove !== cardId) {
-    dispatch("pointercancel", {
-      button: 0,
-      buttons: 0,
-      clientX: destinationCenter.x,
-      clientY: destinationCenter.y,
-    });
+    cancel(destinationAfterMoveCenter);
     return {
       kind: "drag",
       result: failure(
         "source-hit-after-move",
         `analysis card ${cardId} lost its center hit after the pointer moved`,
         "drag",
-        { measuredCard, measuredTarget, hits },
+        { measuredCard: afterMoveCard, measuredTarget: afterMoveTarget, hits },
       ),
     };
   }
   if (destinationAfterMove !== targetId) {
-    dispatch("pointercancel", {
-      button: 0,
-      buttons: 0,
-      clientX: destinationCenter.x,
-      clientY: destinationCenter.y,
-    });
+    cancel(destinationAfterMoveCenter);
     return {
       kind: "drag",
       result: failure(
         "target-hit-after-move",
         `drop target center resolves ${String(destinationAfterMove)} after the pointer moved, expected ${targetId}`,
         "drag",
-        { measuredCard, measuredTarget, hits },
+        {
+          measuredCard: afterMoveCard,
+          measuredTarget: afterMoveTarget,
+          hits,
+        },
       ),
     };
   }
 
-  const beforeRelease = scrollSnapshot(sourceList, targetList);
+  const beforeRelease = scrollSnapshot(sourceList, targetList, tracked);
   if (!sameSnapshot(beforePickup, beforeRelease)) {
-    dispatch("pointercancel", {
-      button: 0,
-      buttons: 0,
-      clientX: destinationCenter.x,
-      clientY: destinationCenter.y,
-    });
+    cancel(destinationAfterMoveCenter);
     return {
       kind: "drag",
       result: failure(
         "gesture-scroll",
-        "a pane moved between pickup and release",
+        "an enclosing scrollport moved between pickup and release",
         "drag",
         {
-          measuredCard,
-          measuredTarget,
+          measuredCard: afterMoveCard,
+          measuredTarget: afterMoveTarget,
           hits,
           scroll: { beforePickup, beforeRelease, afterRelease: beforeRelease },
         },
@@ -777,31 +888,17 @@ export function analysisPlacementDom(
   dispatch("pointerup", {
     button: 0,
     buttons: 0,
-    clientX: destinationCenter.x,
-    clientY: destinationCenter.y,
+    clientX: destinationAfterMoveCenter.x,
+    clientY: destinationAfterMoveCenter.y,
   });
-  const afterRelease = scrollSnapshot(sourceList, targetList);
-  const destinationAfterRelease = targetAt(
-    destinationCenter.x,
-    destinationCenter.y,
+
+  // Post-release focus scrolling may legitimately move the destination after a
+  // committed drop. Keep this hit as diagnostics only; the pre-release hit and
+  // the caller's authoritative draft assertion are the gate.
+  hits.destinationAfterRelease = targetAt(
+    destinationAfterMoveCenter.x,
+    destinationAfterMoveCenter.y,
   );
-  hits.destinationAfterRelease = destinationAfterRelease;
-  if (destinationAfterRelease !== targetId) {
-    return {
-      kind: "drag",
-      result: failure(
-        "target-hit-after-release",
-        `drop target center resolves ${String(destinationAfterRelease)} after release, expected ${targetId}`,
-        "drag",
-        {
-          measuredCard,
-          measuredTarget,
-          hits,
-          scroll: { beforePickup, beforeRelease, afterRelease },
-        },
-      ),
-    };
-  }
 
   return { kind: "drag", result: { ok: true } };
 }

@@ -2631,6 +2631,10 @@ async function drainOrganicRoute(
           break;
         case "analysis":
           if (!compactAnalysisFrame) {
+            // Arm the finally restore before the resize attempt: a window that
+            // moves and then fails to settle (or fails the exact-size assert)
+            // must still restore the ordinary journey viewport.
+            compactAnalysisFrame = true;
             await ensureMinimumWindowViewport();
             const viewport = await observedCssViewport();
             expect(viewport.width).toBe(MINIMUM_WINDOW.width);
@@ -2638,7 +2642,6 @@ async function drainOrganicRoute(
             console.log(
               `[ProductionJourney] analysis settled at measured ${viewport.width}x${viewport.height} CSS viewport`,
             );
-            compactAnalysisFrame = true;
           }
           await analysisStep(state);
           break;
