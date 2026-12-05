@@ -487,6 +487,20 @@ describe("ClassifyBoard", () => {
     expect(source).toContain("@media (max-width: 720px)");
   });
 
+  it("keeps group panels content-sized inside the bounded group list", () => {
+    const source = readFileSync(
+      resolve(import.meta.dirname!, "ClassifyBoard.svelte"),
+      "utf8",
+    );
+    const groupListRule = source.match(/\.group-list\s*\{([\s\S]*?)\}/)?.[1];
+    expect(groupListRule).toBeDefined();
+    // Overflow-hidden group panels have no automatic minimum height, so
+    // content-sized rows are required or a bounded list compresses and clips
+    // every panel instead of scrolling.
+    expect(groupListRule).toContain("grid-auto-rows: max-content;");
+    expect(groupListRule).toContain("align-content: start;");
+  });
+
   it("deselects a selected card on a second click", async () => {
     const user = userEvent.setup();
     renderBoard(boardWith());
