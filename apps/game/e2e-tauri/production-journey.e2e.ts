@@ -30,6 +30,7 @@ import {
   jumpToProductionScene,
   lastVisibleDialogueText,
   loadTitleSlot,
+  measureAnalysisBoard,
   MINIMUM_WINDOW,
   observedCssViewport,
   openGameMenu,
@@ -37,6 +38,7 @@ import {
   resetE2eStorage,
   returnToTitle,
   saveManualSlot,
+  scrollAnalysisBoardPool,
   seedStoryCleared,
   sendXvfbTrustedKey,
   setAcquisitionCompositorGate,
@@ -93,11 +95,17 @@ import {
   presentableRecords,
 } from "$lib/interrogation/presentation";
 import type {
+  AnalysisBoardView,
   CharacterView,
   GameStateView,
   HotspotView,
   TopicView,
 } from "$lib/state/types";
+import type {
+  AnalysisBoardGeometry,
+  AnalysisCardMeasurement,
+  AnalysisTargetMeasurement,
+} from "$lib/e2e/analysis-placement";
 
 /** Explore parked on a mapped wrapper's city map (HPA-601 §7 pending map). */
 function isPendingMapGate(state: GameStateView, wrapper: string): boolean {
@@ -2408,6 +2416,511 @@ const ANALYSIS_COMPACT_ARTIFACT_DIR =
     "hpa706-analysis-compact",
   );
 
+/**
+ * Every compact capture is measured evidence: the exact 800x600 CSS viewport
+ * and a workspace that never needs to scroll (only board-local lists may).
+ */
+function assertCompactAnalysisGeometry(
+  geometry: AnalysisBoardGeometry,
+  label: string,
+): void {
+  expect(geometry.viewport.width).toBe(MINIMUM_WINDOW.width);
+  expect(geometry.viewport.height).toBe(MINIMUM_WINDOW.height);
+  const workspace = geometry.workspace;
+  if (workspace === null) throw new Error(`${label}: workspace is missing`);
+  expect(workspace.scrollHeight).toBeLessThanOrEqual(
+    workspace.clientHeight + 1,
+  );
+  expect(workspace.scrollWidth).toBeLessThanOrEqual(workspace.clientWidth + 1);
+}
+
+/** The fixed classify dock is the only surface every people_board destination
+ * must keep visible; the shared group panel may scroll out of view. */
+function classifyDockTargets(
+  geometry: AnalysisBoardGeometry,
+): AnalysisTargetMeasurement[] {
+  return geometry.targets.filter((target) => target.dock);
+}
+
+function assertClassifyDockTargets(
+  geometry: AnalysisBoardGeometry,
+  label: string,
+  expectedCount: number,
+): void {
+  const docks = classifyDockTargets(geometry);
+  expect(docks).toHaveLength(expectedCount);
+  expect(new Set(docks.map((dock) => dock.id)).size).toBe(expectedCount);
+  for (const dock of docks) {
+    expect(dock.contained).toBe(true);
+    expect(dock.rect.width).toBeGreaterThan(0);
+    expect(dock.rect.height).toBeGreaterThan(0);
+  }
+}
+
+/** Cards still in the pending pool (not in a group/timeline list). */
+function pendingPoolCards(
+  geometry: AnalysisBoardGeometry,
+): AnalysisCardMeasurement[] {
+  return geometry.cards.filter(
+    (card) => card.scrollport?.element.includes("card-pool") ?? false,
+  );
+}
+
+/**
+ * Reachability of the first and last pending-pool cards: scroll the board's own
+ * pool (never the workspace) to each edge and require the edge card to be fully
+ * inside its scrollport, with no horizontal clipping for any pool card.
+ */
+async function assertPoolEdgeReachability(label: string): Promise<void> {
+  await scrollAnalysisBoardPool("top");
+  const atTop = await measureAnalysisBoard();
+  assertCompactAnalysisGeometry(atTop, `${label} pool top`);
+  const topCards = pendingPoolCards(atTop);
+  if (topCards.length === 0) throw new Error(`${label}: pending pool is empty`);
+  const first = topCards.reduce((left, right) =>
+    left.rect.top <= right.rect.top ? left : right,
+  );
+  expect(first.contained).toBe(true);
+
+  await scrollAnalysisBoardPool("bottom");
+  const atBottom = await measureAnalysisBoard();
+  assertCompactAnalysisGeometry(atBottom, `${label} pool bottom`);
+  const bottomCards = pendingPoolCards(atBottom);
+  if (bottomCards.length === 0) {
+    throw new Error(`${label}: pending pool is empty at its bottom edge`);
+  }
+  const last = bottomCards.reduce((left, right) =>
+    left.rect.top >= right.rect.top ? left : right,
+  );
+  expect(last.contained).toBe(true);
+  for (const card of bottomCards) {
+    expect(card.leftOverflow).toBeLessThanOrEqual(1);
+    expect(card.rightOverflow).toBeLessThanOrEqual(1);
+  }
+  await scrollAnalysisBoardPool("top");
+}
+
+function orderEndGutter(
+  geometry: AnalysisBoardGeometry,
+): AnalysisTargetMeasurement {
+  const gutter = geometry.targets.find((target) => target.id === "order:end");
+  if (gutter === undefined) {
+    throw new Error("pinned order:end gutter is missing from the order board");
+  }
+  return gutter;
+}
+
+type CompactRect = {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+};
+
+type CompactMessageArea = CompactRect & {
+  clientHeight: number;
+  scrollHeight: number;
+  textLength: number;
+};
+
+type CompactFocusGeometry = CompactRect & {
+  focusKey: string | null;
+  focusVisible: boolean;
+  outlineStyle: string;
+  outlineWidth: string;
+};
+
+type CompactAnalysisFooterGeometry = {
+  viewport: { width: number; height: number };
+  feedback: CompactMessageArea | null;
+  hint: CompactMessageArea | null;
+  footer: CompactRect | null;
+  dock: CompactRect | null;
+  pool: CompactRect | null;
+  groupList: CompactRect | null;
+  activeFocus: CompactFocusGeometry | null;
+  workspace: {
+    scrollTop: number;
+    scrollLeft: number;
+    clientHeight: number;
+    scrollHeight: number;
+    clientWidth: number;
+    scrollWidth: number;
+  } | null;
+};
+
+/**
+ * One packaged probe of the populated people_board with rejected feedback and
+ * an open hint: message areas, footer, fixed dock, both board panes and the
+ * focused control. Text lengths and scroll heights prove the capped message
+ * boxes still expose their full authored text (internal scroll, no truncation).
+ */
+async function probeCompactAnalysisFooter(): Promise<CompactAnalysisFooterGeometry> {
+  return browser.execute(() => {
+    const rectOf = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      return {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height,
+      };
+    };
+    const messageArea = (selector: string) => {
+      const element = document.querySelector<HTMLElement>(selector);
+      if (element === null) return null;
+      return {
+        ...rectOf(element),
+        clientHeight: element.clientHeight,
+        scrollHeight: element.scrollHeight,
+        textLength: (element.textContent ?? "").trim().length,
+      };
+    };
+    const elementRect = (selector: string) => {
+      const element = document.querySelector(selector);
+      return element === null ? null : rectOf(element);
+    };
+    const active =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const workspace = document.querySelector<HTMLElement>(
+      "[data-analysis-workspace]",
+    );
+    return {
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      feedback: messageArea(".workbench-footer .feedback.rejected"),
+      hint: messageArea(".workbench-footer .board-hint"),
+      footer: elementRect(".workbench-footer"),
+      dock: elementRect(".classify-board .dock"),
+      pool: elementRect(".classify-board .card-pool"),
+      groupList: elementRect(".classify-board .group-list"),
+      activeFocus:
+        active === null
+          ? null
+          : {
+              ...rectOf(active),
+              focusKey: active.getAttribute("data-analysis-focus-key"),
+              focusVisible: active.matches(":focus-visible"),
+              outlineStyle: getComputedStyle(active).outlineStyle,
+              outlineWidth: getComputedStyle(active).outlineWidth,
+            },
+      workspace:
+        workspace === null
+          ? null
+          : {
+              scrollTop: workspace.scrollTop,
+              scrollLeft: workspace.scrollLeft,
+              clientHeight: workspace.clientHeight,
+              scrollHeight: workspace.scrollHeight,
+              clientWidth: workspace.clientWidth,
+              scrollWidth: workspace.scrollWidth,
+            },
+    };
+  });
+}
+
+function expectRectInsideViewport(
+  rect: CompactRect | null,
+  viewport: { width: number; height: number },
+  label: string,
+): CompactRect {
+  if (rect === null) throw new Error(`${label}: element is missing`);
+  expect(rect.left).toBeGreaterThanOrEqual(-1);
+  expect(rect.top).toBeGreaterThanOrEqual(-1);
+  expect(rect.right).toBeLessThanOrEqual(viewport.width + 1);
+  expect(rect.bottom).toBeLessThanOrEqual(viewport.height + 1);
+  expect(rect.width).toBeGreaterThan(0);
+  expect(rect.height).toBeGreaterThan(0);
+  return rect;
+}
+
+/**
+ * Verify the focused element is actually on screen and that moving focus never
+ * scrolls the shared workspace. The focus ring itself is keyboard-modality CSS
+ * covered by component tests; the packaged fact asserted here is DOM focus
+ * geometry (no synthetic event is claimed as trusted native traversal).
+ */
+function expectFocusedControlVisible(
+  probe: CompactAnalysisFooterGeometry,
+  expectedFocusKey: string,
+  label: string,
+): CompactFocusGeometry {
+  if (probe.workspace === null) throw new Error(`${label}: workspace missing`);
+  expect(probe.workspace.scrollHeight).toBeLessThanOrEqual(
+    probe.workspace.clientHeight + 1,
+  );
+  expect(probe.workspace.scrollTop).toBe(0);
+  expect(probe.workspace.scrollLeft).toBe(0);
+  const focused = probe.activeFocus;
+  if (focused === null) throw new Error(`${label}: no focused element`);
+  expect(focused.focusKey).toBe(expectedFocusKey);
+  expectRectInsideViewport(focused, probe.viewport, `${label} focused control`);
+  console.log(
+    `[AnalysisCompact] ${label}: focus ${expectedFocusKey} visible=${focused.focusVisible} outline=${focused.outlineStyle} ${focused.outlineWidth}`,
+  );
+  return focused;
+}
+
+/**
+ * people_board acceptance at measured 800x600 inside the existing journey
+ * step: every dock destination stays visible in the first and populated
+ * drafts, the pool's first/last cards stay reachable, one wrong complete
+ * submission is rejected, the open hint keeps both message areas readable
+ * without displacing the dock/panes/footer, then the card is corrected and the
+ * board submitted. Reuses the shared drag helper for every placement.
+ */
+async function runPeopleBoardAcceptance(
+  board: Extract<AnalysisBoardView, { kind: "classify" }>,
+  solution: Extract<AnalysisSolution, { kind: "classify" }>,
+  captureBaseline: (draftState: string) => Promise<AnalysisBoardGeometry>,
+): Promise<void> {
+  const expectedDockCount = board.groups.length;
+  const empty = await captureBaseline("empty");
+  assertCompactAnalysisGeometry(empty, "people_board empty");
+  assertClassifyDockTargets(empty, "people_board empty", expectedDockCount);
+  await assertPoolEdgeReachability("people_board empty");
+
+  const entries = Object.entries(solution.groupByCard);
+  const wrongCardId = "saegusa_window";
+  const wrongGroupId = "entry_and_control";
+  const wrongGroup = board.groups.find((group) => group.id === wrongGroupId);
+  if (wrongGroup === undefined) {
+    throw new Error("people_board wrong-assignment group is missing");
+  }
+  const correctEntry = entries.find(([cardId]) => cardId === wrongCardId);
+  if (correctEntry === undefined) {
+    throw new Error(`people_board has no card ${wrongCardId}`);
+  }
+  const correctEntries = entries.filter(([cardId]) => cardId !== wrongCardId);
+  // Start with the last authored pool card so the deepest card is proven
+  // reachable while the pool is still full.
+  const orderedEntries = [
+    ...correctEntries.slice(-1),
+    ...correctEntries.slice(0, -1),
+  ];
+  const expected: Record<string, string> = {};
+  let partialCaptured = false;
+  for (const [cardId, groupId] of orderedEntries) {
+    await dragAnalysisCardSynthetic(cardId, `classify:group:${groupId}`);
+    expected[cardId] = groupId;
+    await waitForPackagedGameState(
+      (next) =>
+        analysisDraftIs(next, board.id, {
+          kind: "classify",
+          groupByCard: { ...expected },
+        }),
+      30000,
+      `people_board card ${cardId} did not land in ${groupId}`,
+    );
+    if (!partialCaptured) {
+      partialCaptured = true;
+      await captureBaseline("partial");
+    }
+  }
+
+  const populated = await measureAnalysisBoard();
+  assertCompactAnalysisGeometry(populated, "people_board populated");
+  assertClassifyDockTargets(
+    populated,
+    "people_board populated",
+    expectedDockCount,
+  );
+  await assertPoolEdgeReachability("people_board populated");
+
+  await dragAnalysisCardSynthetic(
+    wrongCardId,
+    `classify:group:${wrongGroupId}`,
+  );
+  const wrongDraft = { ...expected, [wrongCardId]: wrongGroupId };
+  await waitForPackagedGameState(
+    (next) =>
+      analysisDraftIs(next, board.id, {
+        kind: "classify",
+        groupByCard: wrongDraft,
+      }),
+    30000,
+    "people_board wrong draft was not committed",
+  );
+  await captureBaseline("wrong-complete");
+
+  const beforeSubmit = await probeCompactAnalysisFooter();
+  if (beforeSubmit.workspace === null) {
+    throw new Error("people_board submit probe has no workspace");
+  }
+  await clickButton("比對推論");
+  await waitForPackagedGameState(
+    (next) => {
+      if (next.scene.kind !== "analysis") return false;
+      const current = next.scene.visibleBoards.find(
+        (candidate) => candidate.id === board.id,
+      );
+      return (
+        current !== undefined &&
+        !current.completed &&
+        current.feedback?.state === "incorrect"
+      );
+    },
+    30000,
+    "people_board did not reject the intentionally wrong submission",
+  );
+  // Re-read the authoritative board: rejection keeps the exact wrong draft.
+  const rejected = await getPackagedGameState();
+  const rejectedBoard =
+    rejected.scene.kind === "analysis"
+      ? rejected.scene.visibleBoards.find(
+          (candidate) => candidate.id === board.id,
+        )
+      : undefined;
+  if (rejectedBoard === undefined) {
+    throw new Error("people_board disappeared after rejection");
+  }
+  expect(rejectedBoard.completed).toBe(false);
+  expect(rejectedBoard.draft).toEqual({
+    kind: "classify",
+    groupByCard: wrongDraft,
+  });
+  expect(rejectedBoard.feedback?.state).toBe("incorrect");
+  await browser.waitUntil(
+    async () =>
+      browser.execute(
+        () =>
+          document.activeElement?.getAttribute("data-analysis-focus-key") ===
+          "feedback",
+      ),
+    {
+      timeout: 10000,
+      interval: 100,
+      timeoutMsg: "rejected people_board did not focus its feedback area",
+    },
+  );
+  const rejectedProbe = await probeCompactAnalysisFooter();
+  expectFocusedControlVisible(
+    rejectedProbe,
+    "feedback",
+    "people_board rejected",
+  );
+  expect(rejectedProbe.workspace?.scrollTop).toBe(
+    beforeSubmit.workspace.scrollTop,
+  );
+  expect(rejectedProbe.workspace?.scrollLeft).toBe(
+    beforeSubmit.workspace.scrollLeft,
+  );
+
+  await clickButton("顯示提示");
+  await browser.waitUntil(
+    async () =>
+      browser.execute(() => {
+        const hint = document.querySelector(".workbench-footer .board-hint");
+        return (
+          hint !== null &&
+          document.activeElement?.getAttribute("data-analysis-focus-key") ===
+            "hint"
+        );
+      }),
+    {
+      timeout: 10000,
+      interval: 100,
+      timeoutMsg: "people_board hint did not open with its toggle focused",
+    },
+  );
+  const withHint = await probeCompactAnalysisFooter();
+  const hintFocus = expectFocusedControlVisible(
+    withHint,
+    "hint",
+    "people_board hint open",
+  );
+  expect(hintFocus.top).toBeGreaterThan(0);
+  const footer = expectRectInsideViewport(
+    withHint.footer,
+    withHint.viewport,
+    "people_board footer",
+  );
+  const feedback = withHint.feedback;
+  const hint = withHint.hint;
+  if (feedback === null || hint === null) {
+    throw new Error("people_board rejection feedback or hint is missing");
+  }
+  expectRectInsideViewport(
+    feedback,
+    withHint.viewport,
+    "people_board feedback",
+  );
+  expectRectInsideViewport(hint, withHint.viewport, "people_board hint");
+  expect(feedback.textLength).toBeGreaterThan(0);
+  expect(hint.textLength).toBeGreaterThan(0);
+  expect(feedback.clientHeight).toBeGreaterThan(0);
+  expect(hint.clientHeight).toBeGreaterThan(0);
+  // Full text stays available through each box's own vertical scroll.
+  expect(feedback.scrollHeight).toBeGreaterThanOrEqual(feedback.clientHeight);
+  expect(hint.scrollHeight).toBeGreaterThanOrEqual(hint.clientHeight);
+  const dock = expectRectInsideViewport(
+    withHint.dock,
+    withHint.viewport,
+    "people_board dock",
+  );
+  const poolRect = expectRectInsideViewport(
+    withHint.pool,
+    withHint.viewport,
+    "people_board pool",
+  );
+  const groupListRect = expectRectInsideViewport(
+    withHint.groupList,
+    withHint.viewport,
+    "people_board group list",
+  );
+  console.log(
+    `[AnalysisCompact] people_board feedback-hint: feedback ${feedback.clientHeight}/${feedback.scrollHeight}px (${feedback.textLength} chars), hint ${hint.clientHeight}/${hint.scrollHeight}px (${hint.textLength} chars), dock ${dock.height}px, pool ${poolRect.height}px, group-list ${groupListRect.height}px, footer ${footer.height}px, focusVisible=${hintFocus.focusVisible} outline=${hintFocus.outlineStyle} ${hintFocus.outlineWidth}`,
+  );
+  // The message areas sit in the footer and never push it or the dock out.
+  expect(feedback.top).toBeGreaterThanOrEqual(footer.top - 1);
+  expect(hint.bottom).toBeLessThanOrEqual(footer.bottom + 1);
+  expect(dock.bottom).toBeLessThanOrEqual(footer.top + 1);
+  expect(withHint.workspace?.scrollTop).toBe(beforeSubmit.workspace.scrollTop);
+
+  const withHintGeometry = await captureBaseline("feedback-hint");
+  assertCompactAnalysisGeometry(withHintGeometry, "people_board feedback-hint");
+  assertClassifyDockTargets(
+    withHintGeometry,
+    "people_board feedback-hint",
+    expectedDockCount,
+  );
+
+  await dragAnalysisCardSynthetic(
+    wrongCardId,
+    `classify:group:${correctEntry[1]}`,
+  );
+  expected[wrongCardId] = correctEntry[1];
+  await waitForPackagedGameState(
+    (next) =>
+      analysisDraftIs(next, board.id, {
+        kind: "classify",
+        groupByCard: { ...expected },
+      }),
+    30000,
+    "people_board correction was not committed",
+  );
+  await captureBaseline("corrected");
+  await clickButton("比對推論");
+  await waitForPackagedGameState(
+    (next) => {
+      if (next.scene.kind !== "analysis" || next.mode.type !== "dialogue") {
+        return false;
+      }
+      const current = next.scene.visibleBoards.find(
+        (candidate) => candidate.id === board.id,
+      );
+      return current?.completed === true;
+    },
+    30000,
+    "people_board did not complete after the corrected submission",
+  );
+}
+
 /** One analysis interaction: place the next pending card, or submit. */
 async function analysisStep(state: GameStateView): Promise<void> {
   const { scene, mode } = state;
@@ -2428,7 +2941,17 @@ async function analysisStep(state: GameStateView): Promise<void> {
     captureAnalysisBoardBaseline(
       `analysis-${scene.id}-${board.id}-${draftState}`,
       ANALYSIS_COMPACT_ARTIFACT_DIR,
+      MINIMUM_WINDOW,
     );
+
+  if (board.id === "people_board") {
+    if (board.kind !== "classify" || solution.kind !== "classify") {
+      throw new Error("people_board is not an editable classify board");
+    }
+    await runPeopleBoardAcceptance(board, solution, captureBaseline);
+    return;
+  }
+
   const draftSize =
     board.draft.kind === "classify"
       ? Object.keys(board.draft.groupByCard).length
@@ -2449,6 +2972,11 @@ async function analysisStep(state: GameStateView): Promise<void> {
     if (board.kind !== "classify" || board.draft.kind !== "classify") {
       throw new Error(`${board.id} is not an editable classify board`);
     }
+    assertClassifyDockTargets(
+      await measureAnalysisBoard(),
+      `${board.id} first draft`,
+      board.groups.length,
+    );
     for (const [cardId, groupId] of Object.entries(solution.groupByCard)) {
       if (board.draft.groupByCard[cardId] === groupId) continue;
       await dragAnalysisCardSynthetic(cardId, `classify:group:${groupId}`);
@@ -2471,13 +2999,39 @@ async function analysisStep(state: GameStateView): Promise<void> {
     if (board.kind !== "order" || board.draft.kind !== "order") {
       throw new Error(`${board.id} is not an editable order board`);
     }
+    // The two largest order boards prove the pinned end gutter's packaged
+    // geometry: idle height before/after placements and the same height while
+    // the drag preview is active.
+    const measureGutter =
+      board.id === "local_event_sequence" || board.id === "route_board";
+    let gutterIdleHeight: number | null = null;
+    if (measureGutter) {
+      const before = await measureAnalysisBoard();
+      assertCompactAnalysisGeometry(before, `${board.id} pre-placement`);
+      const gutter = orderEndGutter(before);
+      expect(gutter.contained).toBe(true);
+      gutterIdleHeight = gutter.rect.height;
+      expect(gutterIdleHeight).toBeGreaterThan(0);
+      if (board.id === "local_event_sequence") {
+        expect(board.fixedAnchors).toEqual([
+          { cardId: "event_1841", position: 1 },
+        ]);
+      }
+    }
     const fixed = new Set(board.fixedAnchors.map((anchor) => anchor.cardId));
     const movable = solution.cardIds.filter((cardId) => !fixed.has(cardId));
     const expectedPrefix = solution.cardIds.filter((cardId) =>
       fixed.has(cardId),
     );
     for (const cardId of movable) {
-      await dragAnalysisCardSynthetic(cardId, "order:end");
+      const drag = await dragAnalysisCardSynthetic(cardId, "order:end");
+      if (gutterIdleHeight !== null) {
+        expect(drag.targetHeight.idle).toBeCloseTo(gutterIdleHeight, 1);
+        expect(drag.targetHeight.active).toBeCloseTo(gutterIdleHeight, 1);
+        console.log(
+          `[AnalysisCompact] ${board.id} end gutter: idle ${gutterIdleHeight}px, drag-active ${drag.targetHeight.active}px`,
+        );
+      }
       expectedPrefix.push(cardId);
       await waitForPackagedGameState(
         (next) =>
@@ -2489,6 +3043,16 @@ async function analysisStep(state: GameStateView): Promise<void> {
         `order draft did not become ${JSON.stringify(expectedPrefix)}`,
       );
       await capturePartialOnce();
+    }
+    if (gutterIdleHeight !== null) {
+      const after = await measureAnalysisBoard();
+      assertCompactAnalysisGeometry(after, `${board.id} post-placement`);
+      const gutter = orderEndGutter(after);
+      expect(gutter.contained).toBe(true);
+      expect(gutter.rect.height).toBeCloseTo(gutterIdleHeight, 1);
+      console.log(
+        `[AnalysisCompact] ${board.id} end gutter: pre-placement ${gutterIdleHeight}px, final ${gutter.rect.height}px, contained=${gutter.contained}`,
+      );
     }
   } else {
     if (board.kind !== "threshold" || board.draft.kind !== "threshold") {

@@ -188,7 +188,10 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
 
     expect(result.kind).toBe("drag");
     if (result.kind !== "drag") return;
-    expect(result.result).toEqual({ ok: true });
+    expect(result.result).toEqual({
+      ok: true,
+      targetHeight: { idle: 32, active: 32 },
+    });
     expect(events).toEqual(["down", "move", "up"]);
     expect(SCROLLED).toHaveLength(0);
   });
@@ -279,7 +282,10 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
 
     expect(result.kind).toBe("drag");
     if (result.kind !== "drag") return;
-    expect(result.result).toEqual({ ok: true });
+    expect(result.result).toEqual({
+      ok: true,
+      targetHeight: { idle: 60, active: 60 },
+    });
   });
 
   it("scrolls only the source card's list and leaves the destination list alone", async () => {
@@ -345,7 +351,10 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
 
     expect(result.kind).toBe("drag");
     if (result.kind !== "drag") return;
-    expect(result.result).toEqual({ ok: true });
+    expect(result.result).toEqual({
+      ok: true,
+      targetHeight: { idle: 32, active: 32 },
+    });
     expect(poolScrollTop).toBe(180);
     expect(destinationScrollTop).toBe(25);
     expect(workspace.scrollTop).toBe(0);
@@ -481,9 +490,87 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
 
     expect(result.kind).toBe("drag");
     if (result.kind !== "drag") return;
-    expect(result.result).toEqual({ ok: true });
+    expect(result.result).toEqual({
+      ok: true,
+      targetHeight: { idle: 32, active: 32 },
+    });
     expect(listScrollTop).toBe(24);
     expect(SCROLLED).toHaveLength(0);
+  });
+
+  it("reserves active-gutter growth for a shared-list source on position", async () => {
+    document.body.innerHTML = `
+      <div data-analysis-workspace>
+        <div class="order-board">
+          <section class="timeline-panel">
+            <div class="timeline-scroll">
+              <div data-analysis-drop-target="order:before:event_3"></div>
+              <article class="analysis-card" data-analysis-card-id="event_3">card</article>
+            </div>
+          </section>
+        </div>
+      </div>
+    `;
+    const workspace = document.querySelector<HTMLElement>(
+      "[data-analysis-workspace]",
+    );
+    const list = document.querySelector<HTMLElement>(".timeline-scroll");
+    const target = document.querySelector<HTMLElement>(
+      '[data-analysis-drop-target="order:before:event_3"]',
+    );
+    const card = document.querySelector<HTMLElement>(
+      '[data-analysis-card-id="event_3"]',
+    );
+    if (!workspace || !list || !target || !card) {
+      throw new Error("shared-list position fixture is incomplete");
+    }
+    setRect(workspace, { left: 0, top: 0, width: 1024, height: 768 });
+    setMetrics(workspace, {
+      clientWidth: 1024,
+      clientHeight: 768,
+      scrollWidth: 1024,
+      scrollHeight: 768,
+    });
+    list.style.overflowX = "hidden";
+    list.style.overflowY = "auto";
+    setRect(list, { left: 100, top: 100, width: 300, height: 300 });
+    setMetrics(list, {
+      clientWidth: 300,
+      clientHeight: 300,
+      scrollWidth: 300,
+      scrollHeight: 500,
+    });
+    let listScrollTop = 0;
+    Object.defineProperty(list, "scrollTop", {
+      configurable: true,
+      get: () => listScrollTop,
+      set: (value: number) => {
+        listScrollTop = value;
+        // Both children live in the scrolled content.
+        setRect(target, {
+          left: 110,
+          top: 350 - value,
+          width: 280,
+          height: 32,
+        });
+        setRect(card, { left: 110, top: 370 - value, width: 280, height: 80 });
+      },
+    });
+    setRect(target, { left: 110, top: 350, width: 280, height: 32 });
+    setRect(card, { left: 110, top: 370, width: 280, height: 80 });
+
+    const result = await analysisPlacementDom(
+      "position",
+      "event_3",
+      "order:before:event_3",
+    );
+
+    expect(result.kind).toBe("position");
+    if (result.kind !== "position") return;
+    expect(result.result).toEqual({ ok: true });
+    // Source bottom 450 + 24px reservation must fit the 400px list bottom.
+    expect(listScrollTop).toBe(74);
+    expect(workspace.scrollTop).toBe(0);
   });
 
   it("does not fail a valid drop when focus scrolling moves the target after release", async () => {
@@ -507,7 +594,10 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
     expect(postRelease).toBe(true);
     expect(result.kind).toBe("drag");
     if (result.kind !== "drag") return;
-    expect(result.result).toEqual({ ok: true });
+    expect(result.result).toEqual({
+      ok: true,
+      targetHeight: { idle: 32, active: 32 },
+    });
   });
 
   it("catches a queued scroll on a hidden ancestor that had no range at pickup", async () => {
@@ -649,7 +739,10 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
 
     expect(result.kind).toBe("drag");
     if (result.kind !== "drag") return;
-    expect(result.result).toEqual({ ok: true });
+    expect(result.result).toEqual({
+      ok: true,
+      targetHeight: { idle: 32, active: 32 },
+    });
   });
 
   it("cancels the gesture when a required render frame never runs", async () => {
