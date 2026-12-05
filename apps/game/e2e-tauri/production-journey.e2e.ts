@@ -7,6 +7,7 @@ import {
   assertInspectedImage,
   assertScreenshotRegionPainted,
   assertSafeXvfbDisplay,
+  captureAnalysisBoardBaseline,
   captureImageFailureDiagnostics,
   clickButton,
   clickSoleMapDestination,
@@ -14,6 +15,7 @@ import {
   collectKagamiSummaryEvidence,
   completeP1PracticeTutorial,
   drainDialogueFast,
+  dragAnalysisCardSynthetic,
   e2eXvfbTrustedKeysEnabled,
   elementExists,
   enabledMapDestinationIds,
@@ -2360,143 +2362,6 @@ async function interrogationStep(state: GameStateView): Promise<void> {
   );
 }
 
-// B4 selected this one synthetic PointerEvent transport for packaged WebKit
-// (shared with analysis-beat85): board placement listens to pointer events,
-// not clicks, and resolves the destination via elementsFromPoint.
-async function dragAnalysisCard(
-  cardId: string,
-  targetId: string,
-): Promise<void> {
-  const result = await browser.execute(
-    (
-      selectedCardId: string,
-      selectedTargetId: string,
-    ): {
-      dispatched: boolean;
-      cardFound: boolean;
-      targetFound: boolean;
-      cardDisabled: boolean;
-      moveHit: string | null;
-      upHit: string | null;
-      targetStack: string[];
-    } => {
-      const card = document.querySelector<HTMLElement>(
-        `[data-analysis-card-id="${selectedCardId}"]`,
-      );
-      const target = document.querySelector<HTMLElement>(
-        `[data-analysis-drop-target="${selectedTargetId}"]`,
-      );
-      if (!card || !target) {
-        return {
-          dispatched: false,
-          cardFound: card !== null,
-          targetFound: target !== null,
-          cardDisabled: false,
-          moveHit: null,
-          upHit: null,
-          targetStack: [],
-        };
-      }
-
-      // Keep the synthetic destination inside the viewport so the production
-      // elementsFromPoint() resolver sees the same target on every board.
-      target.scrollIntoView({ block: "center", inline: "center" });
-
-      const center = (element: HTMLElement) => {
-        const rect = element.getBoundingClientRect();
-        return {
-          x: Math.round(rect.left + rect.width / 2),
-          y: Math.round(rect.top + rect.height / 2),
-        };
-      };
-      const source = center(card);
-      const destination = center(target);
-      const pointerId = 621;
-      const dispatch = (type: string, init: PointerEventInit) =>
-        card.dispatchEvent(new PointerEvent(type, init));
-
-      dispatch("pointerdown", {
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-        pointerId,
-        pointerType: "mouse",
-        isPrimary: true,
-        button: 0,
-        buttons: 1,
-        clientX: source.x,
-        clientY: source.y,
-      });
-      dispatch("pointermove", {
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-        pointerId,
-        pointerType: "mouse",
-        isPrimary: true,
-        button: -1,
-        buttons: 1,
-        clientX: destination.x,
-        clientY: destination.y,
-      });
-      const moveHit =
-        document
-          .elementsFromPoint?.(destination.x, destination.y)
-          ?.map((element) => element.closest("[data-analysis-drop-target]"))
-          .find(Boolean)?.textContent ?? null;
-      dispatch("pointerup", {
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-        pointerId,
-        pointerType: "mouse",
-        isPrimary: true,
-        button: 0,
-        buttons: 0,
-        clientX: destination.x,
-        clientY: destination.y,
-      });
-      const stack = document
-        .elementsFromPoint?.(destination.x, destination.y)
-        ?.slice(0, 4)
-        .map(
-          (element) =>
-            `${element.tagName.toLowerCase()}${
-              element.className && typeof element.className === "string"
-                ? `.${element.className.split(" ").join(".")}`
-                : ""
-            }`,
-        );
-      return {
-        dispatched: true,
-        cardFound: true,
-        targetFound: true,
-        cardDisabled: card instanceof HTMLButtonElement ? card.disabled : false,
-        moveHit: (moveHit ?? "").trim().slice(0, 60) || null,
-        upHit:
-          document
-            .elementsFromPoint?.(destination.x, destination.y)
-            ?.map((element) => element.closest("[data-analysis-drop-target]"))
-            .find(Boolean)
-            ?.getAttribute("data-analysis-drop-target") ?? null,
-        targetStack: stack ?? [],
-      };
-    },
-    cardId,
-    targetId,
-  );
-  if (!result.dispatched || !result.cardFound || !result.targetFound) {
-    throw new Error(
-      `analysis drag hooks missing for ${cardId} -> ${targetId}: ${JSON.stringify(result)}`,
-    );
-  }
-  if (result.upHit !== targetId) {
-    throw new Error(
-      `analysis drag for ${cardId} -> ${targetId} did not resolve the drop target: ${JSON.stringify(result)}`,
-    );
-  }
-}
-
 /**
  * Semantic draft match: classify/threshold records serialize from the engine
  * in arbitrary key/click order, so compare entry-wise; order boards compare
@@ -2533,6 +2398,16 @@ function analysisDraftIs(
   return false;
 }
 
+/** HPA-706 compact baseline geometry/screenshots from the existing journey. */
+const ANALYSIS_COMPACT_ARTIFACT_DIR =
+  process.env.LYRA_E2E_OUTPUT_DIR ??
+  path.join(
+    process.cwd(),
+    "e2e-artifacts",
+    "save-e2e",
+    "hpa706-analysis-compact",
+  );
+
 /** One analysis interaction: place the next pending card, or submit. */
 async function analysisStep(state: GameStateView): Promise<void> {
   const { scene, mode } = state;
@@ -2549,6 +2424,26 @@ async function analysisStep(state: GameStateView): Promise<void> {
   if (!solution) {
     throw new Error(`no authored solution for ${scene.id}/${board.id}`);
   }
+  const captureBaseline = (draftState: string) =>
+    captureAnalysisBoardBaseline(
+      `analysis-${scene.id}-${board.id}-${draftState}`,
+      ANALYSIS_COMPACT_ARTIFACT_DIR,
+    );
+  const draftSize =
+    board.draft.kind === "classify"
+      ? Object.keys(board.draft.groupByCard).length
+      : board.draft.kind === "order"
+        ? board.draft.cardIds.length
+        : board.draft.kind === "threshold"
+          ? board.draft.selectedCardIds.length
+          : 0;
+  if (draftSize === 0) await captureBaseline("empty");
+  let partialCaptured = false;
+  const capturePartialOnce = async () => {
+    if (partialCaptured) return;
+    partialCaptured = true;
+    await captureBaseline("partial");
+  };
 
   if (solution.kind === "classify") {
     if (board.kind !== "classify" || board.draft.kind !== "classify") {
@@ -2556,7 +2451,7 @@ async function analysisStep(state: GameStateView): Promise<void> {
     }
     for (const [cardId, groupId] of Object.entries(solution.groupByCard)) {
       if (board.draft.groupByCard[cardId] === groupId) continue;
-      await dragAnalysisCard(cardId, `classify:group:${groupId}`);
+      await dragAnalysisCardSynthetic(cardId, `classify:group:${groupId}`);
       await waitForPackagedGameState(
         (next) => {
           if (next.scene.kind !== "analysis") return false;
@@ -2570,6 +2465,7 @@ async function analysisStep(state: GameStateView): Promise<void> {
         30000,
         `classify card ${cardId} did not land in ${groupId}`,
       );
+      await capturePartialOnce();
     }
   } else if (solution.kind === "order") {
     if (board.kind !== "order" || board.draft.kind !== "order") {
@@ -2581,7 +2477,7 @@ async function analysisStep(state: GameStateView): Promise<void> {
       fixed.has(cardId),
     );
     for (const cardId of movable) {
-      await dragAnalysisCard(cardId, "order:end");
+      await dragAnalysisCardSynthetic(cardId, "order:end");
       expectedPrefix.push(cardId);
       await waitForPackagedGameState(
         (next) =>
@@ -2592,6 +2488,7 @@ async function analysisStep(state: GameStateView): Promise<void> {
         30000,
         `order draft did not become ${JSON.stringify(expectedPrefix)}`,
       );
+      await capturePartialOnce();
     }
   } else {
     if (board.kind !== "threshold" || board.draft.kind !== "threshold") {
@@ -2626,6 +2523,7 @@ async function analysisStep(state: GameStateView): Promise<void> {
     30000,
     `${board.id} draft never matched its authored solution`,
   );
+  await captureBaseline("populated");
   await clickButton("比對推論");
 }
 
@@ -2633,6 +2531,12 @@ async function analysisStep(state: GameStateView): Promise<void> {
  * Drain the normal route with one authored interaction per step until `stop`.
  * The dialogue path reuses the battle-tested map-aware drain; explore,
  * interrogation, and analysis scenes dispatch on their authored controls.
+ *
+ * HPA-706: the analysis scenes run at the measured 800x600 minimum viewport
+ * (the packaged default/minimum window), while every other segment keeps the
+ * ordinary Case File viewport. Resizing happens once on entering analysis and
+ * once on leaving it — never per card or during a gesture — and a finally path
+ * restores the journey viewport even when the baseline gate fails.
  */
 const ORGANIC_ROUTE_CAP = 400;
 
@@ -2641,90 +2545,134 @@ async function drainOrganicRoute(
   stopLabel: string,
 ): Promise<void> {
   let lastLoggedScene = "";
-  for (let step = 0; step < ORGANIC_ROUTE_CAP; step += 1) {
-    const state = await getPackagedGameState();
-    if (stop(state)) return;
-    // Surface drain progress in CI: log scene transitions and every 25 steps
-    // so a timeout shows exactly where the route stalled instead of a silent
-    // 15-minute gap. console.log reaches the WDIO job log (see [CaseFileE2E]
-    // viewport log).
-    const sceneTag = `${state.scene.id}/${state.mode.type}`;
-    if (sceneTag !== lastLoggedScene) {
-      console.log(
-        `[ProductionJourney] drain step ${step}: ${sceneTag} (-> ${stopLabel})`,
-      );
-      lastLoggedScene = sceneTag;
-    } else if (step % 25 === 0 && step > 0) {
-      console.log(
-        `[ProductionJourney] drain step ${step}: still ${sceneTag} (-> ${stopLabel})`,
-      );
-    }
-    if (state.pendingAcquisition) {
-      // Evidence popups overlay the scene; plain and JS clicks punch through,
-      // but pointer-simulated drops (analysis boards) hit-test through the
-      // overlay, so each card must be acknowledged before other interactions.
-      await acknowledgeAcquisitionDomFirst(state.pendingAcquisition);
-      continue;
-    }
-    switch (state.mode.type) {
-      case "dialogue":
-        if (
-          state.chapter.id === "chapter_2" &&
-          state.scene.id === "interrogation_scene_19" &&
-          !compactEvidence.saegusa &&
-          state.mode.crossExamLineId === null
-        ) {
-          if (await captureCompactSaegusaSpeaking(state)) continue;
-          if (compactEvidence.saegusaScans < 3) {
-            await scanForSaegusaLine(stop);
-            continue;
+  let compactAnalysisFrame = false;
+  let stopped = false;
+  let pendingError: unknown;
+  let restoreError: unknown;
+  try {
+    for (let step = 0; step < ORGANIC_ROUTE_CAP; step += 1) {
+      const state = await getPackagedGameState();
+      if (stop(state)) {
+        stopped = true;
+        break;
+      }
+      if (compactAnalysisFrame && state.mode.type !== "analysis") {
+        await ensureCaseFileViewport();
+        compactAnalysisFrame = false;
+      }
+      // Surface drain progress in CI: log scene transitions and every 25 steps
+      // so a timeout shows exactly where the route stalled instead of a silent
+      // 15-minute gap. console.log reaches the WDIO job log (see [CaseFileE2E]
+      // viewport log).
+      const sceneTag = `${state.scene.id}/${state.mode.type}`;
+      if (sceneTag !== lastLoggedScene) {
+        console.log(
+          `[ProductionJourney] drain step ${step}: ${sceneTag} (-> ${stopLabel})`,
+        );
+        lastLoggedScene = sceneTag;
+      } else if (step % 25 === 0 && step > 0) {
+        console.log(
+          `[ProductionJourney] drain step ${step}: still ${sceneTag} (-> ${stopLabel})`,
+        );
+      }
+      if (state.pendingAcquisition) {
+        // Evidence popups overlay the scene; plain and JS clicks punch through,
+        // but pointer-simulated drops (analysis boards) hit-test through the
+        // overlay, so each card must be acknowledged before other interactions.
+        await acknowledgeAcquisitionDomFirst(state.pendingAcquisition);
+        continue;
+      }
+      switch (state.mode.type) {
+        case "dialogue":
+          if (
+            state.chapter.id === "chapter_2" &&
+            state.scene.id === "interrogation_scene_19" &&
+            !compactEvidence.saegusa &&
+            state.mode.crossExamLineId === null
+          ) {
+            if (await captureCompactSaegusaSpeaking(state)) continue;
+            if (compactEvidence.saegusaScans < 3) {
+              await scanForSaegusaLine(stop);
+              continue;
+            }
           }
-        }
-        if (state.mode.crossExamLineId !== null) {
-          // Unbroken testimony is on stage: the inline 反駁 control is the
-          // only way forward; plain advancing would loop the testimony.
-          await waitForButton("反駁", 90000);
-          await clickButton("反駁");
+          if (state.mode.crossExamLineId !== null) {
+            // Unbroken testimony is on stage: the inline 反駁 control is the
+            // only way forward; plain advancing would loop the testimony.
+            await waitForButton("反駁", 90000);
+            await clickButton("反駁");
+            break;
+          }
+          // drainDialogueFast uses DOM-only checks per advance (no IPC
+          // round-trip) and only calls the predicate at mode transitions or
+          // cross-exam entry, cutting per-advance overhead from ~5
+          // browser.execute calls to ~1. Linear stretches can run past one
+          // call's cap with no mode change (Chapter 2 opens with four linear
+          // scenes), so a full cap returns here and the next iteration
+          // re-checks the stop; ORGANIC_ROUTE_CAP still bounds the drain.
+          await drainDialogueFast(
+            async () => {
+              const next = await getPackagedGameState();
+              return (
+                next.mode.type !== "dialogue" ||
+                next.mode.crossExamLineId !== null ||
+                stop(next)
+              );
+            },
+            120,
+            { throwOnCap: false },
+          );
           break;
-        }
-        // drainDialogueFast uses DOM-only checks per advance (no IPC
-        // round-trip) and only calls the predicate at mode transitions or
-        // cross-exam entry, cutting per-advance overhead from ~5
-        // browser.execute calls to ~1. Linear stretches can run past one
-        // call's cap with no mode change (Chapter 2 opens with four linear
-        // scenes), so a full cap returns here and the next iteration
-        // re-checks the stop; ORGANIC_ROUTE_CAP still bounds the drain.
-        await drainDialogueFast(
-          async () => {
-            const next = await getPackagedGameState();
-            return (
-              next.mode.type !== "dialogue" ||
-              next.mode.crossExamLineId !== null ||
-              stop(next)
+        case "explore":
+          await exploreStep(state);
+          break;
+        case "interrogation":
+          await interrogationStep(state);
+          break;
+        case "analysis":
+          if (!compactAnalysisFrame) {
+            await ensureMinimumWindowViewport();
+            const viewport = await observedCssViewport();
+            expect(viewport.width).toBe(MINIMUM_WINDOW.width);
+            expect(viewport.height).toBe(MINIMUM_WINDOW.height);
+            console.log(
+              `[ProductionJourney] analysis settled at measured ${viewport.width}x${viewport.height} CSS viewport`,
             );
-          },
-          120,
-          { throwOnCap: false },
-        );
-        break;
-      case "explore":
-        await exploreStep(state);
-        break;
-      case "interrogation":
-        await interrogationStep(state);
-        break;
-      case "analysis":
-        await analysisStep(state);
-        break;
-      case "gameComplete":
-        throw new Error(
-          `organic route reached chapter completion before ${stopLabel}`,
-        );
+            compactAnalysisFrame = true;
+          }
+          await analysisStep(state);
+          break;
+        case "gameComplete":
+          throw new Error(
+            `organic route reached chapter completion before ${stopLabel}`,
+          );
+      }
+    }
+    if (!stopped) {
+      throw new Error(
+        `organic route exceeded ${ORGANIC_ROUTE_CAP} steps waiting for ${stopLabel}`,
+      );
+    }
+  } catch (error) {
+    pendingError = error;
+  } finally {
+    if (compactAnalysisFrame) {
+      try {
+        await ensureCaseFileViewport();
+      } catch (error) {
+        if (pendingError !== undefined) {
+          console.error(
+            "[ProductionJourney] case-file viewport restore after the analysis segment failed:",
+            error,
+          );
+        } else {
+          restoreError = error;
+        }
+      }
     }
   }
-  throw new Error(
-    `organic route exceeded ${ORGANIC_ROUTE_CAP} steps waiting for ${stopLabel}`,
-  );
+  if (pendingError !== undefined) throw pendingError;
+  if (restoreError !== undefined) throw restoreError;
 }
 
 // --- HPA-831 Task 1: evidence-image compositor + topic-focus regression ----
@@ -4180,9 +4128,10 @@ describe("fresh production journey", () => {
   it("plays the organic Chapter 1 route from the menu to its second-half city-map gate", async function () {
     this.timeout(1_800_000);
     await resetE2eStorage();
-    // The 800×600 packaged default window squeezes the analysis workbench;
-    // the synthetic pointer transport (like analysis-beat85) is proven at a
-    // ≥1280×720 CSS viewport where drop targets resolve under elementsFromPoint.
+    // Most of the journey keeps a ≥1280×720 CSS viewport. HPA-706 makes the
+    // analysis scenes settle the real 800×600 minimum inside
+    // drainOrganicRoute and restore this Case File viewport afterwards, so
+    // placement is measured at the packaged minimum rather than a wide proxy.
     await ensureCaseFileViewport();
     expect(await elementExists(`[aria-label="${anchors.mainMenu}"]`)).toBe(
       true,

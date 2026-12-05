@@ -81,6 +81,12 @@ import {
   probeImagePresenceDom,
   runImageEvidenceProof,
 } from "../src/lib/e2e/image-evidence-proof";
+import {
+  analysisPlacementDom,
+  type AnalysisBoardGeometry,
+  type AnalysisPlacementDomResult,
+  type AnalysisPlacementFailure,
+} from "../src/lib/e2e/analysis-placement";
 
 const appRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -1306,78 +1312,18 @@ export function analysisBoard(
 
 // B4 selected this one synthetic PointerEvent transport for packaged WebKit.
 // Keep Classify and Order on this path; there is intentionally no W3C attempt
-// or runtime/test fallback.
+// or runtime/test fallback. HPA-706 consolidates the journey's duplicated
+// dispatch here and fails before pickup when the card or its target is clipped
+// rather than scrolling a general ancestor into view.
 export async function dragAnalysisCardSynthetic(
   cardId: string,
   targetId: string,
 ): Promise<void> {
-  let dispatched: boolean;
+  let result: AnalysisPlacementDomResult;
   try {
-    dispatched = await browser.execute(
-      (selectedCardId: string, selectedTargetId: string) => {
-        const card = document.querySelector<HTMLElement>(
-          `[data-analysis-card-id="${selectedCardId}"]`,
-        );
-        const target = document.querySelector<HTMLElement>(
-          `[data-analysis-drop-target="${selectedTargetId}"]`,
-        );
-        if (!card || !target) return false;
-
-        // Keep the synthetic destination inside the viewport so the production
-        // elementsFromPoint() resolver sees the same target on every board.
-        target.scrollIntoView({ block: "center", inline: "center" });
-
-        const center = (element: HTMLElement) => {
-          const rect = element.getBoundingClientRect();
-          return {
-            x: Math.round(rect.left + rect.width / 2),
-            y: Math.round(rect.top + rect.height / 2),
-          };
-        };
-        const source = center(card);
-        const destination = center(target);
-        const pointerId = 621;
-        const dispatch = (type: string, init: PointerEventInit) =>
-          card.dispatchEvent(new PointerEvent(type, init));
-
-        dispatch("pointerdown", {
-          bubbles: true,
-          cancelable: true,
-          composed: true,
-          pointerId,
-          pointerType: "mouse",
-          isPrimary: true,
-          button: 0,
-          buttons: 1,
-          clientX: source.x,
-          clientY: source.y,
-        });
-        dispatch("pointermove", {
-          bubbles: true,
-          cancelable: true,
-          composed: true,
-          pointerId,
-          pointerType: "mouse",
-          isPrimary: true,
-          button: -1,
-          buttons: 1,
-          clientX: destination.x,
-          clientY: destination.y,
-        });
-        dispatch("pointerup", {
-          bubbles: true,
-          cancelable: true,
-          composed: true,
-          pointerId,
-          pointerType: "mouse",
-          isPrimary: true,
-          button: 0,
-          buttons: 0,
-          clientX: destination.x,
-          clientY: destination.y,
-        });
-        return true;
-      },
+    result = await browser.execute(
+      analysisPlacementDom,
+      "drag" as const,
       cardId,
       targetId,
     );
@@ -1387,8 +1333,134 @@ export async function dragAnalysisCardSynthetic(
       { cause: error },
     );
   }
-  if (!dispatched) {
-    throw new Error(`analysis drag hooks missing for ${cardId} -> ${targetId}`);
+  if (result.kind !== "drag") {
+    throw new Error(
+      `analysis drag returned ${result.kind} for ${cardId} -> ${targetId}`,
+    );
+  }
+  if (!result.result.ok) {
+    const { failure } = result.result;
+    await writeAnalysisDragFailureArtifact(cardId, targetId, failure);
+    throw new Error(
+      `analysis drag assertion failed for ${cardId} -> ${targetId}: ${JSON.stringify(failure)}`,
+    );
+  }
+}
+
+/** Position a target's own scrolling list before pickup (e.g. an order
+ * before-gutter above the timeline's current offset). Never scrolls the
+ * shared workspace; the drag helper's own preconditions stay authoritative. */
+export async function positionAnalysisDropTarget(
+  targetId: string,
+): Promise<void> {
+  const result: AnalysisPlacementDomResult = await browser.execute(
+    analysisPlacementDom,
+    "position" as const,
+    "",
+    targetId,
+  );
+  if (result.kind !== "position") {
+    throw new Error(`analysis position returned ${result.kind}`);
+  }
+  if (!result.result.ok) {
+    await writeAnalysisDragFailureArtifact(
+      "target-position",
+      targetId,
+      result.result.failure,
+    );
+    throw new Error(
+      `analysis drop target ${targetId} could not be positioned: ${JSON.stringify(result.result.failure)}`,
+    );
+  }
+}
+
+function analysisArtifactSlug(value: string): string {
+  return value.replace(/[^a-z0-9_-]+/gi, "_");
+}
+
+/**
+ * Capture the current Analysis board's measured geometry and a screenshot
+ * WITHOUT resizing. Compact callers settle the 800x600 minimum first; wide
+ * callers keep their existing capture path. Failure evidence uses the same
+ * tail so a baseline screenshot exists when a drag assertion trips.
+ */
+export async function captureAnalysisBoardBaseline(
+  name: string,
+  outputDirectory: string,
+): Promise<AnalysisBoardGeometry> {
+  const result: AnalysisPlacementDomResult = await browser.execute(
+    analysisPlacementDom,
+    "measure",
+    "",
+    "",
+  );
+  if (result.kind !== "measure") {
+    throw new Error("analysis geometry probe returned the wrong action");
+  }
+  const geometry = result.geometry;
+  mkdirSync(outputDirectory, { recursive: true });
+  const suffix = `css-${geometry.viewport.width}x${geometry.viewport.height}`;
+  const screenshotPath = path.join(outputDirectory, `${name}-${suffix}.png`);
+  const metadataPath = screenshotPath.replace(/\.png$/, ".json");
+
+  let hiddenCaptureProofProbe: { previousDisplay: string } | null = null;
+  try {
+    hiddenCaptureProofProbe = await browser.execute((probeSelector: string) => {
+      const probe = document.querySelector<HTMLElement>(probeSelector);
+      if (!probe) return null;
+      const previousDisplay = probe.style.display;
+      probe.style.display = "none";
+      return { previousDisplay };
+    }, anchors.captureProof.probe);
+    await browser.saveScreenshot(screenshotPath);
+  } finally {
+    if (hiddenCaptureProofProbe) {
+      await browser.execute(
+        (probeSelector: string, previousDisplay: string) => {
+          const probe = document.querySelector<HTMLElement>(probeSelector);
+          if (probe) probe.style.display = previousDisplay;
+        },
+        anchors.captureProof.probe,
+        hiddenCaptureProofProbe.previousDisplay,
+      );
+    }
+  }
+  writeFileSync(metadataPath, `${JSON.stringify(geometry, null, 2)}\n`);
+  assertNonEmptyArtifact(screenshotPath);
+  assertNonEmptyArtifact(metadataPath);
+  return geometry;
+}
+
+async function writeAnalysisDragFailureArtifact(
+  cardId: string,
+  targetId: string,
+  failure: AnalysisPlacementFailure,
+): Promise<void> {
+  try {
+    const outputDirectory =
+      process.env.LYRA_E2E_OUTPUT_DIR ??
+      path.join(
+        process.cwd(),
+        "e2e-artifacts",
+        "save-e2e",
+        "hpa706-analysis-failures",
+      );
+    mkdirSync(outputDirectory, { recursive: true });
+    const base = path.join(
+      outputDirectory,
+      `drag-${analysisArtifactSlug(cardId)}-to-${analysisArtifactSlug(targetId)}-${Date.now()}`,
+    );
+    await browser.saveScreenshot(`${base}.png`);
+    writeFileSync(`${base}.json`, `${JSON.stringify(failure, null, 2)}\n`);
+    console.error(
+      `[AnalysisE2E] wrote drag failure evidence ${base}.png / ${base}.json`,
+    );
+  } catch (error) {
+    // Evidence capture must never mask the assertion failure it documents.
+    console.error(
+      "[AnalysisE2E] could not write drag failure evidence:",
+      error,
+    );
   }
 }
 
