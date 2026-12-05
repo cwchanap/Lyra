@@ -1,0 +1,380 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { analysisPlacementDom } from "./analysis-placement";
+
+/**
+ * These tests run the very function `browser.execute` serializes into the
+ * packaged WebKitGTK page (`analysisPlacementDom`) against jsdom, not a
+ * mirrored Node helper.
+ */
+
+const RECTS = new WeakMap<Element, Partial<DOMRect>>();
+const SCROLLED: Element[] = [];
+const ZERO_RECT = {
+  left: 0,
+  top: 0,
+  right: 0,
+  bottom: 0,
+  width: 0,
+  height: 0,
+} as DOMRect;
+
+Element.prototype.getBoundingClientRect = function (this: Element) {
+  return { ...ZERO_RECT, ...RECTS.get(this) } as DOMRect;
+};
+Element.prototype.scrollIntoView = function (this: Element) {
+  SCROLLED.push(this);
+};
+
+function setRect(
+  element: Element,
+  rect: { left: number; top: number; width: number; height: number },
+): void {
+  RECTS.set(element, {
+    left: rect.left,
+    top: rect.top,
+    right: rect.left + rect.width,
+    bottom: rect.top + rect.height,
+    width: rect.width,
+    height: rect.height,
+  });
+}
+
+function setMetrics(
+  element: Element,
+  metrics: {
+    clientWidth?: number;
+    clientHeight?: number;
+    scrollWidth?: number;
+    scrollHeight?: number;
+    clientLeft?: number;
+    clientTop?: number;
+    offsetWidth?: number;
+  },
+): void {
+  for (const [key, value] of Object.entries(metrics)) {
+    Object.defineProperty(element, key, {
+      value,
+      configurable: true,
+      writable: true,
+    });
+  }
+}
+
+let originalElementsFromPoint: typeof document.elementsFromPoint | undefined;
+
+function stubHitTest(at: (x: number, y: number) => Element[]): void {
+  document.elementsFromPoint = at;
+}
+
+beforeEach(() => {
+  document.body.innerHTML = "";
+  SCROLLED.length = 0;
+  originalElementsFromPoint = document.elementsFromPoint;
+  document.elementsFromPoint = () => [];
+});
+
+afterEach(() => {
+  if (originalElementsFromPoint) {
+    document.elementsFromPoint = originalElementsFromPoint;
+  } else {
+    delete (document as Partial<Document>).elementsFromPoint;
+  }
+});
+
+function mountOrderBoard(options?: {
+  poolOverflow?: "hidden" | "auto";
+  poolScrollHeight?: number;
+}): {
+  workspace: HTMLElement;
+  pool: HTMLElement;
+  timeline: HTMLElement;
+  card: HTMLElement;
+  target: HTMLElement;
+} {
+  document.body.innerHTML = `
+    <div data-analysis-workspace>
+      <div class="order-board">
+        <section class="timeline-panel">
+          <div class="timeline"><li><div class="insertion-gutter end-gutter" data-analysis-drop-target="order:end"></div></li></div>
+        </section>
+        <section class="card-pool">
+          <article class="analysis-card" data-analysis-card-id="event_1">
+            <span>card</span>
+          </article>
+        </section>
+      </div>
+    </div>
+  `;
+  const workspace = document.querySelector<HTMLElement>(
+    "[data-analysis-workspace]",
+  );
+  const pool = document.querySelector<HTMLElement>(".card-pool");
+  const timeline = document.querySelector<HTMLElement>(".timeline-panel");
+  const card = document.querySelector<HTMLElement>(
+    '[data-analysis-card-id="event_1"]',
+  );
+  const target = document.querySelector<HTMLElement>(
+    '[data-analysis-drop-target="order:end"]',
+  );
+  if (!workspace || !pool || !timeline || !card || !target) {
+    throw new Error("order fixture is incomplete");
+  }
+  setRect(workspace, { left: 0, top: 0, width: 1024, height: 768 });
+  setMetrics(workspace, {
+    clientWidth: 1024,
+    clientHeight: 768,
+    scrollWidth: 1024,
+    scrollHeight: 768,
+  });
+  pool.style.overflowX = options?.poolOverflow ?? "hidden";
+  pool.style.overflowY = options?.poolOverflow ?? "hidden";
+  setRect(pool, { left: 100, top: 100, width: 300, height: 400 });
+  setMetrics(pool, {
+    clientWidth: 300,
+    clientHeight: 400,
+    scrollWidth: 300,
+    scrollHeight: options?.poolScrollHeight ?? 400,
+  });
+  timeline.style.overflowX = "hidden";
+  timeline.style.overflowY = "hidden";
+  setRect(timeline, { left: 420, top: 100, width: 400, height: 400 });
+  setMetrics(timeline, {
+    clientWidth: 400,
+    clientHeight: 400,
+    scrollWidth: 400,
+    scrollHeight: 400,
+  });
+  setRect(card, { left: 110, top: 140, width: 280, height: 80 });
+  setRect(target, { left: 500, top: 300, width: 200, height: 32 });
+  return { workspace, pool, timeline, card, target };
+}
+
+describe("analysisPlacementDom — the actual serialized WDIO page script", () => {
+  it("dispatches a drag when the article source and target are both fully visible", () => {
+    const { card, target } = mountOrderBoard();
+    const cardCenter = { x: 250, y: 180 };
+    const targetCenter = { x: 600, y: 316 };
+    stubHitTest((x, y) => {
+      if (x === cardCenter.x && y === cardCenter.y) return [card];
+      if (x === targetCenter.x && y === targetCenter.y) return [target];
+      return [];
+    });
+    const events: string[] = [];
+    card.addEventListener("pointerdown", () => events.push("down"));
+    card.addEventListener("pointermove", () => events.push("move"));
+    card.addEventListener("pointerup", () => events.push("up"));
+
+    const result = analysisPlacementDom("drag", "event_1", "order:end");
+
+    expect(result.kind).toBe("drag");
+    if (result.kind !== "drag") return;
+    expect(result.result).toEqual({ ok: true });
+    expect(events).toEqual(["down", "move", "up"]);
+    expect(SCROLLED).toHaveLength(0);
+  });
+
+  it("reports the Order article's content-box overflow at its clipping scrollport", () => {
+    const { card, target } = mountOrderBoard();
+    // The shared width:100% rule lacks border-box, so the article's padding
+    // and border push it past the pool's clipping client edge.
+    setRect(card, { left: 110, top: 140, width: 334, height: 80 });
+    stubHitTest((x, y) => {
+      if (x >= 110 && x <= 444 && y >= 140 && y <= 220) return [card];
+      if (x >= 500 && x <= 700 && y >= 300 && y <= 332) return [target];
+      return [];
+    });
+
+    const result = analysisPlacementDom("drag", "event_1", "order:end");
+
+    expect(result.kind).toBe("drag");
+    if (result.kind !== "drag" || result.result.ok) return;
+    const failure = result.result.failure;
+    expect(failure.stage).toBe("source-not-contained");
+    expect(failure.card?.tag).toBe("article");
+    expect(failure.card?.boxSizing).toBe("content-box");
+    expect(failure.card?.rightOverflow).toBeGreaterThan(30);
+    expect(SCROLLED).toHaveLength(0);
+  });
+
+  it("prefers the marked classify dock wrapper over the group panel", () => {
+    document.body.innerHTML = `
+      <div data-analysis-workspace>
+        <div class="classify-board">
+          <div class="groups">
+            <div class="group" data-analysis-drop-target="classify:group:g1"></div>
+            <div class="classify-dock" data-analysis-classify-dock-target data-analysis-drop-target="classify:group:g1">
+              <button class="assign" disabled>放入「g1」</button>
+            </div>
+          </div>
+          <section class="card-pool">
+            <button class="analysis-card" data-analysis-card-id="card_1">card</button>
+          </section>
+        </div>
+      </div>
+    `;
+    const workspace = document.querySelector<HTMLElement>(
+      "[data-analysis-workspace]",
+    );
+    const group = document.querySelector<HTMLElement>(".group");
+    const dock = document.querySelector<HTMLElement>(".classify-dock");
+    const assign = document.querySelector<HTMLElement>(".assign");
+    const card = document.querySelector<HTMLElement>(
+      '[data-analysis-card-id="card_1"]',
+    );
+    if (!workspace || !group || !dock || !assign || !card) {
+      throw new Error("classify fixture is incomplete");
+    }
+    setRect(workspace, { left: 0, top: 0, width: 1024, height: 768 });
+    setMetrics(workspace, {
+      clientWidth: 1024,
+      clientHeight: 768,
+      scrollWidth: 1024,
+      scrollHeight: 768,
+    });
+    // The fallback group panel is off-screen: selecting it must fail.
+    setRect(group, { left: 100, top: 2000, width: 300, height: 300 });
+    setMetrics(group, {
+      clientWidth: 300,
+      clientHeight: 300,
+      scrollWidth: 300,
+      scrollHeight: 300,
+    });
+    setRect(dock, { left: 500, top: 100, width: 200, height: 60 });
+    setMetrics(dock, { clientWidth: 200, clientHeight: 60 });
+    setRect(assign, { left: 510, top: 110, width: 180, height: 40 });
+    setMetrics(assign, { clientWidth: 180, clientHeight: 40 });
+    card.style.boxSizing = "border-box";
+    setRect(card, { left: 110, top: 140, width: 280, height: 80 });
+    const cardCenter = { x: 250, y: 180 };
+    const dockCenter = { x: 600, y: 130 };
+    stubHitTest((x, y) => {
+      if (x === cardCenter.x && y === cardCenter.y) return [card];
+      if (x === dockCenter.x && y === dockCenter.y) return [assign];
+      return [];
+    });
+
+    const result = analysisPlacementDom("drag", "card_1", "classify:group:g1");
+
+    expect(result.kind).toBe("drag");
+    if (result.kind !== "drag") return;
+    expect(result.result).toEqual({ ok: true });
+  });
+
+  it("scrolls only the source card's list and leaves the destination list alone", () => {
+    const { workspace, pool, timeline, card, target } = mountOrderBoard({
+      poolOverflow: "auto",
+    });
+    let poolScrollTop = 0;
+    let destinationScrollTop = 25;
+    pool.style.overflowY = "auto";
+    timeline.style.overflowY = "auto";
+    timeline.style.overflowX = "hidden";
+    setRect(pool, { left: 100, top: 100, width: 300, height: 200 });
+    setMetrics(pool, {
+      clientWidth: 300,
+      clientHeight: 200,
+      scrollWidth: 300,
+      scrollHeight: 500,
+    });
+    setRect(card, { left: 110, top: 400, width: 280, height: 80 });
+    Object.defineProperty(pool, "scrollTop", {
+      configurable: true,
+      get: () => poolScrollTop,
+      set: (value: number) => {
+        poolScrollTop = value;
+        setRect(card, {
+          left: 110,
+          top: 400 - value,
+          width: 280,
+          height: 80,
+        });
+      },
+    });
+    Object.defineProperty(timeline, "scrollTop", {
+      configurable: true,
+      get: () => destinationScrollTop,
+      set: (value: number) => {
+        destinationScrollTop = value;
+      },
+    });
+    stubHitTest((x, y) => {
+      const cardRect = card.getBoundingClientRect();
+      if (
+        x >= cardRect.left &&
+        x <= cardRect.right &&
+        y >= cardRect.top &&
+        y <= cardRect.bottom
+      ) {
+        return [card];
+      }
+      const targetRect = target.getBoundingClientRect();
+      if (
+        x >= targetRect.left &&
+        x <= targetRect.right &&
+        y >= targetRect.top &&
+        y <= targetRect.bottom
+      ) {
+        return [target];
+      }
+      return [];
+    });
+
+    const result = analysisPlacementDom("drag", "event_1", "order:end");
+
+    expect(result.kind).toBe("drag");
+    if (result.kind !== "drag") return;
+    expect(result.result).toEqual({ ok: true });
+    expect(poolScrollTop).toBe(180);
+    expect(destinationScrollTop).toBe(25);
+    expect(workspace.scrollTop).toBe(0);
+    expect(SCROLLED).toHaveLength(0);
+  });
+
+  it("rejects a disabled button source without dispatching", () => {
+    document.body.innerHTML = `
+      <div data-analysis-workspace>
+        <div class="classify-board">
+          <section class="card-pool">
+            <button class="analysis-card" data-analysis-card-id="card_1" disabled>card</button>
+          </section>
+          <div class="group" data-analysis-drop-target="classify:group:g1"></div>
+        </div>
+      </div>
+    `;
+    const workspace = document.querySelector<HTMLElement>(
+      "[data-analysis-workspace]",
+    );
+    const card = document.querySelector<HTMLElement>(
+      '[data-analysis-card-id="card_1"]',
+    );
+    const target = document.querySelector<HTMLElement>(".group");
+    if (!workspace || !card || !target)
+      throw new Error("fixture is incomplete");
+    setRect(workspace, { left: 0, top: 0, width: 1024, height: 768 });
+    setMetrics(workspace, {
+      clientWidth: 1024,
+      clientHeight: 768,
+      scrollWidth: 1024,
+      scrollHeight: 768,
+    });
+    setRect(card, { left: 100, top: 100, width: 200, height: 60 });
+    setRect(target, { left: 400, top: 100, width: 200, height: 200 });
+    setMetrics(target, {
+      clientWidth: 200,
+      clientHeight: 200,
+      scrollWidth: 200,
+      scrollHeight: 200,
+    });
+    let dispatched = false;
+    card.addEventListener("pointerdown", () => {
+      dispatched = true;
+    });
+
+    const result = analysisPlacementDom("drag", "card_1", "classify:group:g1");
+
+    expect(result.kind).toBe("drag");
+    if (result.kind !== "drag" || result.result.ok) return;
+    expect(result.result.failure.stage).toBe("source-disabled");
+    expect(dispatched).toBe(false);
+  });
+});
