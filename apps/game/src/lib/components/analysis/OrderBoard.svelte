@@ -368,6 +368,7 @@
   .timeline-panel,
   .card-pool {
     position: relative;
+    box-sizing: border-box;
     display: grid;
     align-content: start;
     gap: 0.7rem;
@@ -587,6 +588,7 @@
   }
 
   .stale-card {
+    box-sizing: border-box;
     display: grid;
     gap: 0.2rem;
     min-width: 0;
@@ -598,15 +600,44 @@
   }
 
   .stale-card strong {
+    overflow-wrap: anywhere;
     font-family: var(--display-jp);
     font-size: 0.88rem;
     font-weight: 400;
   }
 
   .stale-card span {
+    overflow-wrap: anywhere;
     color: var(--bone-dim);
     font-family: var(--serif-jp);
     font-size: 0.74rem;
+  }
+
+  @media (min-width: 721px) {
+    /* Fill the bounded workbench height; each pane scrolls on its own. */
+    .order-board {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 0;
+    }
+
+    .board-layout {
+      flex: 1 1 auto;
+      grid-template-rows: minmax(0, 1fr);
+      min-height: 0;
+    }
+
+    .blocked {
+      flex: 0 0 auto;
+    }
+
+    .timeline-panel,
+    .card-pool {
+      min-height: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+    }
   }
 
   @media (max-width: 720px) {

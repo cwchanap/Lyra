@@ -91,6 +91,8 @@ describe("OrderBoard", () => {
       "grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);",
     );
     expect(source).toContain(".timeline::before");
+    expect(source).toContain("box-sizing: border-box;");
+    expect(source).toContain("overflow-y: auto;");
     expect(source).toContain(".timeline li.fixed");
     expect(source).toContain("font-family: var(--impact)");
     expect(source).toContain("font-family: var(--serif-jp)");

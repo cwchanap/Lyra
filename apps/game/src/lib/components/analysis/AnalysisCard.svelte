@@ -285,6 +285,7 @@
 
   .analysis-card {
     position: relative;
+    box-sizing: border-box;
     display: grid;
     gap: 0.55rem;
     width: 100%;
@@ -362,6 +363,7 @@
   }
 
   .card-copy strong {
+    overflow-wrap: anywhere;
     color: var(--bone);
     font-family: var(--display-jp);
     font-size: 0.95rem;
@@ -385,6 +387,7 @@
 
   .badge {
     padding: 0.12rem 0.38rem;
+    overflow-wrap: anywhere;
     color: var(--cyan);
     background: var(--cyan-soft);
     border: 1px solid var(--cyan-deep);

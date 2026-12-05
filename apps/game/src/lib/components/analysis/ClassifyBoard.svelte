@@ -321,6 +321,7 @@
   .card-pool,
   .group {
     position: relative;
+    box-sizing: border-box;
     display: grid;
     align-content: start;
     gap: 0.7rem;
@@ -367,6 +368,7 @@
   .card-pool h3,
   .group h3 {
     margin: 0;
+    overflow-wrap: anywhere;
     font-family: var(--display-jp);
     font-size: 0.92rem;
     font-weight: 400;
@@ -383,6 +385,7 @@
 
   .groups {
     display: grid;
+    min-width: 0;
     gap: 0.85rem;
   }
 
@@ -393,6 +396,7 @@
 
   .group header p {
     margin: 0;
+    overflow-wrap: anywhere;
     color: var(--bone-dim);
     font-family: var(--serif-jp);
     font-size: 0.72rem;
@@ -463,6 +467,34 @@
   .remove:disabled {
     cursor: default;
     opacity: 0.52;
+  }
+
+  @media (min-width: 721px) {
+    /* Fill the bounded workbench height; each pane scrolls on its own. */
+    .classify-board {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 0;
+    }
+
+    .board-layout {
+      flex: 1 1 auto;
+      grid-template-rows: minmax(0, 1fr);
+      min-height: 0;
+    }
+
+    .card-pool,
+    .groups {
+      min-height: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+    }
+
+    .groups {
+      align-content: start;
+      grid-auto-rows: max-content;
+    }
   }
 
   @media (max-width: 720px) {
