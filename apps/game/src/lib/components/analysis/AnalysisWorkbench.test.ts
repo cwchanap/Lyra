@@ -1071,7 +1071,12 @@ describe("AnalysisWorkbench", () => {
     expect(source).toContain("prefers-reduced-motion: reduce");
     expect(source).toContain("data-analysis-rail");
     expect(source).toContain("data-analysis-content-frame");
-    expect(source).toContain("grid-template-columns: 248px minmax(0, 1fr);");
+    expect(source).toContain(
+      "grid-template-columns: clamp(152px, 20vw, 248px) minmax(0, 1fr);",
+    );
+    expect(source).toContain("class:placement-board");
+    expect(source).toContain(".board-workspace.placement-board");
+    expect(source).toContain("max-height: 4rem;");
     expect(source).toContain("width: min(960px, 100%);");
     expect(source).toContain("margin-inline: auto;");
     expect(source).toContain("@media (max-width: 720px)");
