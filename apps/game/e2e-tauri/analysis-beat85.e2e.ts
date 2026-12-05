@@ -13,6 +13,7 @@ import {
   getPackagedGameState,
   jumpToProductionScene,
   loadPackagedCheckpoint,
+  MINIMUM_WINDOW,
   observedCssViewport,
   positionAnalysisDropTarget,
   resetE2eStorage,
@@ -271,7 +272,11 @@ async function captureCompactAnalysisBaseline(name: string): Promise<void> {
     const viewport = await observedCssViewport();
     expect(viewport.width).toBe(800);
     expect(viewport.height).toBe(600);
-    await captureAnalysisBoardBaseline(name, MOCKUP_CAPTURE_OUTPUT_DIRECTORY);
+    await captureAnalysisBoardBaseline(
+      name,
+      MOCKUP_CAPTURE_OUTPUT_DIRECTORY,
+      MINIMUM_WINDOW,
+    );
   } finally {
     if (resizeAttempted) {
       try {
@@ -1106,7 +1111,7 @@ describe("packaged Analysis Beat 8.5 journey", () => {
     expectedOrder = ["event_1841", "event_1843"];
     await waitForOrderDraft(expectedOrder);
     await captureCompactAnalysisBaseline("analysis-beat85-board2-partial");
-    await positionAnalysisDropTarget("order:before:event_1843");
+    await positionAnalysisDropTarget("order:before:event_1843", "event_1842");
     await dragAnalysisCardSynthetic("event_1842", "order:before:event_1843");
     expectedOrder = ["event_1841", "event_1842", "event_1843"];
     await waitForOrderDraft(expectedOrder);
@@ -1135,7 +1140,7 @@ describe("packaged Analysis Beat 8.5 journey", () => {
     expectedOrder = ["event_1841", "event_1842", "event_1843", "event_1844"];
     await waitForOrderDraft(expectedOrder);
     await captureCompactAnalysisBaseline("analysis-beat85-board2-populated");
-    await positionAnalysisDropTarget("order:before:event_1843");
+    await positionAnalysisDropTarget("order:before:event_1843", "event_1844");
     await dragAnalysisCardSynthetic("event_1844", "order:before:event_1843");
     expectedOrder = ["event_1841", "event_1842", "event_1844", "event_1843"];
     await waitForOrderDraft(expectedOrder);

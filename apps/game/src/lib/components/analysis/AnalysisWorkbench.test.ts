@@ -829,6 +829,18 @@ describe("AnalysisWorkbench", () => {
     });
   });
 
+  it("submits through the native button's keyboard activation", async () => {
+    const state = analysisState();
+    const onSubmit = vi.fn().mockResolvedValue(state);
+    renderWorkbench(state, { onSubmit });
+
+    const submit = screen.getByRole("button", { name: "比對推論" });
+    submit.focus();
+    await userEvent.setup().keyboard("{Enter}");
+
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(actionToken(state));
+  });
+
   it("keeps the bounded footer message areas reachable by Tab and labeled", async () => {
     const state = analysisState({
       mode: analysisModeWith({
