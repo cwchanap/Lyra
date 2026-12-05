@@ -492,4 +492,112 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
     if (result.kind !== "drag") return;
     expect(result.result).toEqual({ ok: true });
   });
+
+  it("catches a queued scroll on a hidden ancestor that had no range at pickup", async () => {
+    const { pool, card, target } = mountOrderBoard();
+    let poolScrollTop = 0;
+    Object.defineProperty(pool, "scrollTop", {
+      configurable: true,
+      get: () => poolScrollTop,
+      set: (value: number) => {
+        poolScrollTop = value;
+      },
+    });
+    // The move expands content and queues a programmatic scroll for the next
+    // task; the pool is overflow:hidden with no range at pickup time.
+    card.addEventListener("pointermove", () => {
+      setTimeout(() => {
+        poolScrollTop = 10;
+      }, 0);
+    });
+    stubHitTest((x, y) => {
+      const cardRect = card.getBoundingClientRect();
+      if (
+        x >= cardRect.left &&
+        x <= cardRect.right &&
+        y >= cardRect.top &&
+        y <= cardRect.bottom
+      ) {
+        return [card];
+      }
+      const targetRect = target.getBoundingClientRect();
+      if (
+        x >= targetRect.left &&
+        x <= targetRect.right &&
+        y >= targetRect.top &&
+        y <= targetRect.bottom
+      ) {
+        return [target];
+      }
+      return [];
+    });
+    let pointerUps = 0;
+    let pointerCancels = 0;
+    card.addEventListener("pointerup", () => {
+      pointerUps += 1;
+    });
+    card.addEventListener("pointercancel", () => {
+      pointerCancels += 1;
+    });
+
+    const result = await analysisPlacementDom("drag", "event_1", "order:end");
+
+    expect(result.kind).toBe("drag");
+    if (result.kind !== "drag" || result.result.ok) return;
+    expect(result.result.failure.stage).toBe("gesture-scroll");
+    expect(
+      result.result.failure.scroll?.beforeRelease.scrollports.some(
+        (entry) => entry.top === 10,
+      ),
+    ).toBe(true);
+    expect(pointerUps).toBe(0);
+    expect(pointerCancels).toBe(1);
+  });
+
+  it("does not release at a gutter center the pointer never moved to", async () => {
+    const { card, target } = mountOrderBoard();
+    // The highlight moves the gutter away from the move coordinates without
+    // scrolling; the helper must not recompute a new center and release there.
+    card.addEventListener("pointermove", () => {
+      setRect(target, { left: 500, top: 400, width: 200, height: 32 });
+    });
+    stubHitTest((x, y) => {
+      const cardRect = card.getBoundingClientRect();
+      if (
+        x >= cardRect.left &&
+        x <= cardRect.right &&
+        y >= cardRect.top &&
+        y <= cardRect.bottom
+      ) {
+        return [card];
+      }
+      const targetRect = target.getBoundingClientRect();
+      if (
+        x >= targetRect.left &&
+        x <= targetRect.right &&
+        y >= targetRect.top &&
+        y <= targetRect.bottom
+      ) {
+        return [target];
+      }
+      return [];
+    });
+    let pointerUps = 0;
+    let pointerCancels = 0;
+    card.addEventListener("pointerup", () => {
+      pointerUps += 1;
+    });
+    card.addEventListener("pointercancel", () => {
+      pointerCancels += 1;
+    });
+
+    const result = await analysisPlacementDom("drag", "event_1", "order:end");
+
+    expect(result.kind).toBe("drag");
+    if (result.kind !== "drag" || result.result.ok) return;
+    expect(result.result.failure.stage).toBe("target-hit-after-move");
+    expect(result.result.failure.hits?.destinationAfterMove).toBeNull();
+    expect(pointerUps).toBe(0);
+    expect(pointerCancels).toBe(1);
+  });
 });
