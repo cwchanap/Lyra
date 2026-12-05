@@ -62,15 +62,19 @@
   let unplacedCards = $derived(
     safeCards.filter((card) => !displayedCardIds.includes(card.id)),
   );
-  let editable = $derived(
+  // Structural edit state. The Workbench passes a transient `disabled` while a
+  // draft write is in flight; the pinned end row must stay mounted then or the
+  // timeline scrollport grows into it. `editable` is the transiently mutable
+  // state used to expose drop targets.
+  let editing = $derived(
     board.draft.kind === "order" &&
-      !disabled &&
       !readOnly &&
       board.available &&
       !board.completed &&
       !board.readOnly &&
       blockReason === null,
   );
+  let editable = $derived(editing && !disabled);
 
   async function emitDraft(cardIds: string[] | null, focusKey: string) {
     /* v8 ignore next -- unreachable: mutation buttons only rendered when editable */
@@ -185,12 +189,12 @@
   <!-- The gutter is a mouse-drag-only drop surface; keyboard users have the
        add/move/remove buttons, so it carries no aria-label (labeling a
        role-less generic div is ignored/prohibited by AT anyway). -->
-  {#snippet insertionGutter(targetId: string, end = false)}
+  {#snippet insertionGutter(targetId: string, end = false, exposed = true)}
     <div
       class="insertion-gutter"
       class:end-gutter={end}
       class:drop-target={dragTargetId === targetId}
-      data-analysis-drop-target={targetId}
+      data-analysis-drop-target={exposed ? targetId : undefined}
     >
       {#if dragTargetId === targetId}
         <span class="gutter-preview">放置在此</span>
@@ -280,10 +284,11 @@
           {/each}
         </ol>
       </div>
-      {#if editable}
+      {#if editing}
         <!-- Pinned outside the scrollport so the end target never moves or
-             changes height while dragging. -->
-        {@render insertionGutter("order:end", true)}
+             changes height while dragging. A transient lock keeps the row
+             mounted but drops its drop-target attribute. -->
+        {@render insertionGutter("order:end", true, editable)}
       {/if}
     </section>
 

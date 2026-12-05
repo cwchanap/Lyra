@@ -30,14 +30,17 @@
   let draggingCardId = $state<string | null>(null);
   let dragTargetId = $state<string | null>(null);
   let liveMessage = $state("");
-  let editable = $derived(
+  // Structural edit state. The Workbench passes a transient `disabled` while a
+  // draft write is in flight; the placement dock must stay mounted then or the
+  // group list jumps into its row. `editable` is the transiently mutable state.
+  let editing = $derived(
     board.draft.kind === "classify" &&
-      !disabled &&
       !readOnly &&
       board.available &&
       !board.completed &&
       !board.readOnly,
   );
+  let editable = $derived(editing && !disabled);
   let assignedCardIds = $derived(
     board.draft.kind === "classify" ? board.draft.groupByCard : {},
   );
@@ -219,11 +222,12 @@
     </section>
 
     <div class="groups" aria-label="分類分組">
-      {#if editable}
+      {#if editing}
         <!-- The dock stays outside the scrolling group list so every destination
              is reachable without scrolling. Each wrapper, not the assign button,
              is the drop surface: the button is disabled until a card is
-             selected, but the destination must still be hit-testable. -->
+             selected, but the destination must still be hit-testable. A
+             transient lock keeps the row mounted and only drops the target. -->
         <div class="dock">
           {#each board.groups as group (group.id)}
             {@const selected = selectedCard()}
@@ -232,12 +236,15 @@
               class="dock-target"
               class:drop-target={dragTargetId === dropTarget}
               data-analysis-classify-dock-target="true"
-              data-analysis-drop-target={dropTarget}
+              data-analysis-drop-target={editable ? dropTarget : undefined}
             >
               <button
                 type="button"
                 class="assign"
-                disabled={!selected || !selected.available || pending}
+                disabled={!editable ||
+                  pending ||
+                  !selected ||
+                  !selected.available}
                 onclick={() => assignCard(group.id)}
               >
                 放入「{group.label}」
