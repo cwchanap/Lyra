@@ -1335,7 +1335,11 @@ export function analysisBoard(
 export async function dragAnalysisCardSynthetic(
   cardId: string,
   targetId: string,
-): Promise<{ targetHeight: { idle: number; active: number } }> {
+): Promise<{
+  targetHeight: { idle: number; active: number };
+  targetActive: boolean;
+}> {
+  await waitForAnalysisDropTarget(targetId);
   let result: AnalysisPlacementDomResult;
   try {
     result = await browser.execute(
@@ -1362,7 +1366,10 @@ export async function dragAnalysisCardSynthetic(
       `analysis drag assertion failed for ${cardId} -> ${targetId}: ${JSON.stringify(failure)}`,
     );
   }
-  return { targetHeight: result.result.targetHeight };
+  return {
+    targetHeight: result.result.targetHeight,
+    targetActive: result.result.targetActive,
+  };
 }
 
 /** Position a target's own scrolling list before pickup (e.g. an order
@@ -1374,6 +1381,7 @@ export async function positionAnalysisDropTarget(
   targetId: string,
   sourceCardId = "",
 ): Promise<void> {
+  await waitForAnalysisDropTarget(targetId);
   const result: AnalysisPlacementDomResult = await browser.execute(
     analysisPlacementDom,
     "position" as const,
@@ -1415,6 +1423,40 @@ export async function measureAnalysisBoard(): Promise<AnalysisBoardGeometry> {
     throw new Error("analysis geometry probe returned the wrong action");
   }
   return result.geometry;
+}
+
+/** Poll the DOM measurement until the active board satisfies `predicate`. */
+export async function waitForAnalysisBoardGeometry(
+  predicate: (geometry: AnalysisBoardGeometry) => boolean,
+  timeoutMsg: string,
+  timeout = 30000,
+): Promise<AnalysisBoardGeometry> {
+  let geometry: AnalysisBoardGeometry | null = null;
+  await browser.waitUntil(
+    async () => {
+      geometry = await measureAnalysisBoard();
+      return predicate(geometry);
+    },
+    { timeout, interval: 100, timeoutMsg },
+  );
+  if (geometry === null) throw new Error(timeoutMsg);
+  return geometry;
+}
+
+/**
+ * Draft writes keep an Order row mounted but transiently remove its semantic
+ * drop target. Backend state can settle before the WebView clears that lock,
+ * so every placement/position action waits for the target to be exposed again.
+ */
+export async function waitForAnalysisDropTarget(
+  targetId: string,
+  timeout = 30000,
+): Promise<AnalysisBoardGeometry> {
+  return waitForAnalysisBoardGeometry(
+    (geometry) => geometry.targets.some((target) => target.id === targetId),
+    `analysis drop target ${targetId} did not become measurable`,
+    timeout,
+  );
 }
 
 /**
