@@ -866,13 +866,18 @@ describe("AnalysisWorkbench", () => {
     expect(hint).toHaveAttribute("tabindex", "0");
     expect(hint).toHaveAttribute("aria-label", "提示");
 
-    // The feedback is the first message scroll area after the board controls.
+    // The feedback is the first message scroll area after the board controls;
+    // the bounded group list is itself a named keyboard scroll stop.
     const workspace = screen.getByRole("region", { name: "分析板" });
     within(workspace)
       .getAllByRole("button")
       .filter((button) => !button.hasAttribute("disabled"))
       .at(-1)
       ?.focus();
+    await user.tab();
+    expect(
+      within(workspace).getByRole("region", { name: "分組與已分類卡片" }),
+    ).toHaveFocus();
     await user.tab();
     expect(feedback).toHaveFocus();
 
@@ -904,6 +909,10 @@ describe("AnalysisWorkbench", () => {
       .filter((button) => !button.hasAttribute("disabled"))
       .at(-1)
       ?.focus();
+    await userEvent.setup().tab();
+    expect(
+      within(workspace).getByRole("region", { name: "分組與已分類卡片" }),
+    ).toHaveFocus();
     await userEvent.setup().tab();
     expect(alert).toHaveFocus();
   });

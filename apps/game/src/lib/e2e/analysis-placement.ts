@@ -106,6 +106,10 @@ export type AnalysisPlacementFailure = {
     destinationBeforeMove: string | null;
     destinationAfterMove: string | null;
     destinationAfterRelease: string | null;
+    /** Topmost hit at the destination and a short stack, present only in
+     * failure diagnostics so an obscured target is explainable. */
+    destinationTop: string | null;
+    destinationStack: string[];
   } | null;
   scroll: {
     beforePickup: AnalysisScrollSnapshot;
@@ -371,6 +375,18 @@ export async function analysisPlacementDom(
     '[data-analysis-board-state="active"]',
   );
 
+  // Every board-local scrollport, including panes that are siblings of the
+  // pinned controls (classify group list, order timeline). Ancestor tracking
+  // alone cannot see a hover-triggered scroll in those siblings.
+  const boardScrollports = (): HTMLElement[] => {
+    if (boardRoot === null) return [];
+    return Array.from(
+      boardRoot.querySelectorAll<HTMLElement>(
+        ".card-pool, .group-list, .timeline-scroll",
+      ),
+    );
+  };
+
   const panelRect = (selector: string): AnalysisRect | null => {
     const panel = document.querySelector(selector);
     return panel ? rectOf(panel) : null;
@@ -430,15 +446,28 @@ export async function analysisPlacementDom(
   };
 
   const targetAt = (x: number, y: number): string | null => {
-    const elements = document.elementsFromPoint?.(x, y) ?? [];
-    for (const element of elements) {
-      const target = element.closest<HTMLElement>(
-        "[data-analysis-drop-target]",
-      );
-      const id = target?.getAttribute("data-analysis-drop-target");
-      if (id) return id;
+    const top = document.elementsFromPoint?.(x, y)?.[0] ?? null;
+    if (top === null) return null;
+    const owner = top.closest<HTMLElement>("[data-analysis-drop-target]");
+    const id = owner?.getAttribute("data-analysis-drop-target");
+    if (!id) return null;
+    // The top hit must be the measured surface itself or a descendant (the
+    // disabled assign button inside the dock wrapper remains valid). Scanning
+    // past an unrelated top hit would accept a destination covered by an
+    // overlay, because another same-id surface may sit below it.
+    if (target === null || !(target === top || target.contains(top))) {
+      return null;
     }
-    return null;
+    return id;
+  };
+
+  const destinationProbe = (point: { x: number; y: number }) => {
+    const stack = document.elementsFromPoint?.(point.x, point.y) ?? [];
+    return {
+      id: targetAt(point.x, point.y),
+      top: stack[0] ? descriptorOf(stack[0]) : null,
+      stack: stack.slice(0, 3).map(descriptorOf),
+    };
   };
 
   const centerOf = (rect: AnalysisRect) => ({
@@ -733,6 +762,11 @@ export async function analysisPlacementDom(
   for (const ancestor of scrollableAncestorsOf(target)) {
     if (!tracked.includes(ancestor)) tracked.push(ancestor);
   }
+  // Include the board's own panes even when they are siblings of the pinned
+  // source/target controls, so a reset in either pane is caught pre-release.
+  for (const port of boardScrollports()) {
+    if (!tracked.includes(port)) tracked.push(port);
+  }
 
   const sourceCenter = centerOf(measuredCard.rect);
   const destinationCenter = centerOf(measuredTarget.rect);
@@ -743,16 +777,16 @@ export async function analysisPlacementDom(
     sourceHit !== null && (sourceHit === card || card.contains(sourceHit))
       ? cardId
       : null;
-  const destinationBeforeMove = targetAt(
-    destinationCenter.x,
-    destinationCenter.y,
-  );
+  const beforeMoveProbe = destinationProbe(destinationCenter);
+  const destinationBeforeMove = beforeMoveProbe.id;
   const hits: NonNullable<AnalysisPlacementFailure["hits"]> = {
     sourceAtCenter: sourceHitId,
     sourceAfterMove: null,
     destinationBeforeMove,
     destinationAfterMove: null,
     destinationAfterRelease: null,
+    destinationTop: beforeMoveProbe.top,
+    destinationStack: beforeMoveProbe.stack,
   };
   if (sourceHitId !== cardId) {
     return {
@@ -914,11 +948,11 @@ export async function analysisPlacementDom(
     (sourceAfterMove === card || card.contains(sourceAfterMove))
       ? cardId
       : null;
-  const destinationAfterMove = targetAt(
-    destinationCenter.x,
-    destinationCenter.y,
-  );
+  const destinationAfterMoveProbe = destinationProbe(destinationCenter);
+  const destinationAfterMove = destinationAfterMoveProbe.id;
   hits.destinationAfterMove = destinationAfterMove;
+  hits.destinationTop = destinationAfterMoveProbe.top;
+  hits.destinationStack = destinationAfterMoveProbe.stack;
   if (sourceAfterMove === null || hits.sourceAfterMove !== cardId) {
     cancel(destinationCenter);
     return {
@@ -977,10 +1011,10 @@ export async function analysisPlacementDom(
   // Post-release focus scrolling may legitimately move the destination after a
   // committed drop. Keep this hit as diagnostics only; the pre-release hit and
   // the caller's authoritative draft assertion are the gate.
-  hits.destinationAfterRelease = targetAt(
-    destinationCenter.x,
-    destinationCenter.y,
-  );
+  const releaseProbe = destinationProbe(destinationCenter);
+  hits.destinationAfterRelease = releaseProbe.id;
+  hits.destinationTop = releaseProbe.top;
+  hits.destinationStack = releaseProbe.stack;
 
   return {
     kind: "drag",

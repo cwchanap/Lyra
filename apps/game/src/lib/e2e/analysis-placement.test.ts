@@ -660,6 +660,130 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
     expect(pointerCancels).toBe(1);
   });
 
+  it("catches a hover-triggered scroll in a sibling pane", async () => {
+    document.body.innerHTML = `
+      <div data-analysis-workspace>
+        <div class="classify-board">
+          <div class="groups">
+            <div class="classify-dock" data-analysis-classify-dock-target data-analysis-drop-target="classify:group:g1">
+              <button class="assign">放入「g1」</button>
+            </div>
+            <div class="group-list"><section class="group">group</section></div>
+          </div>
+          <section class="card-pool">
+            <button class="analysis-card" data-analysis-card-id="card_1">card</button>
+          </section>
+        </div>
+      </div>
+    `;
+    const workspace = document.querySelector<HTMLElement>(
+      "[data-analysis-workspace]",
+    );
+    const dock = document.querySelector<HTMLElement>(".classify-dock");
+    const groupList = document.querySelector<HTMLElement>(".group-list");
+    const card = document.querySelector<HTMLElement>(
+      '[data-analysis-card-id="card_1"]',
+    );
+    if (!workspace || !dock || !groupList || !card) {
+      throw new Error("sibling-scroll fixture is incomplete");
+    }
+    setRect(workspace, { left: 0, top: 0, width: 1024, height: 768 });
+    setMetrics(workspace, {
+      clientWidth: 1024,
+      clientHeight: 768,
+      scrollWidth: 1024,
+      scrollHeight: 768,
+    });
+    card.style.boxSizing = "border-box";
+    setRect(card, { left: 110, top: 140, width: 280, height: 80 });
+    setRect(dock, { left: 500, top: 100, width: 200, height: 60 });
+    setMetrics(dock, { clientWidth: 200, clientHeight: 60 });
+    groupList.style.overflowX = "hidden";
+    groupList.style.overflowY = "auto";
+    setRect(groupList, { left: 500, top: 200, width: 200, height: 300 });
+    setMetrics(groupList, {
+      clientWidth: 200,
+      clientHeight: 300,
+      scrollWidth: 200,
+      scrollHeight: 600,
+    });
+    let groupScrollTop = 0;
+    Object.defineProperty(groupList, "scrollTop", {
+      configurable: true,
+      get: () => groupScrollTop,
+      set: (value: number) => {
+        groupScrollTop = value;
+      },
+    });
+    // The group list is a sibling of both the source pane and the pinned dock;
+    // neither is its descendant. A hover-triggered reset there used to pass.
+    card.addEventListener("pointermove", () => {
+      requestAnimationFrame(() => {
+        groupScrollTop = 12;
+      });
+    });
+    const cardCenter = { x: 250, y: 180 };
+    const dockCenter = { x: 600, y: 130 };
+    stubHitTest((x, y) => {
+      if (x === cardCenter.x && y === cardCenter.y) return [card];
+      if (x === dockCenter.x && y === dockCenter.y) return [dock];
+      return [];
+    });
+    let pointerUps = 0;
+    let pointerCancels = 0;
+    card.addEventListener("pointerup", () => {
+      pointerUps += 1;
+    });
+    card.addEventListener("pointercancel", () => {
+      pointerCancels += 1;
+    });
+
+    const result = await analysisPlacementDom(
+      "drag",
+      "card_1",
+      "classify:group:g1",
+    );
+
+    const failure = expectDragFailure(result);
+    expect(failure.stage).toBe("gesture-scroll");
+    expect(
+      failure.scroll?.beforeRelease.scrollports.some(
+        (entry) => entry.element.includes("group-list") && entry.top === 12,
+      ),
+    ).toBe(true);
+    expect(pointerUps).toBe(0);
+    expect(pointerCancels).toBe(1);
+  });
+
+  it("rejects a destination covered by an unrelated top hit", async () => {
+    const { card, target } = mountOrderBoard();
+    const overlay = document.createElement("div");
+    overlay.className = "overlay";
+    document.body.appendChild(overlay);
+    const cardCenter = { x: 250, y: 180 };
+    const targetCenter = { x: 600, y: 316 };
+    stubHitTest((x, y) => {
+      if (x === cardCenter.x && y === cardCenter.y) return [card];
+      if (x === targetCenter.x && y === targetCenter.y)
+        return [overlay, target];
+      return [];
+    });
+    let pointerUps = 0;
+    card.addEventListener("pointerup", () => {
+      pointerUps += 1;
+    });
+
+    const result = await analysisPlacementDom("drag", "event_1", "order:end");
+
+    const failure = expectDragFailure(result);
+    expect(failure.stage).toBe("target-hit");
+    expect(failure.hits?.destinationBeforeMove).toBeNull();
+    expect(failure.hits?.destinationTop).toBe("div.overlay");
+    expect(failure.hits?.destinationStack).toContain("div.overlay");
+    expect(pointerUps).toBe(0);
+    overlay.remove();
+  });
+
   it("does not release at a gutter center the pointer never moved to", async () => {
     const { card, target } = mountOrderBoard();
     // The highlight moves the gutter away from the move coordinates without

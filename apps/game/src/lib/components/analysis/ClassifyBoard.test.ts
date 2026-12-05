@@ -501,6 +501,22 @@ describe("ClassifyBoard", () => {
     expect(groupListRule).toContain("align-content: start;");
   });
 
+  it("makes the bounded group list its own named keyboard scroll stop", () => {
+    const { container } = renderBoard(boardWith());
+    const groupList = screen.getByRole("region", {
+      name: "分組與已分類卡片",
+    });
+    expect(groupList).toHaveAttribute("tabindex", "0");
+    expect(groupList).toBe(container.querySelector(".group-list"));
+    const source = readFileSync(
+      resolve(import.meta.dirname!, "ClassifyBoard.svelte"),
+      "utf8",
+    );
+    expect(source).toMatch(
+      /\.group-list:focus-visible \{\s*[\s\S]*?outline: 2px solid var\(--crimson\);\s*outline-offset: -2px;/,
+    );
+  });
+
   it("deselects a selected card on a second click", async () => {
     const user = userEvent.setup();
     renderBoard(boardWith());
