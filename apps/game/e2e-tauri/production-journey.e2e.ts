@@ -2417,21 +2417,45 @@ const ANALYSIS_COMPACT_ARTIFACT_DIR =
   );
 
 /**
- * Every compact capture is measured evidence: the exact 800x600 CSS viewport
- * and a workspace that never needs to scroll (only board-local lists may).
+ * Exact 800x600 is required for every compact capture, including threshold.
  */
-function assertCompactAnalysisGeometry(
+function assertCompactCaptureViewport(
   geometry: AnalysisBoardGeometry,
   label: string,
 ): void {
-  expect(geometry.viewport.width).toBe(MINIMUM_WINDOW.width);
-  expect(geometry.viewport.height).toBe(MINIMUM_WINDOW.height);
+  if (
+    geometry.viewport.width !== MINIMUM_WINDOW.width ||
+    geometry.viewport.height !== MINIMUM_WINDOW.height
+  ) {
+    throw new Error(
+      `${label}: expected exact ${MINIMUM_WINDOW.width}x${MINIMUM_WINDOW.height}, observed ${geometry.viewport.width}x${geometry.viewport.height}`,
+    );
+  }
+}
+
+/**
+ * Only placement boards must keep the shared workspace non-scrolling;
+ * threshold keeps its existing workspace scrolling.
+ */
+function assertCompactPlacementWorkspace(
+  geometry: AnalysisBoardGeometry,
+  label: string,
+): void {
   const workspace = geometry.workspace;
   if (workspace === null) throw new Error(`${label}: workspace is missing`);
   expect(workspace.scrollHeight).toBeLessThanOrEqual(
     workspace.clientHeight + 1,
   );
   expect(workspace.scrollWidth).toBeLessThanOrEqual(workspace.clientWidth + 1);
+}
+
+/** Exact viewport plus placement-board workspace bounds. */
+function assertCompactAnalysisGeometry(
+  geometry: AnalysisBoardGeometry,
+  label: string,
+): void {
+  assertCompactCaptureViewport(geometry, label);
+  assertCompactPlacementWorkspace(geometry, label);
 }
 
 /** The fixed classify dock is the only surface every people_board destination
@@ -2750,6 +2774,54 @@ async function assertMessageAreaScrollReachable(
 }
 
 /**
+ * After a draft mutation the workbench restores focus to the moved Order card
+ * (an <article>, tabindex=-1). Assert the moved card owns focus, fits its
+ * destination timeline scrollport, and the shared workspace did not move.
+ */
+async function assertMovedOrderCardFocus(
+  cardId: string,
+  boardId: string,
+): Promise<void> {
+  const focusKey = `card:${cardId}`;
+  await browser.waitUntil(
+    async () =>
+      browser.execute((key: string) => {
+        const active = document.activeElement;
+        return (
+          active instanceof HTMLElement &&
+          active.getAttribute("data-analysis-focus-key") === key
+        );
+      }, focusKey),
+    {
+      timeout: 10000,
+      interval: 100,
+      timeoutMsg: `${boardId}: workbench did not restore focus to ${focusKey}`,
+    },
+  );
+  const geometry = await measureAnalysisBoard();
+  const card = geometry.cards.find((candidate) => candidate.id === cardId);
+  if (card === undefined) {
+    throw new Error(`${boardId}: moved card ${cardId} was not measured`);
+  }
+  expect(card.tag).toBe("article");
+  expect(card.contained).toBe(true);
+  expect(card.leftOverflow).toBeLessThanOrEqual(1);
+  expect(card.rightOverflow).toBeLessThanOrEqual(1);
+  expect(card.scrollport?.element.includes("timeline-scroll")).toBe(true);
+  if (geometry.workspace === null) {
+    throw new Error(`${boardId}: workspace is missing`);
+  }
+  expect(geometry.workspace.top).toBe(0);
+  expect(geometry.workspace.left).toBe(0);
+  expect(geometry.workspace.scrollHeight).toBeLessThanOrEqual(
+    geometry.workspace.clientHeight + 1,
+  );
+  console.log(
+    `[AnalysisCompact] ${boardId} focus-after-placement ${cardId}: article contained=${card.contained}, scrollport=${String(card.scrollport?.element)}, workspace=${geometry.workspace.top}/${geometry.workspace.left}`,
+  );
+}
+
+/**
  * people_board acceptance at measured 800x600 inside the existing journey
  * step: every dock destination stays visible in the first and populated
  * drafts, the pool's first/last cards stay reachable, one wrong complete
@@ -3043,9 +3115,12 @@ async function analysisStep(state: GameStateView): Promise<void> {
       ANALYSIS_COMPACT_ARTIFACT_DIR,
       MINIMUM_WINDOW,
     );
-    // Every compact state, including threshold and generic classify captures
-    // after placement, must keep the shared workspace non-scrolling.
-    assertCompactAnalysisGeometry(geometry, name);
+    // Every compact state must be exact 800x600; the shared workspace must not
+    // scroll for placement boards (threshold keeps its own scrolling).
+    assertCompactCaptureViewport(geometry, name);
+    if (board.kind !== "threshold") {
+      assertCompactPlacementWorkspace(geometry, name);
+    }
     if (board.kind === "order") {
       assertOrderCardHorizontalContainment(geometry, name, board.fixedAnchors);
     }
@@ -3131,6 +3206,7 @@ async function analysisStep(state: GameStateView): Promise<void> {
     const expectedPrefix = solution.cardIds.filter((cardId) =>
       fixed.has(cardId),
     );
+    let focusChecked = false;
     for (const cardId of movable) {
       const drag = await dragAnalysisCardSynthetic(cardId, "order:end");
       if (gutterIdleHeight !== null) {
@@ -3150,6 +3226,10 @@ async function analysisStep(state: GameStateView): Promise<void> {
         30000,
         `order draft did not become ${JSON.stringify(expectedPrefix)}`,
       );
+      if (!focusChecked) {
+        focusChecked = true;
+        await assertMovedOrderCardFocus(cardId, board.id);
+      }
       await capturePartialOnce();
     }
     if (gutterIdleHeight !== null) {

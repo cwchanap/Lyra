@@ -148,6 +148,9 @@ describe("OrderBoard", () => {
       const panel = container.querySelector(".timeline-panel");
       const scroll = container.querySelector(".timeline-scroll");
       const timeline = container.querySelector("ol.timeline");
+      expect(
+        container.querySelectorAll(".insertion-gutter.end-gutter"),
+      ).toHaveLength(1);
       const endGutter = container.querySelector<HTMLElement>(
         '[data-analysis-drop-target="order:end"]',
       );
@@ -172,6 +175,47 @@ describe("OrderBoard", () => {
 
     expect(source).toMatch(
       /\.insertion-gutter\.end-gutter \{\s*box-sizing: border-box;\s*height: 2rem;\s*min-height: 2rem;/,
+    );
+  });
+
+  it("uses the readable idle end-label contrast", () => {
+    const source = readFileSync(
+      resolve(import.meta.dirname!, "OrderBoard.svelte"),
+      "utf8",
+    );
+    const baseGutter = source.match(
+      /\.insertion-gutter \{\n {4}display: flex;([\s\S]*?)\}/,
+    )?.[1];
+    expect(baseGutter).toBeDefined();
+    expect(baseGutter).toContain("color: var(--bone-dim);");
+    expect(baseGutter).not.toContain("--bone-faint");
+  });
+
+  it("makes the bounded timeline its own named keyboard scroll stop", () => {
+    const { container } = renderBoard();
+    const timelineScroll = screen.getByRole("region", { name: "時間線事件" });
+    expect(timelineScroll).toHaveAttribute("tabindex", "0");
+    expect(timelineScroll).toBe(container.querySelector(".timeline-scroll"));
+    const source = readFileSync(
+      resolve(import.meta.dirname!, "OrderBoard.svelte"),
+      "utf8",
+    );
+    expect(source).toMatch(
+      /\.timeline-scroll:focus-visible \{\s*[\s\S]*?outline: 2px solid var\(--crimson\);\s*outline-offset: -2px;/,
+    );
+  });
+
+  it("keeps the timeline scroll stop on a completed read-only board", () => {
+    renderBoard(
+      boardWith(["event_1841", "event_1842"], {
+        completed: true,
+        readOnly: true,
+        available: false,
+      }),
+    );
+    expect(screen.getByRole("region", { name: "時間線事件" })).toHaveAttribute(
+      "tabindex",
+      "0",
     );
   });
 
