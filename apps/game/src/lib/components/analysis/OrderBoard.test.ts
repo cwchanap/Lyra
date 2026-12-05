@@ -139,6 +139,42 @@ describe("OrderBoard", () => {
     ).toHaveLength(0);
   });
 
+  it("pins one labeled end gutter outside the timeline scroll container", () => {
+    for (const board of [
+      boardWith(["event_1841", "event_1842"]),
+      boardWith([], { fixedAnchors: [] }),
+    ]) {
+      const { container, unmount } = renderBoard(board);
+      const panel = container.querySelector(".timeline-panel");
+      const scroll = container.querySelector(".timeline-scroll");
+      const timeline = container.querySelector("ol.timeline");
+      const endGutter = container.querySelector<HTMLElement>(
+        '[data-analysis-drop-target="order:end"]',
+      );
+
+      expect(scroll).not.toBeNull();
+      expect(timeline?.parentElement).toBe(scroll);
+      expect(endGutter).not.toBeNull();
+      expect(endGutter?.parentElement).toBe(panel);
+      expect(scroll?.contains(endGutter as Node)).toBe(false);
+      expect(endGutter?.closest("li")).toBeNull();
+      expect(endGutter).toHaveClass("end-gutter");
+      expect(endGutter).toHaveTextContent("放入時間線末端");
+      unmount();
+    }
+  });
+
+  it("keeps the pinned end gutter at a constant border-box 2rem height", () => {
+    const source = readFileSync(
+      resolve(import.meta.dirname!, "OrderBoard.svelte"),
+      "utf8",
+    );
+
+    expect(source).toMatch(
+      /\.insertion-gutter\.end-gutter \{\s*box-sizing: border-box;\s*height: 2rem;\s*min-height: 2rem;/,
+    );
+  });
+
   it("inserts a pending card before a movable timeline card", async () => {
     const onDraft = vi.fn();
     const resolveDropTarget = vi.fn(() => "order:before:event_1843");

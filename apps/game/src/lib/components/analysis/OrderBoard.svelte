@@ -194,6 +194,8 @@
     >
       {#if dragTargetId === targetId}
         <span class="gutter-preview">放置在此</span>
+      {:else if end}
+        <span class="gutter-preview">放入時間線末端</span>
       {/if}
     </div>
   {/snippet}
@@ -212,72 +214,75 @@
   <div class="board-layout">
     <section class="timeline-panel" aria-label="目前時間線">
       <h3>時間線</h3>
-      {#if displayedCardIds.length === 0}
-        <p class="empty">尚未加入事件。</p>
-      {/if}
-      <ol class="timeline">
-        {#each displayedCardIds as cardId, index (cardId)}
-          {@const card = cardsById.get(cardId)}
-          {@const fixed = fixedAnchorIds.has(cardId)}
-          {@const beforeTarget = `order:before:${cardId}`}
-          <li class:fixed>
-            {#if editable && !fixed && card}
-              {@render insertionGutter(beforeTarget)}
-            {/if}
-            <div class="timeline-card">
-              <span class="timeline-index" aria-hidden="true">{index + 1}</span>
-              {#if card}
-                <AnalysisCard
-                  {card}
-                  disabled={!editable}
-                  readOnly={!editable}
-                  dragEnabled={editable && !pending && !fixed}
-                  {resolveDropTarget}
-                  onDragStart={() => handleDragStart(cardId)}
-                  onDragTargetChange={handleDragTargetChange}
-                  onDrop={(targetId) => void dropCard(cardId, targetId)}
-                  onDragCancel={handleDragCancel}
-                />
-              {:else}
-                <article class="stale-card">
-                  <strong>{cardId}</strong>
-                  <span>尚未取得卡片資料</span>
-                </article>
+      <div class="timeline-scroll">
+        {#if displayedCardIds.length === 0}
+          <p class="empty">尚未加入事件。</p>
+        {/if}
+        <ol class="timeline">
+          {#each displayedCardIds as cardId, index (cardId)}
+            {@const card = cardsById.get(cardId)}
+            {@const fixed = fixedAnchorIds.has(cardId)}
+            {@const beforeTarget = `order:before:${cardId}`}
+            <li class:fixed>
+              {#if editable && !fixed && card}
+                {@render insertionGutter(beforeTarget)}
               {/if}
-            </div>
-
-            {#if fixed}
-              <span class="fixed-label">固定位置</span>
-            {:else if editable && card}
-              <div class="card-actions" aria-label={`調整：${card.label}`}>
-                <button
-                  type="button"
-                  aria-label={`上移：${card.label}`}
-                  disabled={pending || index <= fixedPrefixLength}
-                  onclick={() => moveCard(cardId, -1)}>上移</button
+              <div class="timeline-card">
+                <span class="timeline-index" aria-hidden="true"
+                  >{index + 1}</span
                 >
-                <button
-                  type="button"
-                  aria-label={`下移：${card.label}`}
-                  disabled={pending || index >= displayedCardIds.length - 1}
-                  onclick={() => moveCard(cardId, 1)}>下移</button
-                >
-                <button
-                  type="button"
-                  class="remove"
-                  aria-label={`移除：${card.label}`}
-                  disabled={pending}
-                  onclick={() => removeCard(cardId)}>移除</button
-                >
+                {#if card}
+                  <AnalysisCard
+                    {card}
+                    disabled={!editable}
+                    readOnly={!editable}
+                    dragEnabled={editable && !pending && !fixed}
+                    {resolveDropTarget}
+                    onDragStart={() => handleDragStart(cardId)}
+                    onDragTargetChange={handleDragTargetChange}
+                    onDrop={(targetId) => void dropCard(cardId, targetId)}
+                    onDragCancel={handleDragCancel}
+                  />
+                {:else}
+                  <article class="stale-card">
+                    <strong>{cardId}</strong>
+                    <span>尚未取得卡片資料</span>
+                  </article>
+                {/if}
               </div>
-            {/if}
-            {#if editable && index === displayedCardIds.length - 1}
-              {@render insertionGutter("order:end", true)}
-            {/if}
-          </li>
-        {/each}
-      </ol>
-      {#if editable && displayedCardIds.length === 0}
+
+              {#if fixed}
+                <span class="fixed-label">固定位置</span>
+              {:else if editable && card}
+                <div class="card-actions" aria-label={`調整：${card.label}`}>
+                  <button
+                    type="button"
+                    aria-label={`上移：${card.label}`}
+                    disabled={pending || index <= fixedPrefixLength}
+                    onclick={() => moveCard(cardId, -1)}>上移</button
+                  >
+                  <button
+                    type="button"
+                    aria-label={`下移：${card.label}`}
+                    disabled={pending || index >= displayedCardIds.length - 1}
+                    onclick={() => moveCard(cardId, 1)}>下移</button
+                  >
+                  <button
+                    type="button"
+                    class="remove"
+                    aria-label={`移除：${card.label}`}
+                    disabled={pending}
+                    onclick={() => removeCard(cardId)}>移除</button
+                  >
+                </div>
+              {/if}
+            </li>
+          {/each}
+        </ol>
+      </div>
+      {#if editable}
+        <!-- Pinned outside the scrollport so the end target never moves or
+             changes height while dragging. -->
         {@render insertionGutter("order:end", true)}
       {/if}
     </section>
@@ -437,6 +442,13 @@
     padding-block: 0.1rem;
   }
 
+  .timeline-scroll {
+    display: grid;
+    align-content: start;
+    gap: 0.7rem;
+    min-width: 0;
+  }
+
   .timeline::before {
     position: absolute;
     top: 0.85rem;
@@ -517,6 +529,15 @@
     border-color: var(--cyan);
     background: var(--cyan-soft);
     box-shadow: 0 0 0 2px var(--cyan-soft);
+  }
+
+  /* Constant block size: the pinned end target never resizes on hover, so it
+     cannot shift the timeline scrollport while dragging. */
+  .insertion-gutter.end-gutter {
+    box-sizing: border-box;
+    height: 2rem;
+    min-height: 2rem;
+    padding-inline: 0.5rem;
   }
 
   .gutter-preview {
@@ -614,7 +635,7 @@
   }
 
   @media (min-width: 721px) {
-    /* Fill the bounded workbench height; each pane scrolls on its own. */
+    /* Fill the bounded workbench height; each list scrolls on its own. */
     .order-board {
       display: flex;
       flex-direction: column;
@@ -632,7 +653,18 @@
       flex: 0 0 auto;
     }
 
-    .timeline-panel,
+    /* The end gutter is pinned below the scrolling timeline list. */
+    .timeline-panel {
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      min-height: 0;
+    }
+
+    .timeline-scroll {
+      min-height: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+    }
+
     .card-pool {
       min-height: 0;
       overflow-x: hidden;

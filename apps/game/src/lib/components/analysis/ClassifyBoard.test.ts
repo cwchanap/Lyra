@@ -317,10 +317,131 @@ describe("ClassifyBoard", () => {
     ).toBeDisabled();
   });
 
+  it("keeps one assign button per group inside the fixed dock, outside the group panels", () => {
+    const { container } = renderBoard(
+      boardWith({ miyake_call: "miyake_small_lies" }),
+    );
+
+    // `.groups` stays the outer right-column grid item; its children are the
+    // fixed dock and the scrolling group details.
+    const groups = container.querySelector(".board-layout > .groups");
+    expect(groups).not.toBeNull();
+    expect(groups?.querySelector(":scope > .dock")).not.toBeNull();
+    expect(groups?.querySelector(":scope > .group-list")).not.toBeNull();
+
+    const dockTargets = container.querySelectorAll(
+      ".dock [data-analysis-classify-dock-target]",
+    );
+    expect(dockTargets).toHaveLength(fixtureBoard.groups.length);
+    for (const target of dockTargets) {
+      expect(target.querySelectorAll("button")).toHaveLength(1);
+    }
+    expect(screen.getAllByRole("button", { name: /^放入「/ })).toHaveLength(
+      fixtureBoard.groups.length,
+    );
+    for (const panel of container.querySelectorAll(".group-list .group")) {
+      expect(panel.querySelector(".assign")).toBeNull();
+    }
+    // Group descriptions remain in the scrolling details list.
+    for (const group of fixtureBoard.groups) {
+      expect(screen.getByText(group.description)).toBeInTheDocument();
+    }
+  });
+
+  it("exposes each dock wrapper as a drop target before any card is selected", () => {
+    const { container } = renderBoard(boardWith());
+
+    const assign = screen.getByRole("button", { name: "放入「三宅的小謊」" });
+    expect(assign).toBeDisabled();
+    const dockTarget = container.querySelector(
+      '[data-analysis-classify-dock-target][data-analysis-drop-target="classify:group:miyake_small_lies"]',
+    );
+    expect(dockTarget).not.toBeNull();
+    expect(dockTarget).toContainElement(assign);
+    // The group panel keeps the same semantic target id.
+    expect(
+      container.querySelectorAll(
+        '[data-analysis-drop-target="classify:group:miyake_small_lies"]',
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("highlights the dock wrapper and matching group panel while dragging", async () => {
+    const resolveDropTarget = vi.fn(() => "classify:group:earlier_third_party");
+    const { container } = renderBoard(boardWith(), vi.fn(), {
+      resolveDropTarget,
+    });
+
+    const card = container.querySelector<HTMLElement>(
+      '[data-analysis-card-id="miyake_call"]',
+    );
+    expect(card).not.toBeNull();
+    await fireEvent.pointerDown(card as HTMLElement, {
+      pointerId: 27,
+      pointerType: "mouse",
+      button: 0,
+      clientX: 10,
+      clientY: 10,
+    });
+    await fireEvent.pointerMove(card as HTMLElement, {
+      pointerId: 27,
+      pointerType: "mouse",
+      button: 0,
+      clientX: 20,
+      clientY: 10,
+    });
+
+    expect(
+      container.querySelector(
+        '[data-analysis-classify-dock-target][data-analysis-drop-target="classify:group:earlier_third_party"]',
+      ),
+    ).toHaveClass("drop-target");
+    expect(
+      container.querySelector(
+        '.group[data-analysis-drop-target="classify:group:earlier_third_party"]',
+      ),
+    ).toHaveClass("drop-target");
+  });
+
+  it("keeps the dock buttons disabled while a draft callback is pending", async () => {
+    let resolveDraft: () => void = () => {};
+    const onDraft = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveDraft = resolve;
+        }),
+    );
+    const user = userEvent.setup();
+    const { container } = renderBoard(boardWith(), onDraft);
+
+    await user.click(
+      screen.getByRole("button", { name: /選取：\s*三宅母親通話紀錄/ }),
+    );
+    const assign = screen.getByRole("button", { name: "放入「三宅的小謊」" });
+    expect(assign).toBeEnabled();
+    await user.click(assign);
+
+    // The pending guard disables the button, but the wrapper stays a target.
+    expect(assign).toBeDisabled();
+    expect(
+      container.querySelector(
+        '[data-analysis-classify-dock-target][data-analysis-drop-target="classify:group:miyake_small_lies"]',
+      ),
+    ).not.toBeNull();
+
+    resolveDraft();
+    await waitFor(() => {
+      expect(onDraft).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("exposes no mutation controls for a read-only board", () => {
-    renderBoard(boardWith({}, { readOnly: true }));
+    const { container } = renderBoard(boardWith({}, { readOnly: true }));
 
     expect(screen.queryAllByRole("button")).toHaveLength(0);
+    expect(
+      container.querySelectorAll("[data-analysis-classify-dock-target]"),
+    ).toHaveLength(0);
   });
 
   it("hides remove buttons for assigned cards on a read-only board", () => {
