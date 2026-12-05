@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { analysisPlacementDom } from "./analysis-placement";
+import {
+  analysisPlacementDom,
+  type AnalysisPlacementDomResult,
+  type AnalysisPlacementFailure,
+} from "./analysis-placement";
 
 /**
  * These tests run the very function `browser.execute` serializes into the
@@ -64,6 +68,22 @@ let originalElementsFromPoint: typeof document.elementsFromPoint | undefined;
 
 function stubHitTest(at: (x: number, y: number) => Element[]): void {
   document.elementsFromPoint = at;
+}
+
+/** Assert a failed drag before narrowing; an unexpected success is a test
+ * failure, never a silent skip past the assertion block. */
+function expectDragFailure(
+  result: AnalysisPlacementDomResult,
+): AnalysisPlacementFailure {
+  expect(result.kind).toBe("drag");
+  if (result.kind !== "drag") {
+    throw new Error(`expected a drag result, got ${result.kind}`);
+  }
+  expect(result.result.ok).toBe(false);
+  if (result.result.ok) {
+    throw new Error("expected the drag gate to fail, but it succeeded");
+  }
+  return result.result.failure;
 }
 
 beforeEach(() => {
@@ -186,9 +206,7 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
 
     const result = await analysisPlacementDom("drag", "event_1", "order:end");
 
-    expect(result.kind).toBe("drag");
-    if (result.kind !== "drag" || result.result.ok) return;
-    const failure = result.result.failure;
+    const failure = expectDragFailure(result);
     expect(failure.stage).toBe("source-not-contained");
     expect(failure.card?.tag).toBe("article");
     expect(failure.card?.boxSizing).toBe("content-box");
@@ -380,9 +398,8 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
       "classify:group:g1",
     );
 
-    expect(result.kind).toBe("drag");
-    if (result.kind !== "drag" || result.result.ok) return;
-    expect(result.result.failure.stage).toBe("source-disabled");
+    const failure = expectDragFailure(result);
+    expect(failure.stage).toBe("source-disabled");
     expect(dispatched).toBe(false);
   });
 
@@ -503,12 +520,12 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
         poolScrollTop = value;
       },
     });
-    // The move expands content and queues a programmatic scroll for the next
-    // task; the pool is overflow:hidden with no range at pickup time.
+    // The move expands content and queues the programmatic scroll for the next
+    // render frame; the pool is overflow:hidden with no range at pickup time.
     card.addEventListener("pointermove", () => {
-      setTimeout(() => {
+      requestAnimationFrame(() => {
         poolScrollTop = 10;
-      }, 0);
+      });
     });
     stubHitTest((x, y) => {
       const cardRect = card.getBoundingClientRect();
@@ -542,11 +559,10 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
 
     const result = await analysisPlacementDom("drag", "event_1", "order:end");
 
-    expect(result.kind).toBe("drag");
-    if (result.kind !== "drag" || result.result.ok) return;
-    expect(result.result.failure.stage).toBe("gesture-scroll");
+    const failure = expectDragFailure(result);
+    expect(failure.stage).toBe("gesture-scroll");
     expect(
-      result.result.failure.scroll?.beforeRelease.scrollports.some(
+      failure.scroll?.beforeRelease.scrollports.some(
         (entry) => entry.top === 10,
       ),
     ).toBe(true);
@@ -593,11 +609,79 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
 
     const result = await analysisPlacementDom("drag", "event_1", "order:end");
 
-    expect(result.kind).toBe("drag");
-    if (result.kind !== "drag" || result.result.ok) return;
-    expect(result.result.failure.stage).toBe("target-hit-after-move");
-    expect(result.result.failure.hits?.destinationAfterMove).toBeNull();
+    const failure = expectDragFailure(result);
+    expect(failure.stage).toBe("target-hit-after-move");
+    expect(failure.hits?.destinationAfterMove).toBeNull();
     expect(pointerUps).toBe(0);
     expect(pointerCancels).toBe(1);
+  });
+
+  it("re-checks a shifted source at its remeasured center", async () => {
+    const { card, target } = mountOrderBoard();
+    // The card reflows but stays fully visible; the pickup point is now above
+    // it. The source hit must use the remeasured center, not the stale one.
+    card.addEventListener("pointermove", () => {
+      setRect(card, { left: 110, top: 200, width: 280, height: 80 });
+    });
+    stubHitTest((x, y) => {
+      const cardRect = card.getBoundingClientRect();
+      if (
+        x >= cardRect.left &&
+        x <= cardRect.right &&
+        y >= cardRect.top &&
+        y <= cardRect.bottom
+      ) {
+        return [card];
+      }
+      const targetRect = target.getBoundingClientRect();
+      if (
+        x >= targetRect.left &&
+        x <= targetRect.right &&
+        y >= targetRect.top &&
+        y <= targetRect.bottom
+      ) {
+        return [target];
+      }
+      return [];
+    });
+
+    const result = await analysisPlacementDom("drag", "event_1", "order:end");
+
+    expect(result.kind).toBe("drag");
+    if (result.kind !== "drag") return;
+    expect(result.result).toEqual({ ok: true });
+  });
+
+  it("cancels the gesture when a required render frame never runs", async () => {
+    const { card, target } = mountOrderBoard();
+    const cardCenter = { x: 250, y: 180 };
+    const targetCenter = { x: 600, y: 316 };
+    stubHitTest((x, y) => {
+      if (x === cardCenter.x && y === cardCenter.y) return [card];
+      if (x === targetCenter.x && y === targetCenter.y) return [target];
+      return [];
+    });
+    let pointerUps = 0;
+    let pointerCancels = 0;
+    card.addEventListener("pointerup", () => {
+      pointerUps += 1;
+    });
+    card.addEventListener("pointercancel", () => {
+      pointerCancels += 1;
+    });
+    const originalFrame = globalThis.requestAnimationFrame;
+    // A throttled/occluded window never runs the frame callback; the bounded
+    // wait must cancel rather than let a frame-queued scroll land after up.
+    globalThis.requestAnimationFrame = () => 0;
+    try {
+      const result = await analysisPlacementDom("drag", "event_1", "order:end");
+
+      const failure = expectDragFailure(result);
+      expect(failure.stage).toBe("frame-settle-timeout");
+      expect(pointerUps).toBe(0);
+      expect(pointerCancels).toBe(1);
+    } finally {
+      globalThis.requestAnimationFrame = originalFrame;
+    }
   });
 });
