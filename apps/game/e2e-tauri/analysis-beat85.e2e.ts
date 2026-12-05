@@ -13,6 +13,7 @@ import {
   getPackagedGameState,
   jumpToProductionScene,
   loadPackagedCheckpoint,
+  measureAnalysisBoard,
   MINIMUM_WINDOW,
   observedCssViewport,
   positionAnalysisDropTarget,
@@ -20,7 +21,6 @@ import {
   returnToTitle,
   saveManualSlot,
   waitForAnalysisBoard,
-  waitForButton,
   waitForClassifyDraft,
   waitForPackagedGameState,
 } from "./helpers";
@@ -291,74 +291,6 @@ async function captureCompactAnalysisBaseline(name: string): Promise<void> {
     }
   }
   if (restoreError !== undefined) throw restoreError;
-}
-
-/**
- * HPA-706 baseline reachability probe. The strict drag gate intentionally
- * fails on the current layout before board 1 can be submitted, so this
- * baseline-only path completes board 1 through its native select/assign
- * controls (not a parallel pointer transport), reaches the still-locked
- * Chapter 1 board 2, and records the empty/partial/populated 800x600 states
- * BEFORE any wide drag assertion can stop the suite. The checkpoint is then
- * reloaded so the normal coverage below starts from the unchanged board-1
- * state. The later drag-driven board-2 captures remain in place for the fixed
- * layout; any phase blocked at baseline is reported explicitly, not counted.
- */
-async function captureCompactOrderBaselineViaControls(): Promise<void> {
-  const state = await waitForAnalysisBoard(
-    ANALYSIS_SCENE_ID,
-    "evidence_packages",
-  );
-  const classify = analysisBoard(state, "evidence_packages");
-  if (classify.kind !== "classify") {
-    throw new Error("evidence_packages is not classify");
-  }
-  const placed: Record<string, string> = {};
-  for (const [cardId, groupId] of Object.entries(BEAT85_CLASSIFY_CARD_GROUPS)) {
-    const group = classify.groups.find((candidate) => candidate.id === groupId);
-    if (!group) throw new Error(`missing classify group ${groupId}`);
-    await browser.execute((selectedCardId: string) => {
-      document
-        .querySelector<HTMLElement>(
-          `[data-analysis-card-id="${selectedCardId}"]`,
-        )
-        ?.click();
-    }, cardId);
-    const assignLabel = `放入「${group.label}」`;
-    await waitForButton(assignLabel, 30000);
-    await clickButton(assignLabel);
-    placed[cardId] = groupId;
-    await waitForClassifyDraft({ ...placed });
-  }
-  await submitCurrentAnalysisBoard("evidence_packages");
-  const orderState = await drainToAnalysisBoard("local_event_sequence");
-  const order = analysisBoard(orderState, "local_event_sequence");
-  if (order.kind !== "order") {
-    throw new Error("local_event_sequence is not order");
-  }
-  await captureCompactAnalysisBaseline("analysis-beat85-board2-click-empty");
-  let expectedOrder = ["event_1841"];
-  for (const [index, cardId] of [
-    "event_1842",
-    "event_1843",
-    "event_1844",
-  ].entries()) {
-    const card = order.cards.find((candidate) => candidate.id === cardId);
-    if (!card) throw new Error(`missing order card ${cardId}`);
-    const addLabel = `加入時間線：${card.label}`;
-    await waitForButton(addLabel, 30000);
-    await clickButton(addLabel);
-    expectedOrder = [...expectedOrder, cardId];
-    await waitForOrderDraft(expectedOrder);
-    if (index === 0) {
-      await captureCompactAnalysisBaseline(
-        "analysis-beat85-board2-click-partial",
-      );
-    }
-  }
-  await captureCompactAnalysisBaseline(
-    "analysis-beat85-board2-click-populated",
-  );
 }
 
 async function assertInterrogationBrokenProgress(): Promise<void> {
@@ -982,8 +914,6 @@ describe("packaged Analysis Beat 8.5 journey", () => {
     this.timeout(1_800_000);
     await resetE2eStorage();
     await loadPackagedCheckpoint("chapter-1-analysis-beat-85-ready");
-    await captureCompactOrderBaselineViaControls();
-    await loadPackagedCheckpoint("chapter-1-analysis-beat-85-ready");
 
     let state = await waitForAnalysisBoard(
       ANALYSIS_SCENE_ID,
@@ -1175,10 +1105,46 @@ describe("packaged Analysis Beat 8.5 journey", () => {
     expect(completedOrder.draft.cardIds).toEqual(expectedOrder);
     await drainToAnalysisBoard("narrow_request_basis");
 
+    await waitForAnalysisBoard(ANALYSIS_SCENE_ID, "narrow_request_basis");
+
+    // Completed read-only Order board: select it from the rail and prove the
+    // read-only <article> cards stay horizontally contained. The editable
+    // drags only exercise editable article state.
+    await browser.execute(() => {
+      document
+        .querySelector<HTMLButtonElement>(
+          '[data-analysis-board-id="local_event_sequence"]',
+        )
+        ?.click();
+    });
+    const readOnlyState = await waitForAnalysisBoard(
+      ANALYSIS_SCENE_ID,
+      "local_event_sequence",
+    );
+    const readOnlyOrder = analysisBoard(readOnlyState, "local_event_sequence");
+    expect(readOnlyOrder.completed).toBe(true);
+    expect(readOnlyOrder.readOnly).toBe(true);
+    const readOnlyGeometry = await measureAnalysisBoard();
+    expect(readOnlyGeometry.cards.length).toBeGreaterThan(0);
+    for (const card of readOnlyGeometry.cards) {
+      expect(card.tag).toBe("article");
+      expect(card.boxSizing).toBe("border-box");
+      expect(card.leftOverflow).toBeLessThanOrEqual(1);
+      expect(card.rightOverflow).toBeLessThanOrEqual(1);
+    }
+    // Restore the threshold board for the rest of the step.
+    await browser.execute(() => {
+      document
+        .querySelector<HTMLButtonElement>(
+          '[data-analysis-board-id="narrow_request_basis"]',
+        )
+        ?.click();
+    });
     state = await waitForAnalysisBoard(
       ANALYSIS_SCENE_ID,
       "narrow_request_basis",
     );
+
     expect(
       state.inventory.evidence.some(
         (evidence) => evidence.id === APPROVED_CLIP_ID,

@@ -253,7 +253,16 @@
           {/each}
         </div>
       {/if}
-      <div class="group-list">
+      <!-- The group details pane is a scrollport: when every group is empty or
+           the board is read-only it contains only static text, so give it its
+           own named tab stop and visible cue. -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <div
+        class="group-list"
+        role="region"
+        aria-label="分組與已分類卡片"
+        tabindex="0"
+      >
         {#each board.groups as group (group.id)}
           {@const groupCards = cardsForGroup(group.id)}
           {@const dropTarget = `classify:group:${group.id}`}
@@ -441,6 +450,12 @@
     grid-auto-rows: max-content;
     gap: 0.85rem;
     min-width: 0;
+  }
+
+  .group-list:focus-visible {
+    /* Inset so the group container's overflow clip cannot cut the cue. */
+    outline: 2px solid var(--crimson);
+    outline-offset: -2px;
   }
 
   .group header {

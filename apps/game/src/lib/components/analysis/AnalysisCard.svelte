@@ -338,6 +338,15 @@
     outline-offset: 3px;
   }
 
+  /* Order (and read-only) cards are articles focused by the workbench after a
+     draft mutation. The card's clip-path cuts an offset outline, so use an
+     inset cue that survives the clip. */
+  article.analysis-card:focus-visible {
+    outline: none;
+    border-color: var(--crimson);
+    box-shadow: inset 0 0 0 2px var(--crimson);
+  }
+
   .analysis-card.selected {
     background:
       linear-gradient(135deg, var(--cyan-soft), transparent 58%),

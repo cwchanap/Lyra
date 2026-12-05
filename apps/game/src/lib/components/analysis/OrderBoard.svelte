@@ -218,7 +218,16 @@
   <div class="board-layout">
     <section class="timeline-panel" aria-label="目前時間線">
       <h3>時間線</h3>
-      <div class="timeline-scroll">
+      <!-- The timeline pane is a scrollport, and Order cards are articles with
+           tabindex=-1; give the pane its own named tab stop and visible cue so
+           a completed (read-only) timeline stays keyboard-scrollable. -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <div
+        class="timeline-scroll"
+        role="region"
+        aria-label="時間線事件"
+        tabindex="0"
+      >
         {#if displayedCardIds.length === 0}
           <p class="empty">尚未加入事件。</p>
         {/if}
@@ -454,6 +463,12 @@
     min-width: 0;
   }
 
+  .timeline-scroll:focus-visible {
+    /* Inset so the timeline panel's overflow clip cannot cut the cue. */
+    outline: 2px solid var(--crimson);
+    outline-offset: -2px;
+  }
+
   .timeline::before {
     position: absolute;
     top: 0.85rem;
@@ -521,7 +536,7 @@
     min-height: 0.62rem;
     align-items: center;
     justify-content: center;
-    color: var(--bone-faint);
+    color: var(--bone-dim);
     border: 1px dashed var(--cyan-deep);
     background: rgba(52, 216, 255, 0.035);
     font-family: var(--serif-jp);
