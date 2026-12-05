@@ -150,7 +150,7 @@ function mountOrderBoard(options?: {
 }
 
 describe("analysisPlacementDom — the actual serialized WDIO page script", () => {
-  it("dispatches a drag when the article source and target are both fully visible", () => {
+  it("dispatches a drag when the article source and target are both fully visible", async () => {
     const { card, target } = mountOrderBoard();
     const cardCenter = { x: 250, y: 180 };
     const targetCenter = { x: 600, y: 316 };
@@ -164,7 +164,7 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
     card.addEventListener("pointermove", () => events.push("move"));
     card.addEventListener("pointerup", () => events.push("up"));
 
-    const result = analysisPlacementDom("drag", "event_1", "order:end");
+    const result = await analysisPlacementDom("drag", "event_1", "order:end");
 
     expect(result.kind).toBe("drag");
     if (result.kind !== "drag") return;
@@ -173,7 +173,7 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
     expect(SCROLLED).toHaveLength(0);
   });
 
-  it("reports the Order article's content-box overflow at its clipping scrollport", () => {
+  it("reports the Order article's content-box overflow at its clipping scrollport", async () => {
     const { card, target } = mountOrderBoard();
     // The shared width:100% rule lacks border-box, so the article's padding
     // and border push it past the pool's clipping client edge.
@@ -184,7 +184,7 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
       return [];
     });
 
-    const result = analysisPlacementDom("drag", "event_1", "order:end");
+    const result = await analysisPlacementDom("drag", "event_1", "order:end");
 
     expect(result.kind).toBe("drag");
     if (result.kind !== "drag" || result.result.ok) return;
@@ -196,7 +196,7 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
     expect(SCROLLED).toHaveLength(0);
   });
 
-  it("prefers the marked classify dock wrapper over the group panel", () => {
+  it("prefers the marked classify dock wrapper over the group panel", async () => {
     document.body.innerHTML = `
       <div data-analysis-workspace>
         <div class="classify-board">
@@ -253,14 +253,18 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
       return [];
     });
 
-    const result = analysisPlacementDom("drag", "card_1", "classify:group:g1");
+    const result = await analysisPlacementDom(
+      "drag",
+      "card_1",
+      "classify:group:g1",
+    );
 
     expect(result.kind).toBe("drag");
     if (result.kind !== "drag") return;
     expect(result.result).toEqual({ ok: true });
   });
 
-  it("scrolls only the source card's list and leaves the destination list alone", () => {
+  it("scrolls only the source card's list and leaves the destination list alone", async () => {
     const { workspace, pool, timeline, card, target } = mountOrderBoard({
       poolOverflow: "auto",
     });
@@ -319,7 +323,7 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
       return [];
     });
 
-    const result = analysisPlacementDom("drag", "event_1", "order:end");
+    const result = await analysisPlacementDom("drag", "event_1", "order:end");
 
     expect(result.kind).toBe("drag");
     if (result.kind !== "drag") return;
@@ -330,7 +334,7 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
     expect(SCROLLED).toHaveLength(0);
   });
 
-  it("rejects a disabled button source without dispatching", () => {
+  it("rejects a disabled button source without dispatching", async () => {
     document.body.innerHTML = `
       <div data-analysis-workspace>
         <div class="classify-board">
@@ -370,11 +374,122 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
       dispatched = true;
     });
 
-    const result = analysisPlacementDom("drag", "card_1", "classify:group:g1");
+    const result = await analysisPlacementDom(
+      "drag",
+      "card_1",
+      "classify:group:g1",
+    );
 
     expect(result.kind).toBe("drag");
     if (result.kind !== "drag" || result.result.ok) return;
     expect(result.result.failure.stage).toBe("source-disabled");
     expect(dispatched).toBe(false);
+  });
+
+  it("leaves a shared-list destination position to the caller", async () => {
+    document.body.innerHTML = `
+      <div data-analysis-workspace>
+        <div class="order-board">
+          <section class="timeline-panel">
+            <div class="timeline-scroll">
+              <article class="analysis-card" data-analysis-card-id="event_2">card</article>
+              <div class="insertion-gutter" data-analysis-drop-target="order:before:event_3"></div>
+            </div>
+          </section>
+        </div>
+      </div>
+    `;
+    const workspace = document.querySelector<HTMLElement>(
+      "[data-analysis-workspace]",
+    );
+    const timeline = document.querySelector<HTMLElement>(".timeline-panel");
+    const list = document.querySelector<HTMLElement>(".timeline-scroll");
+    const card = document.querySelector<HTMLElement>(
+      '[data-analysis-card-id="event_2"]',
+    );
+    const target = document.querySelector<HTMLElement>(
+      '[data-analysis-drop-target="order:before:event_3"]',
+    );
+    if (!workspace || !timeline || !list || !card || !target) {
+      throw new Error("shared-list fixture is incomplete");
+    }
+    setRect(workspace, { left: 0, top: 0, width: 1024, height: 768 });
+    setMetrics(workspace, {
+      clientWidth: 1024,
+      clientHeight: 768,
+      scrollWidth: 1024,
+      scrollHeight: 768,
+    });
+    timeline.style.overflowX = "hidden";
+    timeline.style.overflowY = "hidden";
+    setRect(timeline, { left: 100, top: 100, width: 500, height: 400 });
+    setMetrics(timeline, {
+      clientWidth: 500,
+      clientHeight: 400,
+      scrollWidth: 500,
+      scrollHeight: 400,
+    });
+    list.style.overflowX = "hidden";
+    list.style.overflowY = "auto";
+    setRect(list, { left: 100, top: 100, width: 480, height: 300 });
+    setMetrics(list, {
+      clientWidth: 480,
+      clientHeight: 300,
+      scrollWidth: 480,
+      scrollHeight: 500,
+    });
+    let listScrollTop = 24;
+    Object.defineProperty(list, "scrollTop", {
+      configurable: true,
+      get: () => listScrollTop,
+      set: (value: number) => {
+        listScrollTop = value;
+      },
+    });
+    setRect(card, { left: 120, top: 120, width: 300, height: 60 });
+    setRect(target, { left: 120, top: 200, width: 300, height: 32 });
+    const cardCenter = { x: 270, y: 150 };
+    const targetCenter = { x: 270, y: 216 };
+    stubHitTest((x, y) => {
+      if (x === cardCenter.x && y === cardCenter.y) return [card];
+      if (x === targetCenter.x && y === targetCenter.y) return [target];
+      return [];
+    });
+
+    const result = await analysisPlacementDom(
+      "drag",
+      "event_2",
+      "order:before:event_3",
+    );
+
+    expect(result.kind).toBe("drag");
+    if (result.kind !== "drag") return;
+    expect(result.result).toEqual({ ok: true });
+    expect(listScrollTop).toBe(24);
+    expect(SCROLLED).toHaveLength(0);
+  });
+
+  it("does not fail a valid drop when focus scrolling moves the target after release", async () => {
+    const { card, target } = mountOrderBoard();
+    const cardCenter = { x: 250, y: 180 };
+    const targetCenter = { x: 600, y: 316 };
+    stubHitTest((x, y) => {
+      if (x === cardCenter.x && y === cardCenter.y) return [card];
+      if (x === targetCenter.x && y === targetCenter.y) return [target];
+      return [];
+    });
+    let postRelease = false;
+    card.addEventListener("pointerup", () => {
+      postRelease = true;
+      // The valid drop committed and focus scrolling moved the destination.
+      stubHitTest(() => []);
+    });
+
+    const result = await analysisPlacementDom("drag", "event_1", "order:end");
+
+    expect(postRelease).toBe(true);
+    expect(result.kind).toBe("drag");
+    if (result.kind !== "drag") return;
+    expect(result.result).toEqual({ ok: true });
   });
 });
