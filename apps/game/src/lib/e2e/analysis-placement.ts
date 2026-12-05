@@ -248,8 +248,10 @@ export async function analysisPlacementDom(
   };
 
   // Any ancestor whose scroll offset can change during the gesture: normal
-  // auto/scroll ports plus `overflow: hidden` boxes with scrollable overflow
-  // (programmatic scrolling is still possible and must not evade the gate).
+  // auto/scroll ports AND every clipping (`overflow: hidden`/`clip`) ancestor,
+  // even when it currently has no scroll range. A move can expand content and
+  // turn such a hidden ancestor into a programmatically scrollable box only
+  // AFTER pickup, so sampling the pre-pickup range would miss it.
   const scrollableAncestorsOf = (element: Element): HTMLElement[] => {
     const ancestors: HTMLElement[] = [];
     let ancestor = element.parentElement;
@@ -257,14 +259,11 @@ export async function analysisPlacementDom(
       if (ancestor instanceof HTMLElement) {
         const overflowX = overflowOf(ancestor, "x");
         const overflowY = overflowOf(ancestor, "y");
-        const scrollable =
-          overflowX === "auto" ||
-          overflowX === "scroll" ||
-          overflowY === "auto" ||
-          overflowY === "scroll" ||
+        const clipped = overflowX !== "visible" || overflowY !== "visible";
+        const overflows =
           ancestor.scrollHeight > ancestor.clientHeight + 1 ||
           ancestor.scrollWidth > ancestor.clientWidth + 1;
-        if (scrollable) ancestors.push(ancestor);
+        if (clipped || overflows) ancestors.push(ancestor);
       }
       if (ancestor === workspace) break;
       ancestor = ancestor.parentElement;
@@ -774,20 +773,32 @@ export async function analysisPlacementDom(
   });
 
   // The move highlights the active gutter/list through Svelte state, which can
-  // resize or scroll a pane after this turn. Let those DOM updates land before
-  // re-measuring the two ends and taking the pre-release offsets.
-  const settleAfterMove = () =>
+  // resize or scroll a pane after this turn, including an update scheduled for
+  // a later render frame. Flush tasks/microtasks, let two real frames run, then
+  // flush any task the render scheduled before sampling.
+  const nextFrame = () =>
     new Promise<void>((resolve) => {
-      setTimeout(() => setTimeout(resolve, 0), 0);
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        resolve();
+      };
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(finish);
+      }
+      // Bounded fallback: an occluded/throttled window must not hang the gate.
+      setTimeout(finish, 50);
     });
-  await settleAfterMove();
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  await nextFrame();
+  await nextFrame();
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
   const afterMoveCard = measureCard(card);
   const afterMoveTarget = measureTarget(target);
-  const sourceAfterMoveCenter = centerOf(afterMoveCard.rect);
-  const destinationAfterMoveCenter = centerOf(afterMoveTarget.rect);
   if (!afterMoveCard.contained) {
-    cancel(destinationAfterMoveCenter);
+    cancel(destinationCenter);
     return {
       kind: "drag",
       result: failure(
@@ -799,7 +810,7 @@ export async function analysisPlacementDom(
     };
   }
   if (workspaceOverflows()) {
-    cancel(destinationAfterMoveCenter);
+    cancel(destinationCenter);
     return {
       kind: "drag",
       result: failure(
@@ -811,7 +822,7 @@ export async function analysisPlacementDom(
     };
   }
   if (!afterMoveTarget.contained) {
-    cancel(destinationAfterMoveCenter);
+    cancel(destinationCenter);
     return {
       kind: "drag",
       result: failure(
@@ -823,22 +834,22 @@ export async function analysisPlacementDom(
     };
   }
 
-  const sourceAfterMove = topAt(
-    sourceAfterMoveCenter.x,
-    sourceAfterMoveCenter.y,
-  );
+  const sourceAfterMove = topAt(sourceCenter.x, sourceCenter.y);
   hits.sourceAfterMove =
     sourceAfterMove !== null &&
     (sourceAfterMove === card || card.contains(sourceAfterMove))
       ? cardId
       : null;
+  // The pointer physically stayed at the pointermove coordinates. Hit-test and
+  // release exactly there: a highlight that moves the gutter away must fail,
+  // never be papered over by releasing at the gutter's new center.
   const destinationAfterMove = targetAt(
-    destinationAfterMoveCenter.x,
-    destinationAfterMoveCenter.y,
+    destinationCenter.x,
+    destinationCenter.y,
   );
   hits.destinationAfterMove = destinationAfterMove;
   if (sourceAfterMove === null || hits.sourceAfterMove !== cardId) {
-    cancel(destinationAfterMoveCenter);
+    cancel(destinationCenter);
     return {
       kind: "drag",
       result: failure(
@@ -850,7 +861,7 @@ export async function analysisPlacementDom(
     };
   }
   if (destinationAfterMove !== targetId) {
-    cancel(destinationAfterMoveCenter);
+    cancel(destinationCenter);
     return {
       kind: "drag",
       result: failure(
@@ -868,7 +879,7 @@ export async function analysisPlacementDom(
 
   const beforeRelease = scrollSnapshot(sourceList, targetList, tracked);
   if (!sameSnapshot(beforePickup, beforeRelease)) {
-    cancel(destinationAfterMoveCenter);
+    cancel(destinationCenter);
     return {
       kind: "drag",
       result: failure(
@@ -888,16 +899,16 @@ export async function analysisPlacementDom(
   dispatch("pointerup", {
     button: 0,
     buttons: 0,
-    clientX: destinationAfterMoveCenter.x,
-    clientY: destinationAfterMoveCenter.y,
+    clientX: destinationCenter.x,
+    clientY: destinationCenter.y,
   });
 
   // Post-release focus scrolling may legitimately move the destination after a
   // committed drop. Keep this hit as diagnostics only; the pre-release hit and
   // the caller's authoritative draft assertion are the gate.
   hits.destinationAfterRelease = targetAt(
-    destinationAfterMoveCenter.x,
-    destinationAfterMoveCenter.y,
+    destinationCenter.x,
+    destinationCenter.y,
   );
 
   return { kind: "drag", result: { ok: true } };
