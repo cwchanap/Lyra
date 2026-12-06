@@ -187,18 +187,18 @@
 
 <section class="order-board" aria-label="排序板">
   <!-- The gutter is a mouse-drag-only drop surface; keyboard users have the
-       add/move/remove buttons, so it carries no aria-label (labeling a
-       role-less generic div is ignored/prohibited by AT anyway). -->
+       add/move/remove buttons, so the visual-only preview is hidden from AT. -->
   {#snippet insertionGutter(targetId: string, end = false, exposed = true)}
     <div
       class="insertion-gutter"
       class:end-gutter={end}
       class:drop-target={dragTargetId === targetId}
       data-analysis-drop-target={exposed ? targetId : undefined}
+      aria-hidden="true"
     >
       {#if dragTargetId === targetId}
         <span class="gutter-preview">放置在此</span>
-      {:else if end}
+      {:else if end && exposed}
         <span class="gutter-preview">放入時間線末端</span>
       {/if}
     </div>
@@ -301,10 +301,12 @@
       {/if}
     </section>
 
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <section
       class="card-pool"
       class:drop-target={dragTargetId === "order:pending"}
       aria-label="未加入時間線"
+      tabindex="0"
       data-analysis-drop-target={editable ? "order:pending" : undefined}
     >
       <h3>待加入</h3>
@@ -569,6 +571,12 @@
     font-family: var(--impact);
     font-size: 0.62rem;
     letter-spacing: 0.12em;
+  }
+
+  .card-pool:focus-visible {
+    /* Inset so the panel's overflow clip cannot cut the keyboard cue. */
+    outline: 2px solid var(--cyan);
+    outline-offset: -2px;
   }
 
   .card-pool.drop-target {

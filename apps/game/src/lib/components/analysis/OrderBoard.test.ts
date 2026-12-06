@@ -162,6 +162,7 @@ describe("OrderBoard", () => {
       expect(scroll?.contains(endGutter as Node)).toBe(false);
       expect(endGutter?.closest("li")).toBeNull();
       expect(endGutter).toHaveClass("end-gutter");
+      expect(endGutter).toHaveAttribute("aria-hidden", "true");
       expect(endGutter).toHaveTextContent("放入時間線末端");
       unmount();
     }
@@ -189,6 +190,26 @@ describe("OrderBoard", () => {
     expect(baseGutter).toBeDefined();
     expect(baseGutter).toContain("color: var(--bone-dim);");
     expect(baseGutter).not.toContain("--bone-faint");
+  });
+
+  it("makes the bounded pending pool its own named keyboard scroll stop", () => {
+    const { container } = renderBoard(
+      boardWith(["event_1841", "event_1842"], {
+        completed: true,
+        readOnly: true,
+        available: false,
+      }),
+    );
+    const pool = screen.getByRole("region", { name: "未加入時間線" });
+    expect(pool).toHaveAttribute("tabindex", "0");
+    expect(pool).toBe(container.querySelector(".card-pool"));
+    const source = readFileSync(
+      resolve(import.meta.dirname!, "OrderBoard.svelte"),
+      "utf8",
+    );
+    expect(source).toMatch(
+      /\.card-pool:focus-visible \{\s*[\s\S]*?outline: 2px solid var\(--cyan\);\s*outline-offset: -2px;/,
+    );
   });
 
   it("makes the bounded timeline its own named keyboard scroll stop", () => {
@@ -622,7 +643,7 @@ describe("OrderBoard", () => {
       endGutter,
     );
     expect(endGutter).not.toHaveAttribute("data-analysis-drop-target");
-    expect(endGutter).toHaveTextContent("放入時間線末端");
+    expect(endGutter).not.toHaveTextContent("放入時間線末端");
     // No mutation buttons when disabled.
     expect(
       screen.queryByRole("button", { name: "加入時間線：外包憑證開門" }),

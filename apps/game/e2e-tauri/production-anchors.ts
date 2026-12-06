@@ -124,6 +124,36 @@ export const anchors = {
     withdraw: "button.withdraw",
   },
 
+  // Analysis workbench/board DOM coupling. Browser page functions receive
+  // `anchors.analysis` as an argument because serialized callbacks cannot
+  // close over this module.
+  analysis: {
+    workspace: "[data-analysis-workspace]",
+    boardRoot: ".classify-board, .order-board, .threshold-board",
+    classifyBoard: ".classify-board",
+    orderBoard: ".order-board",
+    thresholdBoard: ".threshold-board",
+    boardScrollports: ".card-pool, .group-list, .timeline-scroll",
+    activeDropTargetClass: "drop-target",
+    cardIdAttribute: "data-analysis-card-id",
+    dropTargetAttribute: "data-analysis-drop-target",
+    dockTargetAttribute: "data-analysis-classify-dock-target",
+    boardIdAttribute: "data-analysis-board-id",
+    focusKeyAttribute: "data-analysis-focus-key",
+    footer: ".workbench-footer",
+    feedback: ".workbench-footer .feedback.rejected",
+    hint: ".workbench-footer .board-hint",
+    classifyDock: ".classify-board .dock",
+    classifyPool: ".classify-board .card-pool",
+    classifyGroups: ".classify-board .groups",
+    classifyGroupList: ".classify-board .group-list",
+    orderTimeline: ".order-board .timeline-panel",
+    orderPool: ".order-board .card-pool",
+    pendingPool: ".classify-board .card-pool, .order-board .card-pool",
+  },
+  analysisBoardButtonSelector: (boardId: string) =>
+    `[data-analysis-board-id="${boardId}"]`,
+
   // investigation_scene_p1: hotspots have authored layouts and render as
   // placed InvestigationSceneSurface targets (調查：<label>).
   p1Practice: {
