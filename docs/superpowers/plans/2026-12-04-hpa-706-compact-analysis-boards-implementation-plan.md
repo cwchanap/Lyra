@@ -54,6 +54,14 @@ node apps/game/scripts/run-save-e2e.mjs --suite analysis-beat85
 
 Smoke builds the packaged e2e binary and tests partial Analysis draft save/Continue at the wide viewport; it is not sufficient for HPA-706. Run the focused `analysis-beat85` command on that fresh binary in the repository's supported display environment. Before merge, run the existing manual **E2E Full** workflow once on this branch (includes `production-journey`, the all-eight-board 800×600 regression). Normal PR CI stays unchanged; no new job or expanded smoke replay. Attach the actual run-result, screenshot/geometry evidence and concise acceptance matrix to this PR; do not commit generated binary artifacts.
 
+### Verification record (2026-12-06)
+
+- Local production-journey `7649e647` at `610843c3` passed 13/13 (pre-wave).
+- Local production-journey `67ab98c5` at `2b9e883c` reached 12/13. The fresh-title autofocus test failed; no title/focus production code differs from `main` on this branch, and the same test passed in `7649e647`. The requester has not yet accepted or waived it as unrelated.
+- No full-journey run exists on the current head `fd19dbf`; GitHub PR CI for that head is smoke only. The manual **E2E Full** workflow is the remaining gate. Its pinned revision, run URL and outcome live on PR #143; a dispatch is not a pass.
+- Packaged evidence covers editable classify/order placement at measured 800×600 and read-only Order containment at the wide viewport. The read-only 800×600 containment probe and the semantic `data-analysis-drop-target="order:end"` uniqueness check are in source since `954a69f5`, but were added after `67ab98c5`, so no packaged run has executed them yet. The E2E Full run for this revision is their first packaged execution.
+- Local run artifacts remain under `apps/game/e2e-artifacts/save-e2e/runs/<run-id>/` (gitignored); hosted screenshot/geometry artifacts are attached to the E2E Full run.
+
 ## Done when
 
 - [ ] All eight case boards pass the shared visibility/no-scroll placement check at measured 800×600, including 9-card/4-group people_board and 6-card route_board; largest cards are fully reachable.
