@@ -2,7 +2,7 @@
 
 - Linear: [HPA-706](https://linear.app/cwchanap/issue/HPA-706/analysis-boards-need-scrolling-between-picking-a-card-and-placing-it)
 - Baseline: `main` at `cf200945d74a6a4399ec12117ebbe73d1be1c3bc`
-- Status: implemented; focused packaged 800×600 probes verified on Linux/Xvfb, full production-journey verification pending.
+- Status: implemented. Verification evidence, including the hosted E2E Full result, is recorded in the implementation plan's Verification record and on PR #143.
 - Companion: [implementation plan](../plans/2026-12-04-hpa-706-compact-analysis-boards-implementation-plan.md)
 
 ## 1. Problem and outcome
