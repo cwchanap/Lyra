@@ -257,9 +257,7 @@ export async function analysisPlacementDom(
       const overflowY = overflowOf(ancestor, "y");
       if (
         ancestor instanceof HTMLElement &&
-        (overflowX !== "visible" || overflowY !== "visible") &&
-        ancestor.clientWidth > 0 &&
-        ancestor.clientHeight > 0
+        (overflowX !== "visible" || overflowY !== "visible")
       ) {
         clips.push({
           element: descriptorOf(ancestor),
@@ -877,15 +875,21 @@ export async function analysisPlacementDom(
   const nextSettle = () =>
     new Promise<void>((resolve) => {
       let finished = false;
+      let frameId: number | null = null;
+      let timeoutId: ReturnType<typeof setTimeout> | null = null;
       const finish = () => {
         if (finished) return;
         finished = true;
+        if (frameId !== null && typeof cancelAnimationFrame === "function") {
+          cancelAnimationFrame(frameId);
+        }
+        if (timeoutId !== null) clearTimeout(timeoutId);
         resolve();
       };
       if (typeof requestAnimationFrame === "function") {
-        requestAnimationFrame(finish);
+        frameId = requestAnimationFrame(finish);
       }
-      setTimeout(finish, 50);
+      timeoutId = setTimeout(finish, 50);
     });
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
   await nextSettle();

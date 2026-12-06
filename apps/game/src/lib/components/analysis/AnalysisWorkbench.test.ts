@@ -1150,6 +1150,31 @@ describe("AnalysisWorkbench", () => {
     expect(onSubmit).toHaveBeenCalledWith(actionToken(selected));
   });
 
+  it("keeps compact rejection copy inline and readable within its 4rem bound", () => {
+    const source = readFileSync(
+      import.meta.filename.replace(/\.test\.ts$/, ".svelte"),
+      "utf8",
+    );
+    const compactStart = source.indexOf(
+      "@media (max-height: 760px) and (min-width: 761px)",
+    );
+    const compactEnd = source.indexOf(
+      "@media (prefers-reduced-motion: reduce)",
+      compactStart,
+    );
+    if (compactStart < 0 || compactEnd <= compactStart) {
+      throw new Error("compact workbench media block is missing");
+    }
+    const compact = source.slice(compactStart, compactEnd);
+    const feedbackRule = compact.match(/\.feedback\s*\{([\s\S]*?)\}/)?.[1];
+    expect(feedbackRule).toBeDefined();
+    expect(feedbackRule).toContain("display: block;");
+    expect(feedbackRule).toContain("padding: 0.25rem 0.55rem;");
+    const labelRule = compact.match(/\.feedback-label\s*\{([\s\S]*?)\}/)?.[1];
+    expect(labelRule).toBeDefined();
+    expect(labelRule).toContain("margin-right: 0.45rem;");
+  });
+
   it("source-asserts keyboard focus, reduced-motion, and host geometry styles", () => {
     const source = readFileSync(
       import.meta.filename.replace(/\.test\.ts$/, ".svelte"),

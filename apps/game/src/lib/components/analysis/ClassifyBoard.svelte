@@ -223,7 +223,7 @@
       {/if}
     </section>
 
-    <div class="groups" aria-label="分類分組">
+    <div class="groups" class:has-dock={editing} aria-label="分類分組">
       {#if editing}
         <!-- The dock stays outside the scrolling group list so every destination
              is reachable without scrolling. Each wrapper, not the assign button,
@@ -576,10 +576,14 @@
        the compressed column is shorter than the dock itself, this fallback
        scrollport can still reach the dock's lower edge. */
     .groups {
-      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
       min-height: 0;
       overflow-x: hidden;
       overflow-y: auto;
+    }
+
+    .groups.has-dock {
+      grid-template-rows: auto minmax(0, 1fr);
     }
 
     .group-list {

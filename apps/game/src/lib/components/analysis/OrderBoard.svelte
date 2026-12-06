@@ -198,7 +198,7 @@
     >
       {#if dragTargetId === targetId}
         <span class="gutter-preview">放置在此</span>
-      {:else if end && exposed}
+      {:else if end}
         <span class="gutter-preview">放入時間線末端</span>
       {/if}
     </div>
@@ -216,7 +216,11 @@
   {/if}
 
   <div class="board-layout">
-    <section class="timeline-panel" aria-label="目前時間線">
+    <section
+      class="timeline-panel"
+      class:has-end-gutter={editing}
+      aria-label="目前時間線"
+    >
       <h3>時間線</h3>
       <!-- The timeline pane is a scrollport, and Order cards are articles with
            tabindex=-1; give the pane its own named tab stop and visible cue so
@@ -683,8 +687,12 @@
 
     /* The end gutter is pinned below the scrolling timeline list. */
     .timeline-panel {
-      grid-template-rows: auto minmax(0, 1fr) auto;
+      grid-template-rows: auto minmax(0, 1fr);
       min-height: 0;
+    }
+
+    .timeline-panel.has-end-gutter {
+      grid-template-rows: auto minmax(0, 1fr) auto;
     }
 
     .timeline-scroll {

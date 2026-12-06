@@ -1020,6 +1020,34 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
     });
   });
 
+  it("treats a zero-height clipping scrollport as hiding its contents", async () => {
+    const { pool } = mountOrderBoard();
+    pool.style.overflowX = "hidden";
+    pool.style.overflowY = "auto";
+    setRect(pool, { left: 100, top: 100, width: 300, height: 0 });
+    setMetrics(pool, {
+      clientWidth: 300,
+      clientHeight: 0,
+      scrollWidth: 300,
+      scrollHeight: 400,
+    });
+
+    const result = await runAnalysisPlacementDom("measure", "", "");
+
+    expect(result.kind).toBe("measure");
+    if (result.kind !== "measure") return;
+    const card = result.geometry.cards.find(
+      (candidate) => candidate.id === "event_1",
+    );
+    expect(card).toBeDefined();
+    const clip = card?.clips.find((candidate) =>
+      candidate.element.includes("card-pool"),
+    );
+    expect(clip?.rect.height).toBe(0);
+    expect(card?.contained).toBe(false);
+    expect(card?.bottomOverflow).toBeGreaterThan(0);
+  });
+
   it("identifies the displayed completed board by aria-current", async () => {
     document.body.innerHTML = `
       <button
