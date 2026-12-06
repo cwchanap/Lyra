@@ -461,6 +461,32 @@ describe("ClassifyBoard", () => {
     expect(screen.getByText("三宅母親通話紀錄")).toBeInTheDocument();
   });
 
+  it("uses one bounded row for a read-only group list and reserves the dock row only while editing", () => {
+    const editableRender = renderBoard(boardWith());
+    expect(editableRender.container.querySelector(".groups")).toHaveClass(
+      "has-dock",
+    );
+    editableRender.unmount();
+
+    const { container } = renderBoard(boardWith({}, { readOnly: true }));
+    expect(container.querySelector(".groups")).not.toHaveClass("has-dock");
+
+    const source = readFileSync(
+      resolve(import.meta.dirname!, "ClassifyBoard.svelte"),
+      "utf8",
+    );
+    const groupsRule = source.match(
+      /@media \(min-width: 721px\) \{[\s\S]*?\.groups\s*\{([\s\S]*?)\}/,
+    )?.[1];
+    expect(groupsRule).toBeDefined();
+    expect(groupsRule).toContain("grid-template-rows: minmax(0, 1fr);");
+    const dockRowsRule = source.match(
+      /\.groups\.has-dock\s*\{([\s\S]*?)\}/,
+    )?.[1];
+    expect(dockRowsRule).toBeDefined();
+    expect(dockRowsRule).toContain("grid-template-rows: auto minmax(0, 1fr);");
+  });
+
   it("styles keyboard focus and reduced-motion behavior in the shared card", () => {
     const cardSource = readFileSync(
       resolve(import.meta.dirname!, "AnalysisCard.svelte"),

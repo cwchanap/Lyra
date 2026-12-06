@@ -256,6 +256,58 @@ async function snapshotAnalysisOrderGeometry(): Promise<void> {
   }
 }
 
+function expectCompactBaselineGeometry(
+  geometry: AnalysisBoardGeometry,
+  label: string,
+): void {
+  expect(geometry.viewport.width).toBe(MINIMUM_WINDOW.width);
+  expect(geometry.viewport.height).toBe(MINIMUM_WINDOW.height);
+  if (geometry.workspace === null) {
+    throw new Error(`${label}: workspace is missing`);
+  }
+  expect(geometry.workspace.scrollHeight).toBeLessThanOrEqual(
+    geometry.workspace.clientHeight + 1,
+  );
+  expect(geometry.workspace.scrollWidth).toBeLessThanOrEqual(
+    geometry.workspace.clientWidth + 1,
+  );
+
+  expect(geometry.cards.length).toBeGreaterThan(0);
+  for (const card of geometry.cards) {
+    expect(card.boxSizing).toBe("border-box");
+    expect(card.leftOverflow).toBeLessThanOrEqual(1);
+    expect(card.rightOverflow).toBeLessThanOrEqual(1);
+  }
+
+  if (geometry.board.kind === "classify") {
+    const docks = geometry.targets.filter((target) => target.dock);
+    expect(docks.length).toBeGreaterThan(0);
+    for (const dock of docks) {
+      expect(dock.contained).toBe(true);
+      expect(dock.rect.width).toBeGreaterThan(0);
+      expect(dock.rect.height).toBeGreaterThan(0);
+    }
+    return;
+  }
+
+  if (geometry.board.kind === "order") {
+    const endGutter = geometry.targets.find(
+      (target) => target.id === "order:end",
+    );
+    if (endGutter === undefined) {
+      throw new Error(`${label}: pinned order:end gutter is missing`);
+    }
+    expect(endGutter.contained).toBe(true);
+    expect(endGutter.rect.width).toBeGreaterThan(0);
+    expect(endGutter.rect.height).toBeGreaterThan(0);
+    return;
+  }
+
+  throw new Error(
+    `${label}: expected a placement board, measured ${geometry.board.kind}`,
+  );
+}
+
 /**
  * HPA-706 reproduction probe: settle the packaged 800x600 minimum, capture
  * this board's measured geometry + screenshot, then restore the wide viewport.
@@ -263,32 +315,28 @@ async function snapshotAnalysisOrderGeometry(): Promise<void> {
  */
 async function captureCompactAnalysisBaseline(name: string): Promise<void> {
   let restoreError: unknown;
-  // Arm restoration before the first resize attempt: if the window moves and
-  // then fails to settle (or an exact-size assertion fails), the finally path
-  // must still return the suite to the wide viewport.
-  let resizeAttempted = false;
+  // Restore unconditionally: even a partially completed resize must not strand
+  // the rest of the suite at the compact viewport.
   try {
-    resizeAttempted = true;
     await ensureMinimumWindowViewport();
     const viewport = await observedCssViewport();
     expect(viewport.width).toBe(800);
     expect(viewport.height).toBe(600);
-    await captureAnalysisBoardBaseline(
+    const measured = await captureAnalysisBoardBaseline(
       name,
       MOCKUP_CAPTURE_OUTPUT_DIRECTORY,
       MINIMUM_WINDOW,
     );
+    expectCompactBaselineGeometry(measured, name);
   } finally {
-    if (resizeAttempted) {
-      try {
-        await ensureCaseFileViewport();
-      } catch (error) {
-        restoreError = error;
-        console.error(
-          "[AnalysisBeat85] case-file viewport restore after the compact probe failed:",
-          error,
-        );
-      }
+    try {
+      await ensureCaseFileViewport();
+    } catch (error) {
+      restoreError = error;
+      console.error(
+        "[AnalysisBeat85] case-file viewport restore after the compact probe failed:",
+        error,
+      );
     }
   }
   if (restoreError !== undefined) throw restoreError;

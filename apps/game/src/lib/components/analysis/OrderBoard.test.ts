@@ -179,6 +179,42 @@ describe("OrderBoard", () => {
     );
   });
 
+  it("reserves the pinned end-gutter row only while editing", () => {
+    const editableRender = renderBoard(boardWith(["event_1841"]));
+    expect(
+      editableRender.container.querySelector(".timeline-panel"),
+    ).toHaveClass("has-end-gutter");
+    editableRender.unmount();
+
+    const { container } = renderBoard(
+      boardWith(["event_1841"], {
+        completed: true,
+        readOnly: true,
+        available: false,
+      }),
+    );
+    expect(container.querySelector(".timeline-panel")).not.toHaveClass(
+      "has-end-gutter",
+    );
+
+    const source = readFileSync(
+      resolve(import.meta.dirname!, "OrderBoard.svelte"),
+      "utf8",
+    );
+    const panelRule = source.match(
+      /@media \(min-width: 721px\) \{[\s\S]*?\.timeline-panel\s*\{([\s\S]*?)\}/,
+    )?.[1];
+    expect(panelRule).toBeDefined();
+    expect(panelRule).toContain("grid-template-rows: auto minmax(0, 1fr);");
+    const endGutterRowsRule = source.match(
+      /\.timeline-panel\.has-end-gutter\s*\{([\s\S]*?)\}/,
+    )?.[1];
+    expect(endGutterRowsRule).toBeDefined();
+    expect(endGutterRowsRule).toContain(
+      "grid-template-rows: auto minmax(0, 1fr) auto;",
+    );
+  });
+
   it("uses the readable idle end-label contrast", () => {
     const source = readFileSync(
       resolve(import.meta.dirname!, "OrderBoard.svelte"),
@@ -643,7 +679,7 @@ describe("OrderBoard", () => {
       endGutter,
     );
     expect(endGutter).not.toHaveAttribute("data-analysis-drop-target");
-    expect(endGutter).not.toHaveTextContent("放入時間線末端");
+    expect(endGutter).toHaveTextContent("放入時間線末端");
     // No mutation buttons when disabled.
     expect(
       screen.queryByRole("button", { name: "加入時間線：外包憑證開門" }),
