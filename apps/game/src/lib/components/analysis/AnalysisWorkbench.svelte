@@ -615,6 +615,7 @@
 
         <div
           class="board-workspace"
+          class:placement-board={board.kind !== "threshold"}
           data-analysis-workspace=""
           role="region"
           aria-label="分析板"
@@ -648,11 +649,14 @@
 
         <footer class="workbench-footer" aria-label="分析操作">
           {#if boardFeedback}
+            <!-- tabindex=0 keeps the bounded, scrollable feedback reachable by
+                 Tab so the final lines are not keyboard-only-hidden. -->
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
             <p
               bind:this={feedbackElement}
               class="feedback rejected"
               role="status"
-              tabindex="-1"
+              tabindex="0"
               data-analysis-focus-key="feedback"
             >
               <span class="feedback-label">REJECTED</span>
@@ -661,7 +665,10 @@
           {/if}
 
           {#if mutationError}
-            <p class="feedback" role="alert">{mutationError}</p>
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+            <p class="feedback" role="alert" tabindex="0">
+              {mutationError}
+            </p>
           {/if}
 
           <div class="footer-controls">
@@ -740,7 +747,10 @@
           </div>
 
           {#if hintOpen && board.hint !== null}
-            <p class="board-hint">{boardHintText}</p>
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+            <p class="board-hint" role="region" tabindex="0" aria-label="提示">
+              {boardHintText}
+            </p>
           {/if}
         </footer>
       {:else}
@@ -759,7 +769,7 @@
     --analysis-rule: var(--rule);
     box-sizing: border-box;
     display: grid;
-    grid-template-columns: 248px minmax(0, 1fr);
+    grid-template-columns: clamp(152px, 20vw, 248px) minmax(0, 1fr);
     width: 100%;
     height: 100%;
     min-height: 0;
@@ -1226,6 +1236,7 @@
   }
 
   .board-workspace {
+    box-sizing: border-box;
     min-width: 0;
     min-height: 0;
     overflow: auto;
@@ -1337,7 +1348,8 @@
   .board-navigation button:focus-visible,
   .footer-controls button:focus-visible,
   .hint-toggle:focus-visible,
-  [data-analysis-focus-key="feedback"]:focus-visible {
+  .feedback:focus-visible,
+  .board-hint:focus-visible {
     outline: 3px solid var(--crimson);
     outline-offset: 3px;
   }
@@ -1371,6 +1383,18 @@
     .board-heading-copy h2 {
       font-size: 22px;
     }
+
+    /* Placement boards own the available height: the workspace never scrolls,
+       only the board-local lists do. Threshold keeps the shared scrolling. */
+    .board-workspace.placement-board {
+      height: 100%;
+      overflow: hidden;
+    }
+
+    .board-workspace.placement-board > .analysis-content-frame {
+      height: 100%;
+      min-height: 0;
+    }
   }
 
   @media (max-height: 760px) and (min-width: 761px) {
@@ -1388,16 +1412,57 @@
       padding-block: 0.5rem;
     }
 
+    .board-heading-copy {
+      grid-template-columns: auto minmax(0, 1fr);
+      column-gap: 0.7rem;
+      row-gap: 0.2rem;
+    }
+
+    .board-heading-copy .board-position {
+      grid-column: 1;
+      grid-row: 1;
+    }
+
+    .board-heading-copy .eyebrow {
+      grid-column: 2;
+      grid-row: 1;
+      align-self: center;
+    }
+
+    .board-heading-copy h2,
+    .board-heading-copy .board-prompt {
+      grid-column: 1 / -1;
+    }
+
+    .board-heading-copy h2 {
+      grid-row: 2;
+    }
+
+    .board-heading-copy .board-prompt {
+      grid-row: 3;
+    }
+
+    /* Bound each footer message independently so rejected feedback and an open
+       hint can coexist without crushing the board; both scroll to full text. */
+    .feedback,
+    .board-hint {
+      box-sizing: border-box;
+      max-height: 4rem;
+      overflow-y: auto;
+    }
+
     .board-header {
-      padding-block: 0.75rem;
+      gap: 0.4rem 1rem;
+      padding-block: 0.6rem;
     }
 
     .board-workspace {
-      padding-block: 0.7rem;
+      padding-block: 0.5rem;
     }
 
     .workbench-footer {
-      padding-block: 0.6rem;
+      gap: 0.45rem;
+      padding-block: 0.5rem;
     }
   }
 

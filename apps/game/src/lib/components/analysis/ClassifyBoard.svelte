@@ -30,14 +30,17 @@
   let draggingCardId = $state<string | null>(null);
   let dragTargetId = $state<string | null>(null);
   let liveMessage = $state("");
-  let editable = $derived(
+  // Structural edit state. The Workbench passes a transient `disabled` while a
+  // draft write is in flight; the placement dock must stay mounted then or the
+  // group list jumps into its row. `editable` is the transiently mutable state.
+  let editing = $derived(
     board.draft.kind === "classify" &&
-      !disabled &&
       !readOnly &&
       board.available &&
       !board.completed &&
       !board.readOnly,
   );
+  let editable = $derived(editing && !disabled);
   let assignedCardIds = $derived(
     board.draft.kind === "classify" ? board.draft.groupByCard : {},
   );
@@ -186,10 +189,12 @@
     {liveMessage}
   </p>
   <div class="board-layout">
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <section
       class="card-pool"
       class:drop-target={dragTargetId === "classify:unassigned"}
       aria-label="未分類卡片"
+      tabindex="0"
       data-analysis-drop-target={editable ? "classify:unassigned" : undefined}
     >
       <h3>待分類</h3>
@@ -219,67 +224,99 @@
     </section>
 
     <div class="groups" aria-label="分類分組">
-      {#each board.groups as group (group.id)}
-        {@const groupCards = cardsForGroup(group.id)}
-        {@const dropTarget = `classify:group:${group.id}`}
-        <section
-          class="group"
-          class:drop-target={dragTargetId === dropTarget}
-          aria-labelledby={`group-${group.id}`}
-          data-analysis-drop-target={dropTarget}
-        >
-          <header>
-            <h3 id={`group-${group.id}`}>{group.label}</h3>
-            <p>{group.description}</p>
-          </header>
-
-          {#if groupCards.length === 0}
-            <p class="empty">尚未放入卡片。</p>
-          {:else}
-            <div class="cards">
-              {#each groupCards as card (card.id)}
-                <div class="card-entry">
-                  <AnalysisCard
-                    {card}
-                    selected={selectedCardId === card.id}
-                    disabled={!editable}
-                    readOnly={!editable}
-                    dragEnabled={editable && !pending}
-                    {resolveDropTarget}
-                    onSelect={editable ? () => selectCard(card.id) : undefined}
-                    onDragStart={() => handleDragStart(card.id)}
-                    onDragTargetChange={handleDragTargetChange}
-                    onDrop={(targetId) => void dropCard(card.id, targetId)}
-                    onDragCancel={handleDragCancel}
-                  />
-                  {#if editable}
-                    <button
-                      type="button"
-                      class="remove"
-                      disabled={!card.available || pending}
-                      onclick={() => removeCard(card.id)}
-                    >
-                      移除：{card.label}
-                    </button>
-                  {/if}
-                </div>
-              {/each}
-            </div>
-          {/if}
-
-          {#if editable}
+      {#if editing}
+        <!-- The dock stays outside the scrolling group list so every destination
+             is reachable without scrolling. Each wrapper, not the assign button,
+             is the drop surface: the button is disabled until a card is
+             selected, but the destination must still be hit-testable. A
+             transient lock keeps the row mounted and only drops the target. -->
+        <div class="dock">
+          {#each board.groups as group (group.id)}
             {@const selected = selectedCard()}
-            <button
-              type="button"
-              class="assign"
-              disabled={!selected || !selected.available || pending}
-              onclick={() => assignCard(group.id)}
+            {@const dropTarget = `classify:group:${group.id}`}
+            <div
+              class="dock-target"
+              class:drop-target={dragTargetId === dropTarget}
+              data-analysis-classify-dock-target="true"
+              data-analysis-drop-target={editable ? dropTarget : undefined}
             >
-              放入「{group.label}」
-            </button>
-          {/if}
-        </section>
-      {/each}
+              <button
+                type="button"
+                class="assign"
+                disabled={!editable ||
+                  pending ||
+                  !selected ||
+                  !selected.available}
+                onclick={() => assignCard(group.id)}
+              >
+                放入「{group.label}」
+              </button>
+            </div>
+          {/each}
+        </div>
+      {/if}
+      <!-- The group details pane is a scrollport: when every group is empty or
+           the board is read-only it contains only static text, so give it its
+           own named tab stop and visible cue. -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <div
+        class="group-list"
+        role="region"
+        aria-label="分組與已分類卡片"
+        tabindex="0"
+      >
+        {#each board.groups as group (group.id)}
+          {@const groupCards = cardsForGroup(group.id)}
+          {@const dropTarget = `classify:group:${group.id}`}
+          <section
+            class="group"
+            class:drop-target={dragTargetId === dropTarget}
+            aria-labelledby={`group-${group.id}`}
+            data-analysis-drop-target={editable ? dropTarget : undefined}
+          >
+            <header>
+              <h3 id={`group-${group.id}`}>{group.label}</h3>
+              <p>{group.description}</p>
+            </header>
+
+            {#if groupCards.length === 0}
+              <p class="empty">尚未放入卡片。</p>
+            {:else}
+              <div class="cards">
+                {#each groupCards as card (card.id)}
+                  <div class="card-entry">
+                    <AnalysisCard
+                      {card}
+                      selected={selectedCardId === card.id}
+                      disabled={!editable}
+                      readOnly={!editable}
+                      dragEnabled={editable && !pending}
+                      {resolveDropTarget}
+                      onSelect={editable
+                        ? () => selectCard(card.id)
+                        : undefined}
+                      onDragStart={() => handleDragStart(card.id)}
+                      onDragTargetChange={handleDragTargetChange}
+                      onDrop={(targetId) => void dropCard(card.id, targetId)}
+                      onDragCancel={handleDragCancel}
+                    />
+                    {#if editable}
+                      <button
+                        type="button"
+                        class="remove"
+                        disabled={!card.available || pending}
+                        onclick={() => removeCard(card.id)}
+                      >
+                        移除：{card.label}
+                      </button>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+            {/if}
+          </section>
+        {/each}
+      </div>
     </div>
   </div>
 </section>
@@ -321,6 +358,7 @@
   .card-pool,
   .group {
     position: relative;
+    box-sizing: border-box;
     display: grid;
     align-content: start;
     gap: 0.7rem;
@@ -364,9 +402,16 @@
     box-shadow: 0 0 0 2px var(--cyan-soft);
   }
 
+  .card-pool:focus-visible {
+    /* Inset so the panel's overflow clip cannot cut the keyboard cue. */
+    outline: 2px solid var(--cyan);
+    outline-offset: -2px;
+  }
+
   .card-pool h3,
   .group h3 {
     margin: 0;
+    overflow-wrap: anywhere;
     font-family: var(--display-jp);
     font-size: 0.92rem;
     font-weight: 400;
@@ -383,7 +428,47 @@
 
   .groups {
     display: grid;
+    min-width: 0;
     gap: 0.85rem;
+  }
+
+  .dock {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem;
+    min-width: 0;
+  }
+
+  .dock-target {
+    display: grid;
+    min-width: 0;
+  }
+
+  .dock-target.drop-target {
+    /* The bounded .groups fallback scrollport clips outward shadows. */
+    box-shadow: inset 0 0 0 2px var(--cyan-soft);
+  }
+
+  .dock .assign {
+    justify-self: stretch;
+    width: 100%;
+  }
+
+  .group-list {
+    display: grid;
+    align-content: start;
+    /* Group panels are overflow:hidden, so a bounded group list would shrink
+       their auto rows to fit instead of scrolling, clipping assigned cards.
+       Content-sized rows keep every panel whole; the list itself scrolls. */
+    grid-auto-rows: max-content;
+    gap: 0.85rem;
+    min-width: 0;
+  }
+
+  .group-list:focus-visible {
+    /* Inset so the group container's overflow clip cannot cut the cue. */
+    outline: 2px solid var(--crimson);
+    outline-offset: -2px;
   }
 
   .group header {
@@ -393,6 +478,7 @@
 
   .group header p {
     margin: 0;
+    overflow-wrap: anywhere;
     color: var(--bone-dim);
     font-family: var(--serif-jp);
     font-size: 0.72rem;
@@ -463,6 +549,44 @@
   .remove:disabled {
     cursor: default;
     opacity: 0.52;
+  }
+
+  @media (min-width: 721px) {
+    /* Fill the bounded workbench height; each pane scrolls on its own. */
+    .classify-board {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 0;
+    }
+
+    .board-layout {
+      flex: 1 1 auto;
+      grid-template-rows: minmax(0, 1fr);
+      min-height: 0;
+    }
+
+    .card-pool {
+      min-height: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+    }
+
+    /* The dock is pinned above the independently scrolling group details; if
+       the compressed column is shorter than the dock itself, this fallback
+       scrollport can still reach the dock's lower edge. */
+    .groups {
+      grid-template-rows: auto minmax(0, 1fr);
+      min-height: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+    }
+
+    .group-list {
+      min-height: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+    }
   }
 
   @media (max-width: 720px) {

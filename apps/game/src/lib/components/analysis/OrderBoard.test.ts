@@ -91,6 +91,8 @@ describe("OrderBoard", () => {
       "grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);",
     );
     expect(source).toContain(".timeline::before");
+    expect(source).toContain("box-sizing: border-box;");
+    expect(source).toContain("overflow-y: auto;");
     expect(source).toContain(".timeline li.fixed");
     expect(source).toContain("font-family: var(--impact)");
     expect(source).toContain("font-family: var(--serif-jp)");
@@ -135,6 +137,107 @@ describe("OrderBoard", () => {
     expect(
       timeline?.querySelectorAll(":scope > .insertion-gutter"),
     ).toHaveLength(0);
+  });
+
+  it("pins one labeled end gutter outside the timeline scroll container", () => {
+    for (const board of [
+      boardWith(["event_1841", "event_1842"]),
+      boardWith([], { fixedAnchors: [] }),
+    ]) {
+      const { container, unmount } = renderBoard(board);
+      const panel = container.querySelector(".timeline-panel");
+      const scroll = container.querySelector(".timeline-scroll");
+      const timeline = container.querySelector("ol.timeline");
+      expect(
+        container.querySelectorAll('[data-analysis-drop-target="order:end"]'),
+      ).toHaveLength(1);
+      const endGutter = container.querySelector<HTMLElement>(
+        '[data-analysis-drop-target="order:end"]',
+      );
+
+      expect(scroll).not.toBeNull();
+      expect(timeline?.parentElement).toBe(scroll);
+      expect(endGutter).not.toBeNull();
+      expect(endGutter?.parentElement).toBe(panel);
+      expect(scroll?.contains(endGutter as Node)).toBe(false);
+      expect(endGutter?.closest("li")).toBeNull();
+      expect(endGutter).toHaveClass("end-gutter");
+      expect(endGutter).toHaveAttribute("aria-hidden", "true");
+      expect(endGutter).toHaveTextContent("放入時間線末端");
+      unmount();
+    }
+  });
+
+  it("keeps the pinned end gutter at a constant border-box 2rem height", () => {
+    const source = readFileSync(
+      resolve(import.meta.dirname!, "OrderBoard.svelte"),
+      "utf8",
+    );
+
+    expect(source).toMatch(
+      /\.insertion-gutter\.end-gutter \{\s*box-sizing: border-box;\s*height: 2rem;\s*min-height: 2rem;/,
+    );
+  });
+
+  it("uses the readable idle end-label contrast", () => {
+    const source = readFileSync(
+      resolve(import.meta.dirname!, "OrderBoard.svelte"),
+      "utf8",
+    );
+    const baseGutter = source.match(
+      /\.insertion-gutter \{\n {4}display: flex;([\s\S]*?)\}/,
+    )?.[1];
+    expect(baseGutter).toBeDefined();
+    expect(baseGutter).toContain("color: var(--bone-dim);");
+    expect(baseGutter).not.toContain("--bone-faint");
+  });
+
+  it("makes the bounded pending pool its own named keyboard scroll stop", () => {
+    const { container } = renderBoard(
+      boardWith(["event_1841", "event_1842"], {
+        completed: true,
+        readOnly: true,
+        available: false,
+      }),
+    );
+    const pool = screen.getByRole("region", { name: "未加入時間線" });
+    expect(pool).toHaveAttribute("tabindex", "0");
+    expect(pool).toBe(container.querySelector(".card-pool"));
+    const source = readFileSync(
+      resolve(import.meta.dirname!, "OrderBoard.svelte"),
+      "utf8",
+    );
+    expect(source).toMatch(
+      /\.card-pool:focus-visible \{\s*[\s\S]*?outline: 2px solid var\(--cyan\);\s*outline-offset: -2px;/,
+    );
+  });
+
+  it("makes the bounded timeline its own named keyboard scroll stop", () => {
+    const { container } = renderBoard();
+    const timelineScroll = screen.getByRole("region", { name: "時間線事件" });
+    expect(timelineScroll).toHaveAttribute("tabindex", "0");
+    expect(timelineScroll).toBe(container.querySelector(".timeline-scroll"));
+    const source = readFileSync(
+      resolve(import.meta.dirname!, "OrderBoard.svelte"),
+      "utf8",
+    );
+    expect(source).toMatch(
+      /\.timeline-scroll:focus-visible \{\s*[\s\S]*?outline: 2px solid var\(--crimson\);\s*outline-offset: -2px;/,
+    );
+  });
+
+  it("keeps the timeline scroll stop on a completed read-only board", () => {
+    renderBoard(
+      boardWith(["event_1841", "event_1842"], {
+        completed: true,
+        readOnly: true,
+        available: false,
+      }),
+    );
+    expect(screen.getByRole("region", { name: "時間線事件" })).toHaveAttribute(
+      "tabindex",
+      "0",
+    );
   });
 
   it("inserts a pending card before a movable timeline card", async () => {
@@ -368,6 +471,33 @@ describe("OrderBoard", () => {
     );
   });
 
+  it("activates move and remove controls from the keyboard", async () => {
+    const user = userEvent.setup();
+    const upDraft = vi.fn();
+    renderBoard(boardWith(["event_1841", "event_1842", "event_1843"]), upDraft);
+    const up = screen.getByRole("button", { name: "上移：員工憑證開門" });
+    up.focus();
+    await user.keyboard("{Enter}");
+    expect(upDraft).toHaveBeenLastCalledWith(
+      {
+        kind: "order",
+        cardIds: ["event_1841", "event_1843", "event_1842"],
+      },
+      "card:event_1843",
+    );
+
+    cleanup();
+    const removeDraft = vi.fn();
+    renderBoard(boardWith(["event_1841", "event_1842"]), removeDraft);
+    const remove = screen.getByRole("button", { name: "移除：外包憑證開門" });
+    remove.focus();
+    await user.keyboard(" ");
+    expect(removeDraft).toHaveBeenLastCalledWith(
+      { kind: "order", cardIds: ["event_1841"] },
+      "card:event_1842",
+    );
+  });
+
   it("disables unavailable movable cards", () => {
     const unavailableBoard = boardWith(["event_1841"], {
       cards: fixtureBoard.cards.map((card) =>
@@ -496,19 +626,36 @@ describe("OrderBoard", () => {
     expect(screen.queryByText(/提示：/)).not.toBeInTheDocument();
   });
 
-  it("does not emit a draft when the disabled prop is true", async () => {
+  it("keeps the pinned end row mounted but target-less during a transient lock", async () => {
     const onDraft = vi.fn();
-    render(OrderBoard, {
+    const { container, rerender } = render(OrderBoard, {
       board: boardWith(["event_1841"]),
       onDraft,
-      disabled: true,
     });
+    const endGutter = container.querySelector(".insertion-gutter.end-gutter");
+    expect(endGutter).toHaveAttribute("data-analysis-drop-target", "order:end");
 
+    await rerender({ disabled: true });
+
+    // The same node keeps the pinned row occupied, so the timeline scrollport
+    // cannot grow into it while a draft write is in flight.
+    expect(container.querySelector(".insertion-gutter.end-gutter")).toBe(
+      endGutter,
+    );
+    expect(endGutter).not.toHaveAttribute("data-analysis-drop-target");
+    expect(endGutter).not.toHaveTextContent("放入時間線末端");
     // No mutation buttons when disabled.
     expect(
       screen.queryByRole("button", { name: "加入時間線：外包憑證開門" }),
     ).not.toBeInTheDocument();
     expect(onDraft).not.toHaveBeenCalled();
+
+    await rerender({ disabled: false });
+
+    expect(container.querySelector(".insertion-gutter.end-gutter")).toBe(
+      endGutter,
+    );
+    expect(endGutter).toHaveAttribute("data-analysis-drop-target", "order:end");
   });
 
   it("appends a pending card when dropped on the end gutter", async () => {

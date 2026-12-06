@@ -550,6 +550,19 @@ describe("AnalysisCard", () => {
     );
   });
 
+  it("gives the focused article an inset cue that survives the clip", () => {
+    const source = readFileSync(
+      resolve(import.meta.dirname!, "AnalysisCard.svelte"),
+      "utf8",
+    );
+    const rule = source.match(
+      /article\.analysis-card:focus-visible \{([\s\S]*?)\}/,
+    )?.[1];
+    expect(rule).toBeDefined();
+    expect(rule).toContain("outline: none;");
+    expect(rule).toContain("box-shadow: inset 0 0 0 2px var(--crimson);");
+  });
+
   it("uses the clipped Lyra record treatment and compact state hierarchy", () => {
     const source = readFileSync(
       resolve(import.meta.dirname!, "AnalysisCard.svelte"),
@@ -560,6 +573,7 @@ describe("AnalysisCard", () => {
       "clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);",
     );
     expect(source).toContain("clip-path: polygon(0 0, 100% 100%, 0 100%);");
+    expect(source).toContain("box-sizing: border-box;");
     expect(source).toContain("var(--crimson)");
     expect(source).toContain("var(--cyan)");
     expect(source).toContain("font-family: var(--display-jp)");

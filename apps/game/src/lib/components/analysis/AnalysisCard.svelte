@@ -285,6 +285,7 @@
 
   .analysis-card {
     position: relative;
+    box-sizing: border-box;
     display: grid;
     gap: 0.55rem;
     width: 100%;
@@ -337,6 +338,15 @@
     outline-offset: 3px;
   }
 
+  /* Order (and read-only) cards are articles focused by the workbench after a
+     draft mutation. The card's clip-path cuts an offset outline, so use an
+     inset cue that survives the clip. */
+  article.analysis-card:focus-visible {
+    outline: none;
+    border-color: var(--crimson);
+    box-shadow: inset 0 0 0 2px var(--crimson);
+  }
+
   .analysis-card.selected {
     background:
       linear-gradient(135deg, var(--cyan-soft), transparent 58%),
@@ -362,6 +372,7 @@
   }
 
   .card-copy strong {
+    overflow-wrap: anywhere;
     color: var(--bone);
     font-family: var(--display-jp);
     font-size: 0.95rem;
@@ -385,6 +396,7 @@
 
   .badge {
     padding: 0.12rem 0.38rem;
+    overflow-wrap: anywhere;
     color: var(--cyan);
     background: var(--cyan-soft);
     border: 1px solid var(--cyan-deep);

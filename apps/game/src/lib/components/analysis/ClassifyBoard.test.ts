@@ -317,10 +317,131 @@ describe("ClassifyBoard", () => {
     ).toBeDisabled();
   });
 
+  it("keeps one assign button per group inside the fixed dock, outside the group panels", () => {
+    const { container } = renderBoard(
+      boardWith({ miyake_call: "miyake_small_lies" }),
+    );
+
+    // `.groups` stays the outer right-column grid item; its children are the
+    // fixed dock and the scrolling group details.
+    const groups = container.querySelector(".board-layout > .groups");
+    expect(groups).not.toBeNull();
+    expect(groups?.querySelector(":scope > .dock")).not.toBeNull();
+    expect(groups?.querySelector(":scope > .group-list")).not.toBeNull();
+
+    const dockTargets = container.querySelectorAll(
+      ".dock [data-analysis-classify-dock-target]",
+    );
+    expect(dockTargets).toHaveLength(fixtureBoard.groups.length);
+    for (const target of dockTargets) {
+      expect(target.querySelectorAll("button")).toHaveLength(1);
+    }
+    expect(screen.getAllByRole("button", { name: /^放入「/ })).toHaveLength(
+      fixtureBoard.groups.length,
+    );
+    for (const panel of container.querySelectorAll(".group-list .group")) {
+      expect(panel.querySelector(".assign")).toBeNull();
+    }
+    // Group descriptions remain in the scrolling details list.
+    for (const group of fixtureBoard.groups) {
+      expect(screen.getByText(group.description)).toBeInTheDocument();
+    }
+  });
+
+  it("exposes each dock wrapper as a drop target before any card is selected", () => {
+    const { container } = renderBoard(boardWith());
+
+    const assign = screen.getByRole("button", { name: "放入「三宅的小謊」" });
+    expect(assign).toBeDisabled();
+    const dockTarget = container.querySelector(
+      '[data-analysis-classify-dock-target][data-analysis-drop-target="classify:group:miyake_small_lies"]',
+    );
+    expect(dockTarget).not.toBeNull();
+    expect(dockTarget).toContainElement(assign);
+    // The group panel keeps the same semantic target id.
+    expect(
+      container.querySelectorAll(
+        '[data-analysis-drop-target="classify:group:miyake_small_lies"]',
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("highlights the dock wrapper and matching group panel while dragging", async () => {
+    const resolveDropTarget = vi.fn(() => "classify:group:earlier_third_party");
+    const { container } = renderBoard(boardWith(), vi.fn(), {
+      resolveDropTarget,
+    });
+
+    const card = container.querySelector<HTMLElement>(
+      '[data-analysis-card-id="miyake_call"]',
+    );
+    expect(card).not.toBeNull();
+    await fireEvent.pointerDown(card as HTMLElement, {
+      pointerId: 27,
+      pointerType: "mouse",
+      button: 0,
+      clientX: 10,
+      clientY: 10,
+    });
+    await fireEvent.pointerMove(card as HTMLElement, {
+      pointerId: 27,
+      pointerType: "mouse",
+      button: 0,
+      clientX: 20,
+      clientY: 10,
+    });
+
+    expect(
+      container.querySelector(
+        '[data-analysis-classify-dock-target][data-analysis-drop-target="classify:group:earlier_third_party"]',
+      ),
+    ).toHaveClass("drop-target");
+    expect(
+      container.querySelector(
+        '.group[data-analysis-drop-target="classify:group:earlier_third_party"]',
+      ),
+    ).toHaveClass("drop-target");
+  });
+
+  it("keeps the dock buttons disabled while a draft callback is pending", async () => {
+    let resolveDraft: () => void = () => {};
+    const onDraft = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveDraft = resolve;
+        }),
+    );
+    const user = userEvent.setup();
+    const { container } = renderBoard(boardWith(), onDraft);
+
+    await user.click(
+      screen.getByRole("button", { name: /選取：\s*三宅母親通話紀錄/ }),
+    );
+    const assign = screen.getByRole("button", { name: "放入「三宅的小謊」" });
+    expect(assign).toBeEnabled();
+    await user.click(assign);
+
+    // The pending guard disables the button, but the wrapper stays a target.
+    expect(assign).toBeDisabled();
+    expect(
+      container.querySelector(
+        '[data-analysis-classify-dock-target][data-analysis-drop-target="classify:group:miyake_small_lies"]',
+      ),
+    ).not.toBeNull();
+
+    resolveDraft();
+    await waitFor(() => {
+      expect(onDraft).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("exposes no mutation controls for a read-only board", () => {
-    renderBoard(boardWith({}, { readOnly: true }));
+    const { container } = renderBoard(boardWith({}, { readOnly: true }));
 
     expect(screen.queryAllByRole("button")).toHaveLength(0);
+    expect(
+      container.querySelectorAll("[data-analysis-classify-dock-target]"),
+    ).toHaveLength(0);
   });
 
   it("hides remove buttons for assigned cards on a read-only board", () => {
@@ -359,9 +480,70 @@ describe("ClassifyBoard", () => {
       "grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);",
     );
     expect(source).toContain("clip-path: polygon(");
+    expect(source).toContain("box-sizing: border-box;");
+    expect(source).toContain("overflow-y: auto;");
     expect(source).toContain(".group::before");
     expect(source).toContain("font-family: var(--serif-jp)");
     expect(source).toContain("@media (max-width: 720px)");
+  });
+
+  it("keeps group panels content-sized inside the bounded group list", () => {
+    const source = readFileSync(
+      resolve(import.meta.dirname!, "ClassifyBoard.svelte"),
+      "utf8",
+    );
+    const groupListRule = source.match(/\.group-list\s*\{([\s\S]*?)\}/)?.[1];
+    expect(groupListRule).toBeDefined();
+    // Overflow-hidden group panels have no automatic minimum height, so
+    // content-sized rows are required or a bounded list compresses and clips
+    // every panel instead of scrolling.
+    expect(groupListRule).toContain("grid-auto-rows: max-content;");
+    expect(groupListRule).toContain("align-content: start;");
+  });
+
+  it("keeps a fallback scrollport for a compressed groups column and an inset dock cue", () => {
+    const source = readFileSync(
+      resolve(import.meta.dirname!, "ClassifyBoard.svelte"),
+      "utf8",
+    );
+    const groupsRule = source.match(
+      /@media \(min-width: 721px\) \{[\s\S]*?\.groups\s*\{([\s\S]*?)\}/,
+    )?.[1];
+    expect(groupsRule).toBeDefined();
+    expect(groupsRule).toContain("overflow-y: auto;");
+    expect(source).toMatch(
+      /\.dock-target\.drop-target \{\s*[\s\S]*?box-shadow: inset 0 0 0 2px var\(--cyan-soft\);/,
+    );
+  });
+
+  it("makes the bounded pending pool its own named keyboard scroll stop", () => {
+    const { container } = renderBoard(boardWith({}, { readOnly: true }));
+    const pool = screen.getByRole("region", { name: "未分類卡片" });
+    expect(pool).toHaveAttribute("tabindex", "0");
+    expect(pool).toBe(container.querySelector(".card-pool"));
+    const source = readFileSync(
+      resolve(import.meta.dirname!, "ClassifyBoard.svelte"),
+      "utf8",
+    );
+    expect(source).toMatch(
+      /\.card-pool:focus-visible \{\s*[\s\S]*?outline: 2px solid var\(--cyan\);\s*outline-offset: -2px;/,
+    );
+  });
+
+  it("makes the bounded group list its own named keyboard scroll stop", () => {
+    const { container } = renderBoard(boardWith());
+    const groupList = screen.getByRole("region", {
+      name: "分組與已分類卡片",
+    });
+    expect(groupList).toHaveAttribute("tabindex", "0");
+    expect(groupList).toBe(container.querySelector(".group-list"));
+    const source = readFileSync(
+      resolve(import.meta.dirname!, "ClassifyBoard.svelte"),
+      "utf8",
+    );
+    expect(source).toMatch(
+      /\.group-list:focus-visible \{\s*[\s\S]*?outline: 2px solid var\(--crimson\);\s*outline-offset: -2px;/,
+    );
   });
 
   it("deselects a selected card on a second click", async () => {
@@ -453,16 +635,126 @@ describe("ClassifyBoard", () => {
     expect(screen.queryByText(/提示：/)).not.toBeInTheDocument();
   });
 
-  it("does not emit a draft when the disabled prop is true", async () => {
+  it("keeps the dock mounted but target-less during a transient lock", async () => {
     const onDraft = vi.fn();
-    render(ClassifyBoard, {
+    const user = userEvent.setup();
+    const { container, rerender } = render(ClassifyBoard, {
       board: boardWith(),
       onDraft,
-      disabled: true,
     });
 
-    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    await user.click(
+      screen.getByRole("button", { name: /選取：\s*三宅母親通話紀錄/ }),
+    );
+    const assign = screen.getByRole("button", { name: "放入「三宅的小謊」" });
+    const dockTarget = container.querySelector(
+      '[data-analysis-classify-dock-target][data-analysis-drop-target="classify:group:miyake_small_lies"]',
+    );
+    expect(dockTarget).not.toBeNull();
+    expect(assign).toBeEnabled();
+
+    await rerender({ disabled: true });
+
+    // The dock row keeps the same nodes, so the group list cannot jump into
+    // its row, but the button is disabled and the wrapper is not a target.
+    expect(screen.getByRole("button", { name: "放入「三宅的小謊」" })).toBe(
+      assign,
+    );
+    expect(assign).toBeDisabled();
+    expect(dockTarget).not.toHaveAttribute("data-analysis-drop-target");
+    expect(
+      container.querySelector(
+        '[data-analysis-classify-dock-target][data-analysis-drop-target="classify:group:miyake_small_lies"]',
+      ),
+    ).toBeNull();
+    expect(
+      container.querySelector(
+        '.group[data-analysis-drop-target="classify:group:miyake_small_lies"]',
+      ),
+    ).toBeNull();
+    expect(screen.getAllByRole("button", { name: /^放入「/ })).toHaveLength(
+      fixtureBoard.groups.length,
+    );
     expect(onDraft).not.toHaveBeenCalled();
+
+    await rerender({ disabled: false });
+
+    expect(assign).toBeEnabled();
+    expect(dockTarget).toHaveAttribute(
+      "data-analysis-drop-target",
+      "classify:group:miyake_small_lies",
+    );
+    expect(
+      container.querySelector(
+        '.group[data-analysis-drop-target="classify:group:miyake_small_lies"]',
+      ),
+    ).not.toBeNull();
+  });
+
+  it("resolves a disabled dock button up to its wrapper before selection", async () => {
+    const onDraft = vi.fn();
+    const { container } = renderBoard(boardWith(), onDraft);
+    // The destination button is disabled until a card is selected; the stub
+    // returns the button itself so the existing closest() resolver must walk
+    // from it to the marked wrapper. Physical hit-testing stays in Task 4.
+    const assign = screen.getByRole("button", { name: "放入「三宅的小謊」" });
+    expect(assign).toBeDisabled();
+    const elementsFromPoint = vi.fn(() => [assign]);
+    const original = document.elementsFromPoint;
+    Object.defineProperty(document, "elementsFromPoint", {
+      configurable: true,
+      writable: true,
+      value: elementsFromPoint,
+    });
+    try {
+      const card = screen.getByRole("button", {
+        name: /選取：\s*三宅母親通話紀錄/,
+      });
+      await fireEvent.pointerDown(card, {
+        pointerId: 28,
+        pointerType: "mouse",
+        button: 0,
+        clientX: 10,
+        clientY: 10,
+      });
+      await fireEvent.pointerMove(card, {
+        pointerId: 28,
+        pointerType: "mouse",
+        button: 0,
+        clientX: 20,
+        clientY: 10,
+      });
+      await fireEvent.pointerUp(card, {
+        pointerId: 28,
+        pointerType: "mouse",
+        button: 0,
+        clientX: 20,
+        clientY: 10,
+      });
+
+      await waitFor(() => {
+        expect(onDraft).toHaveBeenCalledTimes(1);
+      });
+    } finally {
+      if (original) {
+        document.elementsFromPoint = original;
+      } else {
+        delete (document as { elementsFromPoint?: unknown }).elementsFromPoint;
+      }
+    }
+
+    expect(elementsFromPoint).toHaveBeenCalledWith(20, 10);
+    expect(onDraft).toHaveBeenCalledWith(
+      { kind: "classify", groupByCard: { miyake_call: "miyake_small_lies" } },
+      "card:miyake_call",
+    );
+    // The card was never selected: its drag alone reached the dock target.
+    expect(
+      screen.getByRole("button", {
+        name: /選取：\s*三宅母親通話紀錄/,
+      }),
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(container.querySelector(".dock-target.drop-target")).toBeNull();
   });
 
   it("does not emit a draft for a stale non-classify draft kind", () => {

@@ -81,6 +81,12 @@ import {
   probeImagePresenceDom,
   runImageEvidenceProof,
 } from "../src/lib/e2e/image-evidence-proof";
+import {
+  analysisPlacementDom,
+  type AnalysisBoardGeometry,
+  type AnalysisPlacementDomResult,
+  type AnalysisPlacementFailure,
+} from "../src/lib/e2e/analysis-placement";
 
 const appRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -688,9 +694,97 @@ function meetsRequestedViewportTarget(
 }
 
 /**
+ * Resize-free capture of the CURRENT CSS viewport: measure it, hide/restore
+ * the capture probe, save the PNG, write the requested/observed/DPR/strict
+ * sidecar and check both artifacts. Never calls `setWindowSize`, so compact
+ * callers must settle their viewport first and assert the observed size.
+ * `metadata` rides along in the sidecar (measured board geometry).
+ * Strict mode is deliberately checked only after both artifacts are written.
+ */
+export async function captureCurrentViewport(input: {
+  name: string;
+  requested: CssViewportSize;
+  outputDirectory: string;
+  metadata?: Record<string, unknown>;
+}): Promise<MockupCaptureResult> {
+  mkdirSync(input.outputDirectory, { recursive: true });
+
+  const observed = await observedCssViewport();
+  const strict = process.env.LYRA_E2E_REQUIRE_EXACT_CAPTURE_VIEWPORT === "1";
+  const observedSuffix = `css-${observed.width}x${observed.height}`;
+  const screenshotPath = path.join(
+    input.outputDirectory,
+    `${input.name}-${observedSuffix}.png`,
+  );
+  const metadataPath = screenshotPath.replace(/\.png$/, ".json");
+
+  let hiddenCaptureProofProbe: { previousDisplay: string } | null = null;
+  try {
+    hiddenCaptureProofProbe = await browser.execute((probeSelector: string) => {
+      const probe = document.querySelector<HTMLElement>(probeSelector);
+      if (!probe) return null;
+      const previousDisplay = probe.style.display;
+      probe.style.display = "none";
+      return { previousDisplay };
+    }, anchors.captureProof.probe);
+    await browser.saveScreenshot(screenshotPath);
+  } finally {
+    if (hiddenCaptureProofProbe) {
+      await browser.execute(
+        (probeSelector: string, previousDisplay: string) => {
+          const probe = document.querySelector<HTMLElement>(probeSelector);
+          if (probe) probe.style.display = previousDisplay;
+        },
+        anchors.captureProof.probe,
+        hiddenCaptureProofProbe.previousDisplay,
+      );
+    }
+  }
+  writeFileSync(
+    metadataPath,
+    `${JSON.stringify(
+      {
+        ...(input.metadata ?? {}),
+        requested: input.requested,
+        observed: { width: observed.width, height: observed.height },
+        devicePixelRatio: observed.devicePixelRatio,
+        strict,
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  assertNonEmptyArtifact(screenshotPath);
+  assertNonEmptyArtifact(metadataPath);
+
+  const result: MockupCaptureResult = {
+    requested: input.requested,
+    observed,
+    screenshotPath,
+    metadataPath,
+    strict,
+  };
+  console.log(
+    `[MockupE2E] ${input.name}: requested ${input.requested.width}x${input.requested.height}, observed ${observed.width}x${observed.height} at DPR ${observed.devicePixelRatio}; PNG=${screenshotPath}; JSON=${metadataPath}; strict=${strict}`,
+  );
+
+  if (
+    strict &&
+    (observed.width !== input.requested.width ||
+      observed.height !== input.requested.height)
+  ) {
+    throw new Error(
+      `Exact mockup capture viewport unavailable: requested ${input.requested.width}x${input.requested.height}, observed ${observed.width}x${observed.height}`,
+    );
+  }
+
+  return result;
+}
+
+/**
  * Requests a target CSS viewport for visual evidence while retaining the
  * observed dimensions when native window chrome or DPR prevents an exact fit.
- * Strict mode is deliberately checked only after both artifacts are written.
+ * The capture itself is the shared resize-free `captureCurrentViewport` tail.
  */
 export async function captureMockupViewport(input: {
   name: string;
@@ -734,78 +828,7 @@ export async function captureMockupViewport(input: {
     );
   }
 
-  // Always take one final measurement after the compensation attempts. The
-  // screenshot filename and sidecar must describe the viewport that was
-  // actually captured, including when strict mode will reject its size.
-  observed = await observedCssViewport();
-  const strict = process.env.LYRA_E2E_REQUIRE_EXACT_CAPTURE_VIEWPORT === "1";
-  const observedSuffix = `css-${observed.width}x${observed.height}`;
-  const screenshotPath = path.join(
-    input.outputDirectory,
-    `${input.name}-${observedSuffix}.png`,
-  );
-  const metadataPath = screenshotPath.replace(/\.png$/, ".json");
-
-  let hiddenCaptureProofProbe: { previousDisplay: string } | null = null;
-  try {
-    hiddenCaptureProofProbe = await browser.execute((probeSelector: string) => {
-      const probe = document.querySelector<HTMLElement>(probeSelector);
-      if (!probe) return null;
-      const previousDisplay = probe.style.display;
-      probe.style.display = "none";
-      return { previousDisplay };
-    }, anchors.captureProof.probe);
-    await browser.saveScreenshot(screenshotPath);
-  } finally {
-    if (hiddenCaptureProofProbe) {
-      await browser.execute(
-        (probeSelector: string, previousDisplay: string) => {
-          const probe = document.querySelector<HTMLElement>(probeSelector);
-          if (probe) probe.style.display = previousDisplay;
-        },
-        anchors.captureProof.probe,
-        hiddenCaptureProofProbe.previousDisplay,
-      );
-    }
-  }
-  writeFileSync(
-    metadataPath,
-    `${JSON.stringify(
-      {
-        requested: input.requested,
-        observed: { width: observed.width, height: observed.height },
-        devicePixelRatio: observed.devicePixelRatio,
-        strict,
-      },
-      null,
-      2,
-    )}\n`,
-  );
-  assertNonEmptyArtifact(screenshotPath);
-  assertNonEmptyArtifact(metadataPath);
-
-  const result: MockupCaptureResult = {
-    requested: input.requested,
-    observed,
-    screenshotPath,
-    metadataPath,
-    strict,
-  };
-  console.log(
-    `[MockupE2E] ${input.name}: requested ${input.requested.width}x${input.requested.height}, observed ${observed.width}x${observed.height} at DPR ${observed.devicePixelRatio}; PNG=${screenshotPath}; JSON=${metadataPath}; strict=${strict}`,
-  );
-
-  if (
-    strict &&
-    (observed.width !== input.requested.width ||
-      observed.height !== input.requested.height)
-  ) {
-    throw new Error(
-      `Exact mockup capture viewport unavailable: requested ${input.requested.width}x${input.requested.height}, observed ${observed.width}x${observed.height}`,
-    );
-  }
-
-  return result;
+  return captureCurrentViewport(input);
 }
 
 export async function invokePackagedCommand<T>(
@@ -1306,80 +1329,25 @@ export function analysisBoard(
 
 // B4 selected this one synthetic PointerEvent transport for packaged WebKit.
 // Keep Classify and Order on this path; there is intentionally no W3C attempt
-// or runtime/test fallback.
+// or runtime/test fallback. HPA-706 consolidates the journey's duplicated
+// dispatch here and fails before pickup when the card or its target is clipped
+// rather than scrolling a general ancestor into view.
 export async function dragAnalysisCardSynthetic(
   cardId: string,
   targetId: string,
-): Promise<void> {
-  let dispatched: boolean;
+): Promise<{
+  targetHeight: { idle: number; active: number };
+  targetActive: boolean;
+}> {
+  await waitForAnalysisDropTarget(targetId);
+  let result: AnalysisPlacementDomResult;
   try {
-    dispatched = await browser.execute(
-      (selectedCardId: string, selectedTargetId: string) => {
-        const card = document.querySelector<HTMLElement>(
-          `[data-analysis-card-id="${selectedCardId}"]`,
-        );
-        const target = document.querySelector<HTMLElement>(
-          `[data-analysis-drop-target="${selectedTargetId}"]`,
-        );
-        if (!card || !target) return false;
-
-        // Keep the synthetic destination inside the viewport so the production
-        // elementsFromPoint() resolver sees the same target on every board.
-        target.scrollIntoView({ block: "center", inline: "center" });
-
-        const center = (element: HTMLElement) => {
-          const rect = element.getBoundingClientRect();
-          return {
-            x: Math.round(rect.left + rect.width / 2),
-            y: Math.round(rect.top + rect.height / 2),
-          };
-        };
-        const source = center(card);
-        const destination = center(target);
-        const pointerId = 621;
-        const dispatch = (type: string, init: PointerEventInit) =>
-          card.dispatchEvent(new PointerEvent(type, init));
-
-        dispatch("pointerdown", {
-          bubbles: true,
-          cancelable: true,
-          composed: true,
-          pointerId,
-          pointerType: "mouse",
-          isPrimary: true,
-          button: 0,
-          buttons: 1,
-          clientX: source.x,
-          clientY: source.y,
-        });
-        dispatch("pointermove", {
-          bubbles: true,
-          cancelable: true,
-          composed: true,
-          pointerId,
-          pointerType: "mouse",
-          isPrimary: true,
-          button: -1,
-          buttons: 1,
-          clientX: destination.x,
-          clientY: destination.y,
-        });
-        dispatch("pointerup", {
-          bubbles: true,
-          cancelable: true,
-          composed: true,
-          pointerId,
-          pointerType: "mouse",
-          isPrimary: true,
-          button: 0,
-          buttons: 0,
-          clientX: destination.x,
-          clientY: destination.y,
-        });
-        return true;
-      },
+    result = await browser.execute(
+      analysisPlacementDom,
+      "drag" as const,
       cardId,
       targetId,
+      anchors.analysis,
     );
   } catch (error) {
     throw new Error(
@@ -1387,8 +1355,212 @@ export async function dragAnalysisCardSynthetic(
       { cause: error },
     );
   }
-  if (!dispatched) {
-    throw new Error(`analysis drag hooks missing for ${cardId} -> ${targetId}`);
+  if (result.kind !== "drag") {
+    throw new Error(
+      `analysis drag returned ${result.kind} for ${cardId} -> ${targetId}`,
+    );
+  }
+  if (!result.result.ok) {
+    const { failure } = result.result;
+    await writeAnalysisDragFailureArtifact(cardId, targetId, failure);
+    throw new Error(
+      `analysis drag assertion failed for ${cardId} -> ${targetId}: ${JSON.stringify(failure)}`,
+    );
+  }
+  return {
+    targetHeight: result.result.targetHeight,
+    targetActive: result.result.targetActive,
+  };
+}
+
+/** Position a target's own scrolling list before pickup (e.g. an order
+ * before-gutter above the timeline's current offset). Never scrolls the
+ * shared workspace; the drag helper's own preconditions stay authoritative.
+ * Pass the source card when the destination shares its list so the setup also
+ * reserves room for the active-gutter growth that happens after pickup. */
+export async function positionAnalysisDropTarget(
+  targetId: string,
+  sourceCardId = "",
+): Promise<void> {
+  await waitForAnalysisDropTarget(targetId);
+  const result: AnalysisPlacementDomResult = await browser.execute(
+    analysisPlacementDom,
+    "position" as const,
+    sourceCardId,
+    targetId,
+    anchors.analysis,
+  );
+  if (result.kind !== "position") {
+    throw new Error(`analysis position returned ${result.kind}`);
+  }
+  if (!result.result.ok) {
+    await writeAnalysisDragFailureArtifact(
+      "target-position",
+      targetId,
+      result.result.failure,
+    );
+    throw new Error(
+      `analysis drop target ${targetId} could not be positioned: ${JSON.stringify(result.result.failure)}`,
+    );
+  }
+}
+
+function analysisArtifactSlug(value: string): string {
+  return value.replace(/[^a-z0-9_-]+/gi, "_");
+}
+
+/**
+ * Measure the current Analysis board without touching the viewport or writing
+ * artifacts. Used by the compact callers for per-state assertions and by the
+ * screenshot helper below for its sidecar geometry.
+ */
+export async function measureAnalysisBoard(): Promise<AnalysisBoardGeometry> {
+  const result: AnalysisPlacementDomResult = await browser.execute(
+    analysisPlacementDom,
+    "measure",
+    "",
+    "",
+    anchors.analysis,
+  );
+  if (result.kind !== "measure") {
+    throw new Error("analysis geometry probe returned the wrong action");
+  }
+  return result.geometry;
+}
+
+/** Poll the DOM measurement until the active board satisfies `predicate`. */
+export async function waitForAnalysisBoardGeometry(
+  predicate: (geometry: AnalysisBoardGeometry) => boolean,
+  timeoutMsg: string,
+  timeout = 30000,
+): Promise<AnalysisBoardGeometry> {
+  let geometry: AnalysisBoardGeometry | null = null;
+  await browser.waitUntil(
+    async () => {
+      geometry = await measureAnalysisBoard();
+      return predicate(geometry);
+    },
+    { timeout, interval: 100, timeoutMsg },
+  );
+  if (geometry === null) throw new Error(timeoutMsg);
+  return geometry;
+}
+
+/**
+ * Draft writes keep a placement row mounted but transiently remove its semantic
+ * drop target. Backend state can settle before the WebView clears that lock,
+ * so every placement/position action waits for the target to be exposed again.
+ */
+export async function waitForAnalysisDropTarget(
+  targetId: string,
+  timeout = 30000,
+): Promise<AnalysisBoardGeometry> {
+  return waitForAnalysisBoardGeometry(
+    (geometry) => geometry.targets.some((target) => target.id === targetId),
+    `analysis drop target ${targetId} did not become measurable`,
+    timeout,
+  );
+}
+
+/**
+ * Backend state can settle while the WebView is still hiding the mutable dock
+ * for a draft write. Count the exposed dock targets, not just their mounted
+ * wrappers, before measuring or dragging again.
+ */
+export async function waitForClassifyDockTargets(
+  expectedCount: number,
+  timeout = 30000,
+): Promise<AnalysisBoardGeometry> {
+  return waitForAnalysisBoardGeometry(
+    (geometry) =>
+      geometry.targets.filter((target) => target.dock).length === expectedCount,
+    `classify dock did not expose ${expectedCount} drop targets`,
+    timeout,
+  );
+}
+
+/**
+ * Capture the current Analysis board's measured geometry and a screenshot
+ * WITHOUT resizing. Compact callers settle the 800x600 minimum first and pass
+ * `expectedViewport` so the evidence is asserted exact regardless of the
+ * environment's capture-strictness setting. Failure evidence uses the same
+ * tail so a baseline screenshot exists when a drag assertion trips.
+ */
+export async function captureAnalysisBoardBaseline(
+  name: string,
+  outputDirectory: string,
+  expectedViewport?: CssViewportSize,
+): Promise<AnalysisBoardGeometry> {
+  const geometry = await measureAnalysisBoard();
+  const capture = await captureCurrentViewport({
+    name,
+    requested: expectedViewport ?? {
+      width: geometry.viewport.width,
+      height: geometry.viewport.height,
+    },
+    outputDirectory,
+    metadata: geometry as unknown as Record<string, unknown>,
+  });
+  if (
+    expectedViewport !== undefined &&
+    (capture.observed.width !== expectedViewport.width ||
+      capture.observed.height !== expectedViewport.height)
+  ) {
+    throw new Error(
+      `Analysis baseline ${name} captured at ${capture.observed.width}x${capture.observed.height}, expected exactly ${expectedViewport.width}x${expectedViewport.height}`,
+    );
+  }
+  return geometry;
+}
+
+/**
+ * Scroll a placement board's own pending pool to one edge so the first/last
+ * card's reachability can be measured. Board-local only: never the workspace.
+ */
+export async function scrollAnalysisBoardPool(
+  edge: "top" | "bottom",
+): Promise<void> {
+  await browser.execute(
+    (selectedEdge: string, poolSelector: string) => {
+      const pool = document.querySelector<HTMLElement>(poolSelector);
+      if (!pool) return;
+      pool.scrollTop = selectedEdge === "top" ? 0 : pool.scrollHeight;
+    },
+    edge,
+    anchors.analysis.pendingPool,
+  );
+}
+
+async function writeAnalysisDragFailureArtifact(
+  cardId: string,
+  targetId: string,
+  failure: AnalysisPlacementFailure,
+): Promise<void> {
+  try {
+    const outputDirectory =
+      process.env.LYRA_E2E_OUTPUT_DIR ??
+      path.join(
+        process.cwd(),
+        "e2e-artifacts",
+        "save-e2e",
+        "hpa706-analysis-failures",
+      );
+    mkdirSync(outputDirectory, { recursive: true });
+    const base = path.join(
+      outputDirectory,
+      `drag-${analysisArtifactSlug(cardId)}-to-${analysisArtifactSlug(targetId)}-${Date.now()}`,
+    );
+    await browser.saveScreenshot(`${base}.png`);
+    writeFileSync(`${base}.json`, `${JSON.stringify(failure, null, 2)}\n`);
+    console.error(
+      `[AnalysisE2E] wrote drag failure evidence ${base}.png / ${base}.json`,
+    );
+  } catch (error) {
+    // Evidence capture must never mask the assertion failure it documents.
+    console.error(
+      "[AnalysisE2E] could not write drag failure evidence:",
+      error,
+    );
   }
 }
 

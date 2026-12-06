@@ -2,24 +2,31 @@ import path from "node:path";
 import {
   advanceDialogueUntil,
   analysisBoard,
+  captureAnalysisBoardBaseline,
   captureMockupViewport,
   clickButton,
   closePersistenceBrowserToGameplay,
   continueFromTitle,
   dragAnalysisCardSynthetic,
   ensureCaseFileViewport,
+  ensureMinimumWindowViewport,
   getPackagedGameState,
   jumpToProductionScene,
   loadPackagedCheckpoint,
+  MINIMUM_WINDOW,
+  observedCssViewport,
+  positionAnalysisDropTarget,
   resetE2eStorage,
   returnToTitle,
   saveManualSlot,
   waitForAnalysisBoard,
+  waitForAnalysisBoardGeometry,
   waitForClassifyDraft,
   waitForPackagedGameState,
 } from "./helpers";
 import { anchors } from "./production-anchors";
 import type { GameStateView } from "$lib/state/types";
+import type { AnalysisBoardGeometry } from "$lib/e2e/analysis-placement";
 
 const ANALYSIS_SCENE_ID = "analysis_scene_8_5";
 const HEARING_SCENE_ID = "interrogation_scene_10";
@@ -29,6 +36,11 @@ const MOCKUP_CAPTURE_OUTPUT_DIRECTORY =
 const MOCKUP_VIEWPORT = { width: 1280, height: 720 } as const;
 const INTERROGATION_STAGE_CONTROLS =
   "[data-interrogation-stage-log], [data-interrogation-case-file-objective], [data-interrogation-evidence-locker]";
+const BEAT85_CLASSIFY_CARD_GROUPS: Record<string, string> = {
+  miyake_call: "miyake_small_lies",
+  miyake_pov_replay: "earlier_third_party",
+  external_credential_event: "earlier_third_party",
+};
 
 type Rect = {
   left: number;
@@ -242,6 +254,62 @@ async function snapshotAnalysisOrderGeometry(): Promise<void> {
       footer,
     };
   }
+}
+
+/**
+ * HPA-706 reproduction probe: settle the packaged 800x600 minimum, capture
+ * this board's measured geometry + screenshot, then restore the wide viewport.
+ * Runs outside the existing wide-geometry snapshots; interactions stay wide.
+ */
+async function captureCompactAnalysisBaseline(name: string): Promise<void> {
+  let restoreError: unknown;
+  // Arm restoration before the first resize attempt: if the window moves and
+  // then fails to settle (or an exact-size assertion fails), the finally path
+  // must still return the suite to the wide viewport.
+  let resizeAttempted = false;
+  try {
+    resizeAttempted = true;
+    await ensureMinimumWindowViewport();
+    const viewport = await observedCssViewport();
+    expect(viewport.width).toBe(800);
+    expect(viewport.height).toBe(600);
+    await captureAnalysisBoardBaseline(
+      name,
+      MOCKUP_CAPTURE_OUTPUT_DIRECTORY,
+      MINIMUM_WINDOW,
+    );
+  } finally {
+    if (resizeAttempted) {
+      try {
+        await ensureCaseFileViewport();
+      } catch (error) {
+        restoreError = error;
+        console.error(
+          "[AnalysisBeat85] case-file viewport restore after the compact probe failed:",
+          error,
+        );
+      }
+    }
+  }
+  if (restoreError !== undefined) throw restoreError;
+}
+
+function expectReadOnlyOrderCardsContained(
+  geometry: AnalysisBoardGeometry,
+  label: string,
+): void {
+  expect(geometry.board.kind).toBe("order");
+  expect(geometry.board.id).toBe("local_event_sequence");
+  expect(geometry.cards.length).toBeGreaterThan(0);
+  for (const card of geometry.cards) {
+    expect(card.tag).toBe("article");
+    expect(card.boxSizing).toBe("border-box");
+    expect(card.leftOverflow).toBeLessThanOrEqual(1);
+    expect(card.rightOverflow).toBeLessThanOrEqual(1);
+  }
+  console.log(
+    `[AnalysisBeat85] ${label}: measured ${geometry.cards.length} read-only Order cards at ${geometry.viewport.width}x${geometry.viewport.height}`,
+  );
 }
 
 async function assertInterrogationBrokenProgress(): Promise<void> {
@@ -877,6 +945,10 @@ describe("packaged Analysis Beat 8.5 journey", () => {
       requested: MOCKUP_VIEWPORT,
       outputDirectory: MOCKUP_CAPTURE_OUTPUT_DIRECTORY,
     });
+    // HPA-706 baseline: the same editable classify board at the real 800x600
+    // minimum captures `<button>` cards (border-box) next to the Order board's
+    // `<article>` cards below.
+    await captureCompactAnalysisBaseline("analysis-beat85-board1-empty");
     expect(
       state.inventory.evidence.some(
         (evidence) => evidence.id === APPROVED_CLIP_ID,
@@ -889,9 +961,7 @@ describe("packaged Analysis Beat 8.5 journey", () => {
       classify.groups.map((group) => [group.id, group.label]),
     );
     const cardGroupIds: Record<string, string> = {
-      miyake_call: "miyake_small_lies",
-      miyake_pov_replay: "earlier_third_party",
-      external_credential_event: "earlier_third_party",
+      ...BEAT85_CLASSIFY_CARD_GROUPS,
     };
     const expectedClassify: Record<string, string> = {};
     const placeClassifyCard = async (cardId: string, groupId: string) => {
@@ -971,6 +1041,9 @@ describe("packaged Analysis Beat 8.5 journey", () => {
       "local_event_sequence",
     );
     await snapshotAnalysisOrderGeometry();
+    // Chapter 1 board 2 is the reported clipping candidate: measure its empty
+    // draft at 800x600, outside the wide snapshots above, then restore wide.
+    await captureCompactAnalysisBaseline("analysis-beat85-board2-empty");
     const order = analysisBoard(state, "local_event_sequence");
     if (order.kind !== "order")
       throw new Error("local_event_sequence is not order");
@@ -986,6 +1059,8 @@ describe("packaged Analysis Beat 8.5 journey", () => {
     await dragAnalysisCardSynthetic("event_1843", "order:end");
     expectedOrder = ["event_1841", "event_1843"];
     await waitForOrderDraft(expectedOrder);
+    await captureCompactAnalysisBaseline("analysis-beat85-board2-partial");
+    await positionAnalysisDropTarget("order:before:event_1843", "event_1842");
     await dragAnalysisCardSynthetic("event_1842", "order:before:event_1843");
     expectedOrder = ["event_1841", "event_1842", "event_1843"];
     await waitForOrderDraft(expectedOrder);
@@ -1013,6 +1088,8 @@ describe("packaged Analysis Beat 8.5 journey", () => {
     await dragAnalysisCardSynthetic("event_1844", "order:end");
     expectedOrder = ["event_1841", "event_1842", "event_1843", "event_1844"];
     await waitForOrderDraft(expectedOrder);
+    await captureCompactAnalysisBaseline("analysis-beat85-board2-populated");
+    await positionAnalysisDropTarget("order:before:event_1843", "event_1844");
     await dragAnalysisCardSynthetic("event_1844", "order:before:event_1843");
     expectedOrder = ["event_1841", "event_1842", "event_1844", "event_1843"];
     await waitForOrderDraft(expectedOrder);
@@ -1047,10 +1124,70 @@ describe("packaged Analysis Beat 8.5 journey", () => {
     expect(completedOrder.draft.cardIds).toEqual(expectedOrder);
     await drainToAnalysisBoard("narrow_request_basis");
 
+    await waitForAnalysisBoard(ANALYSIS_SCENE_ID, "narrow_request_basis");
+
+    // Completed read-only Order board: select it from the rail and prove the
+    // read-only <article> cards stay horizontally contained. The editable
+    // drags only exercise editable article state.
+    await browser.execute((selector: string) => {
+      document.querySelector<HTMLButtonElement>(selector)?.click();
+    }, anchors.analysisBoardButtonSelector("local_event_sequence"));
+    const readOnlyState = await waitForAnalysisBoard(
+      ANALYSIS_SCENE_ID,
+      "local_event_sequence",
+    );
+    const readOnlyOrder = analysisBoard(readOnlyState, "local_event_sequence");
+    expect(readOnlyOrder.completed).toBe(true);
+    expect(readOnlyOrder.readOnly).toBe(true);
+    const waitForReadOnlyOrderGeometry = () =>
+      waitForAnalysisBoardGeometry(
+        (geometry) =>
+          geometry.board.kind === "order" &&
+          geometry.board.id === "local_event_sequence" &&
+          geometry.cards.length > 0,
+        "read-only Order board was never measured",
+      );
+    const readOnlyGeometry = await waitForReadOnlyOrderGeometry();
+    expectReadOnlyOrderCardsContained(readOnlyGeometry, "read-only Order wide");
+
+    // The wide check does not prove the measured minimum. Repeat the same
+    // read-only containment gate at 800x600, then restore the wide viewport
+    // even when an assertion fails.
+    let compactRestoreError: unknown;
+    try {
+      await ensureMinimumWindowViewport();
+      const viewport = await observedCssViewport();
+      expect(viewport.width).toBe(MINIMUM_WINDOW.width);
+      expect(viewport.height).toBe(MINIMUM_WINDOW.height);
+      const compactGeometry = await waitForReadOnlyOrderGeometry();
+      expect(compactGeometry.viewport.width).toBe(MINIMUM_WINDOW.width);
+      expect(compactGeometry.viewport.height).toBe(MINIMUM_WINDOW.height);
+      expectReadOnlyOrderCardsContained(
+        compactGeometry,
+        "read-only Order compact",
+      );
+    } finally {
+      try {
+        await ensureCaseFileViewport();
+      } catch (error) {
+        compactRestoreError = error;
+        console.error(
+          "[AnalysisBeat85] case-file viewport restore after the read-only compact probe failed:",
+          error,
+        );
+      }
+    }
+    if (compactRestoreError !== undefined) throw compactRestoreError;
+
+    // Restore the threshold board for the rest of the step.
+    await browser.execute((selector: string) => {
+      document.querySelector<HTMLButtonElement>(selector)?.click();
+    }, anchors.analysisBoardButtonSelector("narrow_request_basis"));
     state = await waitForAnalysisBoard(
       ANALYSIS_SCENE_ID,
       "narrow_request_basis",
     );
+
     expect(
       state.inventory.evidence.some(
         (evidence) => evidence.id === APPROVED_CLIP_ID,
