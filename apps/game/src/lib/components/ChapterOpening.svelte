@@ -135,14 +135,25 @@
     }
     const request = ++requestCounter;
     const media = video;
-    // An explicit replay of an already-failed element must reset it first:
-    // after a fatal decode/network error the element's only `error` event
-    // has been consumed, and play() neither rejects for that state (only
-    // unsupported-source selection failures reject the promise) nor fires
-    // again — the replay would hang open until Skip. load() restarts
-    // resource selection from the assigned src and clears the error state,
-    // synchronously in the same click stack as the play() below.
-    if (media.error != null) {
+    // Read the known duration before any reset: load() drops the metadata,
+    // and the total would otherwise show 00:00 until it reloads.
+    const knownDuration =
+      media.readyState >= HTMLMediaElement.HAVE_METADATA &&
+      Number.isFinite(media.duration)
+        ? media.duration
+        : 0;
+    // A request on an already-failed or already-ended element must reset it
+    // first. After a fatal decode/network error the element's only `error`
+    // event has been consumed, and play() neither rejects for that state
+    // (only unsupported-source selection failures reject the promise) nor
+    // fires again. After a natural end, WebKitGTK drops its pipeline and
+    // its re-read of the Blob on the next play() can fail without any
+    // `error` event (HPA-268: the final 17 MB opening froze on its last
+    // frame). Either way the request would hang open until Skip. load()
+    // restarts resource selection from the assigned src, clears the error
+    // and ended state and rewinds, synchronously in the same click stack as
+    // the play() below.
+    if (media.error != null || media.ended) {
       media.load();
     }
     let resolveFn: ((result: OpeningResult) => void) | undefined;
@@ -161,11 +172,7 @@
     // A replay of already-preloaded media (or any later watch) may have its
     // metadata loaded: keep the known duration instead of flashing 00:00 as
     // the total for the whole playback.
-    duration =
-      media.readyState >= HTMLMediaElement.HAVE_METADATA &&
-      Number.isFinite(media.duration)
-        ? media.duration
-        : 0;
+    duration = knownDuration;
     // Replays after a previous watch restart from the beginning; before
     // metadata there is nothing to rewind.
     if (media.readyState >= HTMLMediaElement.HAVE_METADATA) {

@@ -111,9 +111,18 @@ beforeAll(() => {
     .spyOn(HTMLMediaElement.prototype, "load")
     .mockImplementation(function (this: HTMLMediaElement) {
       // Native load() resets the media pipeline synchronously, including the
-      // previous MediaError; keep the no-op mock faithful to that contract.
+      // previous MediaError, the ended flag and the loaded metadata; keep the
+      // no-op mock faithful to that contract.
       Object.defineProperty(this, "error", {
         value: null,
+        configurable: true,
+      });
+      Object.defineProperty(this, "ended", {
+        value: false,
+        configurable: true,
+      });
+      Object.defineProperty(this, "readyState", {
+        value: HTMLMediaElement.HAVE_NOTHING,
         configurable: true,
       });
     });
@@ -385,6 +394,41 @@ describe("ChapterOpening", () => {
     expect(container.querySelector(".opening-overlay.active")).not.toBeNull();
 
     // B now owns a fresh session: its own end finishes it normally.
+    markEnded(video, true);
+    video.dispatchEvent(new Event("ended"));
+    await expect(second).resolves.toBe("completed");
+  });
+
+  it("resets an ended element before the next request and keeps the known duration", async () => {
+    mocks.resolveOpeningUrl.mockResolvedValue(READY_URL);
+    const { player, video, container } = renderPlayer();
+    await vi.waitFor(() => expect(player.isReady()).toBe(true));
+    markMetadataLoaded(video, 30);
+
+    // A manual replay plays to its natural end and leaves the element ended.
+    const first = player.play("chapter_1");
+    markEnded(video, true);
+    video.dispatchEvent(new Event("ended"));
+    await expect(first).resolves.toBe("completed");
+
+    // The next request (here New Game) must start from a fresh load: on
+    // WebKitGTK a play() on the ended element froze on the last frame
+    // without any error event. load() runs before play() in the same stack.
+    playSpy.mockClear();
+    loadSpy.mockClear();
+    const second = player.play("chapter_1", { markSeen: true });
+    expect(loadSpy).toHaveBeenCalledTimes(1);
+    expect(playSpy).toHaveBeenCalledTimes(1);
+    expect(
+      loadSpy.mock.invocationCallOrder[0]! <
+        playSpy.mock.invocationCallOrder[0]!,
+    ).toBe(true);
+    await tick();
+    // load() dropped the metadata; the total still shows the known length.
+    expect(container.querySelector(".opening-status")?.textContent).toContain(
+      "00:00 / 00:30",
+    );
+
     markEnded(video, true);
     video.dispatchEvent(new Event("ended"));
     await expect(second).resolves.toBe("completed");
