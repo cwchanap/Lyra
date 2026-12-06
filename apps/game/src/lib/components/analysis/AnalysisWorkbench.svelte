@@ -1451,6 +1451,15 @@
       overflow-y: auto;
     }
 
+    .feedback {
+      display: block;
+      padding: 0.25rem 0.55rem;
+    }
+
+    .feedback-label {
+      margin-right: 0.45rem;
+    }
+
     .board-header {
       gap: 0.4rem 1rem;
       padding-block: 0.6rem;
