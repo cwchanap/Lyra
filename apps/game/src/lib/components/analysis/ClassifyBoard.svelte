@@ -189,10 +189,12 @@
     {liveMessage}
   </p>
   <div class="board-layout">
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <section
       class="card-pool"
       class:drop-target={dragTargetId === "classify:unassigned"}
       aria-label="未分類卡片"
+      tabindex="0"
       data-analysis-drop-target={editable ? "classify:unassigned" : undefined}
     >
       <h3>待分類</h3>
@@ -270,7 +272,7 @@
             class="group"
             class:drop-target={dragTargetId === dropTarget}
             aria-labelledby={`group-${group.id}`}
-            data-analysis-drop-target={dropTarget}
+            data-analysis-drop-target={editable ? dropTarget : undefined}
           >
             <header>
               <h3 id={`group-${group.id}`}>{group.label}</h3>
@@ -400,6 +402,12 @@
     box-shadow: 0 0 0 2px var(--cyan-soft);
   }
 
+  .card-pool:focus-visible {
+    /* Inset so the panel's overflow clip cannot cut the keyboard cue. */
+    outline: 2px solid var(--cyan);
+    outline-offset: -2px;
+  }
+
   .card-pool h3,
   .group h3 {
     margin: 0;
@@ -434,6 +442,11 @@
   .dock-target {
     display: grid;
     min-width: 0;
+  }
+
+  .dock-target.drop-target {
+    /* The bounded .groups fallback scrollport clips outward shadows. */
+    box-shadow: inset 0 0 0 2px var(--cyan-soft);
   }
 
   .dock .assign {
@@ -559,11 +572,14 @@
       overflow-y: auto;
     }
 
-    /* The dock is pinned above the independently scrolling group details. */
+    /* The dock is pinned above the independently scrolling group details; if
+       the compressed column is shorter than the dock itself, this fallback
+       scrollport can still reach the dock's lower edge. */
     .groups {
       grid-template-rows: auto minmax(0, 1fr);
       min-height: 0;
-      overflow: hidden;
+      overflow-x: hidden;
+      overflow-y: auto;
     }
 
     .group-list {

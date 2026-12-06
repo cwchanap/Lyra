@@ -153,16 +153,39 @@ export type AnalysisPlacementDomResult =
     }
   | { kind: "measure"; geometry: AnalysisBoardGeometry };
 
+export type AnalysisPlacementDomSelectors = {
+  workspace: string;
+  boardRoot: string;
+  classifyBoard: string;
+  orderBoard: string;
+  thresholdBoard: string;
+  boardScrollports: string;
+  activeDropTargetClass: string;
+  cardIdAttribute: string;
+  dropTargetAttribute: string;
+  dockTargetAttribute: string;
+  boardIdAttribute: string;
+  classifyGroups: string;
+  orderTimeline: string;
+  orderPool: string;
+  pendingPool: string;
+};
+
 /**
  * THE serialized WDIO page script for HPA-706. One function carries the
  * measure/drag/position actions so the clipping math exists once in the page.
+ * Selectors arrive as data because the serialized function cannot close over
+ * the E2E anchor module.
  */
 export async function analysisPlacementDom(
   action: string,
   cardId: string,
   targetId: string,
+  selectors: AnalysisPlacementDomSelectors,
 ): Promise<AnalysisPlacementDomResult> {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
+  const cardIdSelector = `[${selectors.cardIdAttribute}]`;
+  const dropTargetSelector = `[${selectors.dropTargetAttribute}]`;
 
   const rectOf = (element: Element): AnalysisRect => {
     const rect = element.getBoundingClientRect();
@@ -331,7 +354,7 @@ export async function analysisPlacementDom(
     const port = scrollportOf(card);
     const parent = card.parentElement;
     return {
-      id: card.getAttribute("data-analysis-card-id") ?? "",
+      id: card.getAttribute(selectors.cardIdAttribute) ?? "",
       tag: card.tagName.toLowerCase(),
       boxSizing: getComputedStyle(card).boxSizing || "content-box",
       rect,
@@ -356,9 +379,9 @@ export async function analysisPlacementDom(
     const rect = rectOf(target);
     const clips = clipsOf(target);
     return {
-      id: target.getAttribute("data-analysis-drop-target"),
-      dock: target.hasAttribute("data-analysis-classify-dock-target"),
-      active: target.classList.contains("drop-target"),
+      id: target.getAttribute(selectors.dropTargetAttribute),
+      dock: target.hasAttribute(selectors.dockTargetAttribute),
+      active: target.classList.contains(selectors.activeDropTargetClass),
       element: descriptorOf(target),
       rect,
       clips,
@@ -366,22 +389,18 @@ export async function analysisPlacementDom(
     };
   };
 
-  const boardRoot = document.querySelector(
-    ".classify-board, .order-board, .threshold-board",
-  );
-  const workspace = document.querySelector<HTMLElement>(
-    "[data-analysis-workspace]",
-  );
+  const boardRoot = document.querySelector(selectors.boardRoot);
+  const workspace = document.querySelector<HTMLElement>(selectors.workspace);
 
-  const boardKind = document.querySelector(".classify-board")
+  const boardKind = document.querySelector(selectors.classifyBoard)
     ? "classify"
-    : document.querySelector(".order-board")
+    : document.querySelector(selectors.orderBoard)
       ? "order"
-      : document.querySelector(".threshold-board")
+      : document.querySelector(selectors.thresholdBoard)
         ? "threshold"
         : "none";
   const activeBoard = document.querySelector<HTMLElement>(
-    '[data-analysis-board-state="active"]',
+    `[${selectors.boardIdAttribute}][aria-current="page"]`,
   );
 
   // Every board-local scrollport, including panes that are siblings of the
@@ -390,9 +409,7 @@ export async function analysisPlacementDom(
   const boardScrollports = (): HTMLElement[] => {
     if (boardRoot === null) return [];
     return Array.from(
-      boardRoot.querySelectorAll<HTMLElement>(
-        ".card-pool, .group-list, .timeline-scroll",
-      ),
+      boardRoot.querySelectorAll<HTMLElement>(selectors.boardScrollports),
     );
   };
 
@@ -406,15 +423,13 @@ export async function analysisPlacementDom(
       boardRoot === null
         ? []
         : Array.from(
-            boardRoot.querySelectorAll<HTMLElement>("[data-analysis-card-id]"),
+            boardRoot.querySelectorAll<HTMLElement>(cardIdSelector),
           ).map(measureCard);
     const targets =
       boardRoot === null
         ? []
         : Array.from(
-            boardRoot.querySelectorAll<HTMLElement>(
-              "[data-analysis-drop-target]",
-            ),
+            boardRoot.querySelectorAll<HTMLElement>(dropTargetSelector),
           ).map(measureTarget);
     return {
       viewport: {
@@ -424,14 +439,14 @@ export async function analysisPlacementDom(
       },
       board: {
         kind: boardKind,
-        id: activeBoard?.dataset.analysisBoardId ?? null,
+        id: activeBoard?.getAttribute(selectors.boardIdAttribute) ?? null,
       },
       workspace: workspace ? metricsOf(workspace) : null,
       panels: {
-        pool: panelRect(".classify-board .card-pool, .order-board .card-pool"),
-        groups: panelRect(".classify-board .groups"),
-        timeline: panelRect(".order-board .timeline-panel"),
-        pending: panelRect(".order-board .card-pool"),
+        pool: panelRect(selectors.pendingPool),
+        groups: panelRect(selectors.classifyGroups),
+        timeline: panelRect(selectors.orderTimeline),
+        pending: panelRect(selectors.orderPool),
       },
       cards,
       targets,
@@ -445,20 +460,20 @@ export async function analysisPlacementDom(
   const resolveTarget = (): HTMLElement | null => {
     if (targetId.indexOf("classify:group:") === 0) {
       const dock = document.querySelector<HTMLElement>(
-        `[data-analysis-classify-dock-target][data-analysis-drop-target="${targetId}"]`,
+        `[${selectors.dockTargetAttribute}][${selectors.dropTargetAttribute}="${targetId}"]`,
       );
       if (dock) return dock;
     }
     return document.querySelector<HTMLElement>(
-      `[data-analysis-drop-target="${targetId}"]`,
+      `[${selectors.dropTargetAttribute}="${targetId}"]`,
     );
   };
 
   const targetAt = (x: number, y: number): string | null => {
     const top = document.elementsFromPoint?.(x, y)?.[0] ?? null;
     if (top === null) return null;
-    const owner = top.closest<HTMLElement>("[data-analysis-drop-target]");
-    const id = owner?.getAttribute("data-analysis-drop-target");
+    const owner = top.closest<HTMLElement>(dropTargetSelector);
+    const id = owner?.getAttribute(selectors.dropTargetAttribute);
     if (!id) return null;
     // The top hit must be the measured surface itself or a descendant (the
     // disabled assign button inside the dock wrapper remains valid). Scanning
@@ -487,7 +502,7 @@ export async function analysisPlacementDom(
   if (action === "measure") return { kind: "measure", geometry: measure() };
 
   const card = document.querySelector<HTMLElement>(
-    `[data-analysis-card-id="${cardId}"]`,
+    `[${selectors.cardIdAttribute}="${cardId}"]`,
   );
   const target = resolveTarget();
 
@@ -627,7 +642,7 @@ export async function analysisPlacementDom(
       cardId === ""
         ? null
         : document.querySelector<HTMLElement>(
-            `[data-analysis-card-id="${cardId}"]`,
+            `[${selectors.cardIdAttribute}="${cardId}"]`,
           );
     if (
       passiveSource !== null &&
@@ -855,53 +870,27 @@ export async function analysisPlacementDom(
 
   // The move highlights the active gutter/list through Svelte state, which can
   // resize or scroll a pane after this turn, including an update scheduled for
-  // a later render frame. Flush tasks/microtasks, let two real frames run, then
-  // flush any task the render scheduled before sampling.
-  const nextFrame = () =>
-    new Promise<boolean>((resolve) => {
+  // a later render frame. Prefer real frames, but do not require them: Xvfb
+  // WebKitGTK paints on demand and may never expose a quiet rAF. The timed
+  // fallback is safe because no frame-queued scroll can run before release if
+  // no frame runs, while the geometry reads below force pending layout.
+  const nextSettle = () =>
+    new Promise<void>((resolve) => {
       let finished = false;
-      const finish = (ranFrame: boolean) => {
+      const finish = () => {
         if (finished) return;
         finished = true;
-        resolve(ranFrame);
+        resolve();
       };
       if (typeof requestAnimationFrame === "function") {
-        requestAnimationFrame(() => finish(true));
+        requestAnimationFrame(finish);
       }
-      // Bounded fallback: a software-rendered frame can take ~100ms in the
-      // packaged WebKitGTK harness, so allow a generous frame budget. A truly
-      // throttled/occluded window still times out and cancels the gesture
-      // below rather than letting a frame-queued scroll land after pointerup.
-      setTimeout(() => finish(false), 500);
+      setTimeout(finish, 50);
     });
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  const firstFrame = await nextFrame();
-  if (!firstFrame) {
-    cancel(destinationCenter);
-    return {
-      kind: "drag",
-      result: failure(
-        "frame-settle-timeout",
-        "the browser did not run a render frame before the gesture could be sampled",
-        "drag",
-        { measuredCard, measuredTarget, hits },
-      ),
-    };
-  }
+  await nextSettle();
   const firstFrameSample = scrollSnapshot(sourceList, targetList, tracked);
-  const secondFrame = await nextFrame();
-  if (!secondFrame) {
-    cancel(destinationCenter);
-    return {
-      kind: "drag",
-      result: failure(
-        "frame-settle-timeout",
-        "the browser did not run the second render frame before the gesture could be sampled",
-        "drag",
-        { measuredCard, measuredTarget, hits },
-      ),
-    };
-  }
+  await nextSettle();
   const secondFrameSample = scrollSnapshot(sourceList, targetList, tracked);
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
 

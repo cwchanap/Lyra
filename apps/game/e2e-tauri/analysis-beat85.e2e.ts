@@ -1129,13 +1129,9 @@ describe("packaged Analysis Beat 8.5 journey", () => {
     // Completed read-only Order board: select it from the rail and prove the
     // read-only <article> cards stay horizontally contained. The editable
     // drags only exercise editable article state.
-    await browser.execute(() => {
-      document
-        .querySelector<HTMLButtonElement>(
-          '[data-analysis-board-id="local_event_sequence"]',
-        )
-        ?.click();
-    });
+    await browser.execute((selector: string) => {
+      document.querySelector<HTMLButtonElement>(selector)?.click();
+    }, anchors.analysisBoardButtonSelector("local_event_sequence"));
     const readOnlyState = await waitForAnalysisBoard(
       ANALYSIS_SCENE_ID,
       "local_event_sequence",
@@ -1184,13 +1180,9 @@ describe("packaged Analysis Beat 8.5 journey", () => {
     if (compactRestoreError !== undefined) throw compactRestoreError;
 
     // Restore the threshold board for the rest of the step.
-    await browser.execute(() => {
-      document
-        .querySelector<HTMLButtonElement>(
-          '[data-analysis-board-id="narrow_request_basis"]',
-        )
-        ?.click();
-    });
+    await browser.execute((selector: string) => {
+      document.querySelector<HTMLButtonElement>(selector)?.click();
+    }, anchors.analysisBoardButtonSelector("narrow_request_basis"));
     state = await waitForAnalysisBoard(
       ANALYSIS_SCENE_ID,
       "narrow_request_basis",
