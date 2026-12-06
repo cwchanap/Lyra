@@ -57,17 +57,17 @@ Smoke builds the packaged e2e binary and tests partial Analysis draft save/Conti
 ### Verification record (2026-12-06)
 
 - Local production-journey `7649e647` at `610843c3` passed 13/13 (pre-wave).
-- Local production-journey `67ab98c5` at `2b9e883c` reached 12/13. The fresh-title autofocus test failed; no title/focus production code differs from `main` on this branch, and the same test passed in `7649e647`. The requester has not yet accepted or waived it as unrelated.
-- No full-journey run exists on the current head `fd19dbf`; GitHub PR CI for that head is smoke only. The manual **E2E Full** workflow is the remaining gate. Its pinned revision, run URL and outcome live on PR #143; a dispatch is not a pass.
-- Packaged evidence covers editable classify/order placement at measured 800×600 and read-only Order containment at the wide viewport. The read-only 800×600 containment probe and the semantic `data-analysis-drop-target="order:end"` uniqueness check are in source since `954a69f5`, but were added after `67ab98c5`, so no packaged run has executed them yet. The E2E Full run for this revision is their first packaged execution.
+- Local production-journey `67ab98c5` at `2b9e883c` reached 12/13. The fresh-title autofocus test failed there; no title/focus production code differs from `main` on this branch, and the same test passed in `7649e647`. The hosted run below also passed it, so this PR does not rely on a waiver; the intermittent failure remains out of HPA-706 scope.
+- Hosted **E2E Full** run [`47687399543`](https://github.com/cwchanap/Lyra/actions/runs/47687399543) at `45b6a29` (docs-only tip over the final code head `fd19dbf`) passed all steps in 1h02m: unopted suites, gameplay with scoped trusted input, and the production journey. The workflow retained the `tauri-e2e-full` artifacts for 7 days.
+- Packaged evidence covers editable classify/order placement at measured 800×600 (25 analysis PNG+JSON pairs; exact `800×600`, `workspace.scrollHeight == clientHeight`) and read-only Order containment at the wide viewport. The run also executed the read-only 800×600 containment probe and the semantic `data-analysis-drop-target="order:end"` uniqueness check added in `954a69f5`. Visual checks of `people_board` empty/feedback-hint, `route_board` populated, board 2 populated and the representative 1280×720 classify capture passed.
 - Local run artifacts remain under `apps/game/e2e-artifacts/save-e2e/runs/<run-id>/` (gitignored); hosted screenshot/geometry artifacts are attached to the E2E Full run.
 
 ## Done when
 
-- [ ] All eight case boards pass the shared visibility/no-scroll placement check at measured 800×600, including 9-card/4-group people_board and 6-card route_board; largest cards are fully reachable.
-- [ ] Existing keyboard behavior, focus/scroll geometry, correctness, save/Continue and wide geometry regressions pass; no unverified native input claimed as proof.
-- [ ] MCP agent has checked packaged E2E results and visual parity at 800×600 and representative 1280×720, against the revised design; one platform is sufficient.
-- [ ] One PR contains the design, implementation, tests and verification summary; no unrelated art/audio/story/engine work.
+- [x] All eight case boards pass the shared visibility/no-scroll placement check at measured 800×600, including 9-card/4-group people_board and 6-card route_board; largest cards are fully reachable.
+- [x] Existing keyboard behavior, focus/scroll geometry, correctness, save/Continue and wide geometry regressions pass; no unverified native input claimed as proof.
+- [x] MCP agent has checked packaged E2E results and visual parity at 800×600 and representative 1280×720, against the revised design; one platform is sufficient.
+- [x] One PR contains the design, implementation, tests and verification summary; no unrelated art/audio/story/engine work.
 
 ## Planning limitations
 
