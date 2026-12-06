@@ -657,7 +657,6 @@
               class="feedback rejected"
               role="status"
               tabindex="0"
-              aria-label="比對結果"
               data-analysis-focus-key="feedback"
             >
               <span class="feedback-label">REJECTED</span>
@@ -667,7 +666,7 @@
 
           {#if mutationError}
             <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-            <p class="feedback" role="alert" tabindex="0" aria-label="操作錯誤">
+            <p class="feedback" role="alert" tabindex="0">
               {mutationError}
             </p>
           {/if}

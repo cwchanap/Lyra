@@ -11,6 +11,30 @@ import {
  * mirrored Node helper.
  */
 
+const DOM_SELECTORS = {
+  workspace: "[data-analysis-workspace]",
+  boardRoot: ".classify-board, .order-board, .threshold-board",
+  classifyBoard: ".classify-board",
+  orderBoard: ".order-board",
+  thresholdBoard: ".threshold-board",
+  boardScrollports: ".card-pool, .group-list, .timeline-scroll",
+  activeDropTargetClass: "drop-target",
+  cardIdAttribute: "data-analysis-card-id",
+  dropTargetAttribute: "data-analysis-drop-target",
+  dockTargetAttribute: "data-analysis-classify-dock-target",
+  boardIdAttribute: "data-analysis-board-id",
+  classifyGroups: ".classify-board .groups",
+  orderTimeline: ".order-board .timeline-panel",
+  orderPool: ".order-board .card-pool",
+  pendingPool: ".classify-board .card-pool, .order-board .card-pool",
+} as const;
+
+const runAnalysisPlacementDom = (
+  action: string,
+  cardId: string,
+  targetId: string,
+) => analysisPlacementDom(action, cardId, targetId, DOM_SELECTORS);
+
 const RECTS = new WeakMap<Element, Partial<DOMRect>>();
 const SCROLLED: Element[] = [];
 const ZERO_RECT = {
@@ -184,7 +208,11 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
     card.addEventListener("pointermove", () => events.push("move"));
     card.addEventListener("pointerup", () => events.push("up"));
 
-    const result = await analysisPlacementDom("drag", "event_1", "order:end");
+    const result = await runAnalysisPlacementDom(
+      "drag",
+      "event_1",
+      "order:end",
+    );
 
     expect(result.kind).toBe("drag");
     if (result.kind !== "drag") return;
@@ -210,7 +238,11 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
       target.classList.add("drop-target");
     });
 
-    const result = await analysisPlacementDom("drag", "event_1", "order:end");
+    const result = await runAnalysisPlacementDom(
+      "drag",
+      "event_1",
+      "order:end",
+    );
 
     expect(result.kind).toBe("drag");
     if (result.kind !== "drag") return;
@@ -232,7 +264,11 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
       return [];
     });
 
-    const result = await analysisPlacementDom("drag", "event_1", "order:end");
+    const result = await runAnalysisPlacementDom(
+      "drag",
+      "event_1",
+      "order:end",
+    );
 
     const failure = expectDragFailure(result);
     expect(failure.stage).toBe("source-not-contained");
@@ -299,7 +335,7 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
       return [];
     });
 
-    const result = await analysisPlacementDom(
+    const result = await runAnalysisPlacementDom(
       "drag",
       "card_1",
       "classify:group:g1",
@@ -373,7 +409,11 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
       return [];
     });
 
-    const result = await analysisPlacementDom("drag", "event_1", "order:end");
+    const result = await runAnalysisPlacementDom(
+      "drag",
+      "event_1",
+      "order:end",
+    );
 
     expect(result.kind).toBe("drag");
     if (result.kind !== "drag") return;
@@ -428,7 +468,7 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
       dispatched = true;
     });
 
-    const result = await analysisPlacementDom(
+    const result = await runAnalysisPlacementDom(
       "drag",
       "card_1",
       "classify:group:g1",
@@ -509,7 +549,7 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
       return [];
     });
 
-    const result = await analysisPlacementDom(
+    const result = await runAnalysisPlacementDom(
       "drag",
       "event_2",
       "order:before:event_3",
@@ -587,7 +627,7 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
     setRect(target, { left: 110, top: 350, width: 280, height: 32 });
     setRect(card, { left: 110, top: 370, width: 280, height: 80 });
 
-    const result = await analysisPlacementDom(
+    const result = await runAnalysisPlacementDom(
       "position",
       "event_3",
       "order:before:event_3",
@@ -617,7 +657,11 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
       stubHitTest(() => []);
     });
 
-    const result = await analysisPlacementDom("drag", "event_1", "order:end");
+    const result = await runAnalysisPlacementDom(
+      "drag",
+      "event_1",
+      "order:end",
+    );
 
     expect(postRelease).toBe(true);
     expect(result.kind).toBe("drag");
@@ -676,7 +720,11 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
       pointerCancels += 1;
     });
 
-    const result = await analysisPlacementDom("drag", "event_1", "order:end");
+    const result = await runAnalysisPlacementDom(
+      "drag",
+      "event_1",
+      "order:end",
+    );
 
     const failure = expectDragFailure(result);
     expect(failure.stage).toBe("gesture-scroll");
@@ -729,7 +777,11 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
       return [];
     });
 
-    const result = await analysisPlacementDom("drag", "event_1", "order:end");
+    const result = await runAnalysisPlacementDom(
+      "drag",
+      "event_1",
+      "order:end",
+    );
 
     const failure = expectDragFailure(result);
     expect(failure.stage).toBe("gesture-scroll");
@@ -824,7 +876,7 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
       pointerCancels += 1;
     });
 
-    const result = await analysisPlacementDom(
+    const result = await runAnalysisPlacementDom(
       "drag",
       "card_1",
       "classify:group:g1",
@@ -859,7 +911,11 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
       pointerUps += 1;
     });
 
-    const result = await analysisPlacementDom("drag", "event_1", "order:end");
+    const result = await runAnalysisPlacementDom(
+      "drag",
+      "event_1",
+      "order:end",
+    );
 
     const failure = expectDragFailure(result);
     expect(failure.stage).toBe("target-hit");
@@ -907,7 +963,11 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
       pointerCancels += 1;
     });
 
-    const result = await analysisPlacementDom("drag", "event_1", "order:end");
+    const result = await runAnalysisPlacementDom(
+      "drag",
+      "event_1",
+      "order:end",
+    );
 
     const failure = expectDragFailure(result);
     expect(failure.stage).toBe("target-hit-after-move");
@@ -945,7 +1005,11 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
       return [];
     });
 
-    const result = await analysisPlacementDom("drag", "event_1", "order:end");
+    const result = await runAnalysisPlacementDom(
+      "drag",
+      "event_1",
+      "order:end",
+    );
 
     expect(result.kind).toBe("drag");
     if (result.kind !== "drag") return;
@@ -956,7 +1020,29 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
     });
   });
 
-  it("cancels the gesture when a required render frame never runs", async () => {
+  it("identifies the displayed completed board by aria-current", async () => {
+    document.body.innerHTML = `
+      <button
+        data-analysis-board-id="local_event_sequence"
+        data-analysis-board-state="completed"
+        aria-current="page"
+      >本機事件順序</button>
+      <div data-analysis-workspace>
+        <div class="order-board"></div>
+      </div>
+    `;
+
+    const result = await runAnalysisPlacementDom("measure", "", "");
+
+    expect(result.kind).toBe("measure");
+    if (result.kind !== "measure") return;
+    expect(result.geometry.board).toEqual({
+      kind: "order",
+      id: "local_event_sequence",
+    });
+  });
+
+  it("settles on the timer fallback when render frames are throttled", async () => {
     const { card, target } = mountOrderBoard();
     const cardCenter = { x: 250, y: 180 };
     const targetCenter = { x: 600, y: 316 };
@@ -974,16 +1060,26 @@ describe("analysisPlacementDom — the actual serialized WDIO page script", () =
       pointerCancels += 1;
     });
     const originalFrame = globalThis.requestAnimationFrame;
-    // A throttled/occluded window never runs the frame callback; the bounded
-    // wait must cancel rather than let a frame-queued scroll land after up.
+    // Xvfb WebKitGTK paints on demand and can throttle an otherwise quiet rAF.
+    // That must not fail the gesture: without a frame, no frame-queued scroll
+    // can run before the synchronous pre-release measurements and pointerup.
     globalThis.requestAnimationFrame = () => 0;
     try {
-      const result = await analysisPlacementDom("drag", "event_1", "order:end");
+      const result = await runAnalysisPlacementDom(
+        "drag",
+        "event_1",
+        "order:end",
+      );
 
-      const failure = expectDragFailure(result);
-      expect(failure.stage).toBe("frame-settle-timeout");
-      expect(pointerUps).toBe(0);
-      expect(pointerCancels).toBe(1);
+      expect(result.kind).toBe("drag");
+      if (result.kind !== "drag") return;
+      expect(result.result).toEqual({
+        ok: true,
+        targetHeight: { idle: 32, active: 32 },
+        targetActive: false,
+      });
+      expect(pointerUps).toBe(1);
+      expect(pointerCancels).toBe(0);
     } finally {
       globalThis.requestAnimationFrame = originalFrame;
     }

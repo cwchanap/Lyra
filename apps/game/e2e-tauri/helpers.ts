@@ -1347,6 +1347,7 @@ export async function dragAnalysisCardSynthetic(
       "drag" as const,
       cardId,
       targetId,
+      anchors.analysis,
     );
   } catch (error) {
     throw new Error(
@@ -1387,6 +1388,7 @@ export async function positionAnalysisDropTarget(
     "position" as const,
     sourceCardId,
     targetId,
+    anchors.analysis,
   );
   if (result.kind !== "position") {
     throw new Error(`analysis position returned ${result.kind}`);
@@ -1418,6 +1420,7 @@ export async function measureAnalysisBoard(): Promise<AnalysisBoardGeometry> {
     "measure",
     "",
     "",
+    anchors.analysis,
   );
   if (result.kind !== "measure") {
     throw new Error("analysis geometry probe returned the wrong action");
@@ -1444,7 +1447,7 @@ export async function waitForAnalysisBoardGeometry(
 }
 
 /**
- * Draft writes keep an Order row mounted but transiently remove its semantic
+ * Draft writes keep a placement row mounted but transiently remove its semantic
  * drop target. Backend state can settle before the WebView clears that lock,
  * so every placement/position action waits for the target to be exposed again.
  */
@@ -1455,6 +1458,23 @@ export async function waitForAnalysisDropTarget(
   return waitForAnalysisBoardGeometry(
     (geometry) => geometry.targets.some((target) => target.id === targetId),
     `analysis drop target ${targetId} did not become measurable`,
+    timeout,
+  );
+}
+
+/**
+ * Backend state can settle while the WebView is still hiding the mutable dock
+ * for a draft write. Count the exposed dock targets, not just their mounted
+ * wrappers, before measuring or dragging again.
+ */
+export async function waitForClassifyDockTargets(
+  expectedCount: number,
+  timeout = 30000,
+): Promise<AnalysisBoardGeometry> {
+  return waitForAnalysisBoardGeometry(
+    (geometry) =>
+      geometry.targets.filter((target) => target.dock).length === expectedCount,
+    `classify dock did not expose ${expectedCount} drop targets`,
     timeout,
   );
 }
@@ -1500,13 +1520,15 @@ export async function captureAnalysisBoardBaseline(
 export async function scrollAnalysisBoardPool(
   edge: "top" | "bottom",
 ): Promise<void> {
-  await browser.execute((selectedEdge: string) => {
-    const pool = document.querySelector<HTMLElement>(
-      ".classify-board .card-pool, .order-board .card-pool",
-    );
-    if (!pool) return;
-    pool.scrollTop = selectedEdge === "top" ? 0 : pool.scrollHeight;
-  }, edge);
+  await browser.execute(
+    (selectedEdge: string, poolSelector: string) => {
+      const pool = document.querySelector<HTMLElement>(poolSelector);
+      if (!pool) return;
+      pool.scrollTop = selectedEdge === "top" ? 0 : pool.scrollHeight;
+    },
+    edge,
+    anchors.analysis.pendingPool,
+  );
 }
 
 async function writeAnalysisDragFailureArtifact(
