@@ -841,7 +841,7 @@ describe("AnalysisWorkbench", () => {
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith(actionToken(state));
   });
 
-  it("keeps the bounded footer message areas reachable by Tab and labeled", async () => {
+  it("keeps the bounded footer message areas reachable by Tab", async () => {
     const state = analysisState({
       mode: analysisModeWith({
         feedback: { state: "incorrect", message: "這組資料仍有矛盾。" },
@@ -854,7 +854,7 @@ describe("AnalysisWorkbench", () => {
     const footer = screen.getByRole("contentinfo", { name: "分析操作" });
     const feedback = within(footer).getByRole("status");
     expect(feedback).toHaveAttribute("tabindex", "0");
-    expect(feedback).toHaveAttribute("aria-label", "比對結果");
+    expect(feedback).not.toHaveAttribute("aria-label");
 
     await user.click(screen.getByRole("button", { name: "顯示提示" }));
     // toggleHint restores focus to the toggle after a tick; let it settle
@@ -892,7 +892,7 @@ describe("AnalysisWorkbench", () => {
     expect(await fireEvent.keyDown(hint, { key: "ArrowDown" })).toBe(true);
   });
 
-  it("keeps the mutation error alert reachable by Tab and labeled", async () => {
+  it("keeps the mutation error alert reachable by Tab", async () => {
     const state = analysisState();
     const onUpdateDraft = vi.fn().mockRejectedValue(new Error("IPC failure"));
     renderWorkbench(state, { onUpdateDraft });
@@ -901,7 +901,7 @@ describe("AnalysisWorkbench", () => {
     const alert = screen.getByRole("alert");
     expect(alert).toHaveClass("feedback");
     expect(alert).toHaveAttribute("tabindex", "0");
-    expect(alert).toHaveAttribute("aria-label", "操作錯誤");
+    expect(alert).not.toHaveAttribute("aria-label");
 
     const workspace = screen.getByRole("region", { name: "分析板" });
     within(workspace)

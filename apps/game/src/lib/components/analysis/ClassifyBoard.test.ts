@@ -501,6 +501,35 @@ describe("ClassifyBoard", () => {
     expect(groupListRule).toContain("align-content: start;");
   });
 
+  it("keeps a fallback scrollport for a compressed groups column and an inset dock cue", () => {
+    const source = readFileSync(
+      resolve(import.meta.dirname!, "ClassifyBoard.svelte"),
+      "utf8",
+    );
+    const groupsRule = source.match(
+      /@media \(min-width: 721px\) \{[\s\S]*?\.groups\s*\{([\s\S]*?)\}/,
+    )?.[1];
+    expect(groupsRule).toBeDefined();
+    expect(groupsRule).toContain("overflow-y: auto;");
+    expect(source).toMatch(
+      /\.dock-target\.drop-target \{\s*[\s\S]*?box-shadow: inset 0 0 0 2px var\(--cyan-soft\);/,
+    );
+  });
+
+  it("makes the bounded pending pool its own named keyboard scroll stop", () => {
+    const { container } = renderBoard(boardWith({}, { readOnly: true }));
+    const pool = screen.getByRole("region", { name: "未分類卡片" });
+    expect(pool).toHaveAttribute("tabindex", "0");
+    expect(pool).toBe(container.querySelector(".card-pool"));
+    const source = readFileSync(
+      resolve(import.meta.dirname!, "ClassifyBoard.svelte"),
+      "utf8",
+    );
+    expect(source).toMatch(
+      /\.card-pool:focus-visible \{\s*[\s\S]*?outline: 2px solid var\(--cyan\);\s*outline-offset: -2px;/,
+    );
+  });
+
   it("makes the bounded group list its own named keyboard scroll stop", () => {
     const { container } = renderBoard(boardWith());
     const groupList = screen.getByRole("region", {
@@ -638,6 +667,11 @@ describe("ClassifyBoard", () => {
         '[data-analysis-classify-dock-target][data-analysis-drop-target="classify:group:miyake_small_lies"]',
       ),
     ).toBeNull();
+    expect(
+      container.querySelector(
+        '.group[data-analysis-drop-target="classify:group:miyake_small_lies"]',
+      ),
+    ).toBeNull();
     expect(screen.getAllByRole("button", { name: /^放入「/ })).toHaveLength(
       fixtureBoard.groups.length,
     );
@@ -650,6 +684,11 @@ describe("ClassifyBoard", () => {
       "data-analysis-drop-target",
       "classify:group:miyake_small_lies",
     );
+    expect(
+      container.querySelector(
+        '.group[data-analysis-drop-target="classify:group:miyake_small_lies"]',
+      ),
+    ).not.toBeNull();
   });
 
   it("resolves a disabled dock button up to its wrapper before selection", async () => {

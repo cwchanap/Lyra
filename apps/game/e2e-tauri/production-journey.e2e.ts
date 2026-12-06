@@ -45,6 +45,7 @@ import {
   startFromMenu,
   waitForAnalysisDropTarget,
   waitForButton,
+  waitForClassifyDockTargets,
   waitForNoDialog,
   waitForPackagedGameState,
 } from "./helpers";
@@ -2616,7 +2617,7 @@ type CompactAnalysisFooterGeometry = {
  * boxes still expose their full authored text (internal scroll, no truncation).
  */
 async function probeCompactAnalysisFooter(): Promise<CompactAnalysisFooterGeometry> {
-  return browser.execute(() => {
+  return browser.execute((selectors: typeof anchors.analysis) => {
     const rectOf = (element: Element) => {
       const rect = element.getBoundingClientRect();
       return {
@@ -2650,23 +2651,21 @@ async function probeCompactAnalysisFooter(): Promise<CompactAnalysisFooterGeomet
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
-    const workspace = document.querySelector<HTMLElement>(
-      "[data-analysis-workspace]",
-    );
+    const workspace = document.querySelector<HTMLElement>(selectors.workspace);
     return {
       viewport: { width: window.innerWidth, height: window.innerHeight },
-      feedback: messageArea(".workbench-footer .feedback.rejected"),
-      hint: messageArea(".workbench-footer .board-hint"),
-      footer: elementRect(".workbench-footer"),
-      dock: elementRect(".classify-board .dock"),
-      pool: elementRect(".classify-board .card-pool"),
-      groupList: elementRect(".classify-board .group-list"),
+      feedback: messageArea(selectors.feedback),
+      hint: messageArea(selectors.hint),
+      footer: elementRect(selectors.footer),
+      dock: elementRect(selectors.classifyDock),
+      pool: elementRect(selectors.classifyPool),
+      groupList: elementRect(selectors.classifyGroupList),
       activeFocus:
         active === null
           ? null
           : {
               ...rectOf(active),
-              focusKey: active.getAttribute("data-analysis-focus-key"),
+              focusKey: active.getAttribute(selectors.focusKeyAttribute),
               focusVisible: active.matches(":focus-visible"),
               outlineStyle: getComputedStyle(active).outlineStyle,
               outlineWidth: getComputedStyle(active).outlineWidth,
@@ -2683,7 +2682,7 @@ async function probeCompactAnalysisFooter(): Promise<CompactAnalysisFooterGeomet
               scrollWidth: workspace.scrollWidth,
             },
     };
-  });
+  }, anchors.analysis);
 }
 
 function expectRectInsideViewport(
@@ -2781,13 +2780,17 @@ async function assertMovedOrderCardFocus(
   const focusKey = `card:${cardId}`;
   await browser.waitUntil(
     async () =>
-      browser.execute((key: string) => {
-        const active = document.activeElement;
-        return (
-          active instanceof HTMLElement &&
-          active.getAttribute("data-analysis-focus-key") === key
-        );
-      }, focusKey),
+      browser.execute(
+        (key: string, attribute: string) => {
+          const active = document.activeElement;
+          return (
+            active instanceof HTMLElement &&
+            active.getAttribute(attribute) === key
+          );
+        },
+        focusKey,
+        anchors.analysis.focusKeyAttribute,
+      ),
     {
       timeout: 10000,
       interval: 100,
@@ -2873,7 +2876,7 @@ async function runPeopleBoardAcceptance(
     }
   }
 
-  const populated = await measureAnalysisBoard();
+  const populated = await waitForClassifyDockTargets(expectedDockCount);
   assertCompactAnalysisGeometry(populated, "people_board populated");
   assertClassifyDockTargets(
     populated,
@@ -2942,9 +2945,9 @@ async function runPeopleBoardAcceptance(
   await browser.waitUntil(
     async () =>
       browser.execute(
-        () =>
-          document.activeElement?.getAttribute("data-analysis-focus-key") ===
-          "feedback",
+        (attribute: string) =>
+          document.activeElement?.getAttribute(attribute) === "feedback",
+        anchors.analysis.focusKeyAttribute,
       ),
     {
       timeout: 10000,
@@ -2968,14 +2971,14 @@ async function runPeopleBoardAcceptance(
   await clickButton("顯示提示");
   await browser.waitUntil(
     async () =>
-      browser.execute(() => {
-        const hint = document.querySelector(".workbench-footer .board-hint");
+      browser.execute((selectors: typeof anchors.analysis) => {
+        const hint = document.querySelector(selectors.hint);
         return (
           hint !== null &&
-          document.activeElement?.getAttribute("data-analysis-focus-key") ===
+          document.activeElement?.getAttribute(selectors.focusKeyAttribute) ===
             "hint"
         );
-      }),
+      }, anchors.analysis),
     {
       timeout: 10000,
       interval: 100,
@@ -3017,11 +3020,11 @@ async function runPeopleBoardAcceptance(
   expect(feedback.scrollHeight).toBeGreaterThanOrEqual(feedback.clientHeight);
   expect(hint.scrollHeight).toBeGreaterThanOrEqual(hint.clientHeight);
   await assertMessageAreaScrollReachable(
-    ".workbench-footer .feedback.rejected",
+    anchors.analysis.feedback,
     "people_board feedback",
   );
   await assertMessageAreaScrollReachable(
-    ".workbench-footer .board-hint",
+    anchors.analysis.hint,
     "people_board hint",
   );
   const dock = expectRectInsideViewport(
@@ -3106,6 +3109,9 @@ async function analysisStep(state: GameStateView): Promise<void> {
     draftState: string,
   ): Promise<AnalysisBoardGeometry> => {
     const name = `analysis-${scene.id}-${board.id}-${draftState}`;
+    if (board.kind === "classify") {
+      await waitForClassifyDockTargets(board.groups.length);
+    }
     const geometry = await captureAnalysisBoardBaseline(
       name,
       ANALYSIS_COMPACT_ARTIFACT_DIR,
@@ -3152,7 +3158,7 @@ async function analysisStep(state: GameStateView): Promise<void> {
       throw new Error(`${board.id} is not an editable classify board`);
     }
     assertClassifyDockTargets(
-      await measureAnalysisBoard(),
+      await waitForClassifyDockTargets(board.groups.length),
       `${board.id} first draft`,
       board.groups.length,
     );
@@ -3283,9 +3289,11 @@ async function analysisStep(state: GameStateView): Promise<void> {
  *
  * HPA-706: the analysis scenes run at the measured 800x600 minimum viewport
  * (the packaged default/minimum window), while every other segment keeps the
- * ordinary Case File viewport. Resizing happens once on entering analysis and
- * once on leaving it — never per card or during a gesture — and a finally path
- * restores the journey viewport even when the baseline gate fails.
+ * ordinary Case File viewport. Resizing happens on entering and leaving each
+ * continuous analysis segment — never per card or during a gesture. Submitting
+ * one board can pass through dialogue before the next board, so a multi-board
+ * scene may resize more than once; a finally path restores the journey
+ * viewport even when the baseline gate fails.
  */
 const ORGANIC_ROUTE_CAP = 400;
 
