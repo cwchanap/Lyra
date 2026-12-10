@@ -115,7 +115,14 @@ function readPointer(
     );
     return null;
   }
-  const out = outs[0] as { path?: unknown; md5?: unknown; nfiles?: unknown };
+  const rawOut: unknown = outs[0];
+  if (rawOut === null || typeof rawOut !== "object" || Array.isArray(rawOut)) {
+    problems.push(
+      `Invalid DVC pointer ${target.pointer}: outs[0] must be an object for directory ${target.out}, got ${JSON.stringify(rawOut)}.`,
+    );
+    return null;
+  }
+  const out = rawOut as { path?: unknown; md5?: unknown; nfiles?: unknown };
   const expectedPath = target.out.split("/").at(-1);
   if (out.path !== expectedPath) {
     problems.push(
@@ -289,6 +296,18 @@ function checkManifest(
     );
   }
 
+  // The output root itself (and each ancestor below the repo root) must be
+  // a real directory: if `static/assets/audio` or `static/assets` is a
+  // symlink, files beneath it would pass the per-segment walk while living
+  // outside the expected tree.
+  const symlinkPrefix = symlinkedOutputPrefix(repoRoot, target.out);
+  if (symlinkPrefix !== null) {
+    problems.push(
+      `Output path ${symlinkPrefix} for ${target.out} is a symlink. Replace it with the real directory (via \`dvc checkout ${target.pointer}\`) so tracked files live under ${target.out}.`,
+    );
+    return;
+  }
+
   const missing: string[] = [];
   const bad: string[] = [];
   for (const relpath of relpaths) {
@@ -321,6 +340,33 @@ function isSafeRelpath(path: string): boolean {
   return path
     .split("/")
     .every((seg) => seg !== "" && seg !== "." && seg !== "..");
+}
+
+/**
+ * Returns the repo-relative prefix (below repoRoot, down to and including
+ * the output root) that is a symlink, or null when the chain is real
+ * directories (or breaks off missing, which the per-file walk reports).
+ * Ancestors above repoRoot are deliberately unchecked: legitimate repo
+ * locations (e.g. macOS temp dirs) may sit under symlinked parents.
+ */
+function symlinkedOutputPrefix(
+  repoRoot: string,
+  outRel: string,
+): string | null {
+  let current = repoRoot;
+  const walked: string[] = [];
+  for (const segment of outRel.split("/")) {
+    current = join(current, segment);
+    walked.push(segment);
+    let stat;
+    try {
+      stat = lstatSync(current);
+    } catch {
+      return null;
+    }
+    if (stat.isSymbolicLink()) return walked.join("/");
+  }
+  return null;
 }
 
 /** Walk each segment so a symlinked intermediate directory cannot smuggle a path in. */
