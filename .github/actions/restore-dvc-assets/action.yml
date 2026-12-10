@@ -84,9 +84,11 @@ runs:
         fi
         restored=false
         if dvc checkout $targets; then
-          status_json=$(dvc status --json $targets 2>/dev/null || true)
-          if [ "$status_json" = "{}" ]; then
-            restored=true
+          # Clean iff the status command succeeded AND printed exactly {}.
+          if status_json=$(dvc status --json $targets 2>/dev/null); then
+            if [ "$status_json" = "{}" ]; then
+              restored=true
+            fi
           fi
         fi
         echo "restored=$restored" >> "$GITHUB_OUTPUT"
