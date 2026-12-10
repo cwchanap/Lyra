@@ -63,11 +63,16 @@ Estimate that run like any other.
 In the Remote Control session on the owner's checkout:
 
 1. Check out the PR branch and `bun install`.
-2. Hydrate the voice media before any dry-run (mandatory; see "Binary
-   assets (DVC)" in `CLAUDE.md` — `requirements-dvc.txt`, `.dvc/config`, and
-   the pointers land with Task 1 of the migration, so until then this is the
-   forward contract): run `git status` **and** `dvc status` with the pinned
-   `.venv-dvc` executable, and if `static/assets/voice/` is not hydrated run
+2. Hydrate the voice media before any dry-run (mandatory once Task 1 of the
+   migration has landed; see "Binary assets (DVC)" in `CLAUDE.md` —
+   `requirements-dvc.txt`, `.dvc/config`, and the pointers do not exist yet.
+   **Until Task 1 lands, skip this step entirely**: do not run any `dvc`
+   commands, as there is no pinned installation or DVC repository yet and
+   they can fail; prepare the Mac exactly as before):
+   run `git status` **and** `dvc status` (install puts nothing on `PATH`:
+   activate `.venv-dvc` first via `source .venv-dvc/bin/activate`, or prefix
+   commands with `.venv-dvc/bin/dvc ...`), and if
+   `static/assets/voice/` is not hydrated run
    `dvc checkout static/assets/voice.dvc` (or `dvc pull -j 4` when the local
    cache is incomplete). Preserve in-progress edits; never force-checkout
    over them. An unhydrated tree makes existing clips look like missing

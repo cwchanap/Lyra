@@ -32,14 +32,19 @@ writes, prose edits, or applying approved plans.
 
 Audio bytes are DVC-tracked media (see "Binary assets (DVC)" in `CLAUDE.md`;
 `requirements-dvc.txt`, `.dvc/config`, and the pointers land with Task 1 of
-the migration — until then this section is the forward contract). This skill
-reads `static/assets/audio/**` to build `catalogSnapshot` and reuse
-decisions, so an unhydrated tree would silently mis-plan: tracked files look
-missing and get proposed again as new paid generation. Before planning:
+the migration). **Until Task 1 lands, skip this entire section**: do not run
+any `dvc` commands (there is no pinned installation or DVC repository yet, so
+they can fail) — plan from the tree as-is, exactly as before. Once Task 1
+lands: this skill reads `static/assets/audio/**` to build `catalogSnapshot`
+and reuse decisions, so an unhydrated tree would silently mis-plan: tracked
+files look missing and get proposed again as new paid generation. Before
+planning:
 
-1. Run `git status` **and** `dvc status` (pinned `.venv-dvc` executable; see
-   `CLAUDE.md`). Preserve any in-progress media edits — never force-checkout
-   or auto-restore over them.
+1. Run `git status` **and** `dvc status`. Install puts nothing on `PATH`:
+   activate `.venv-dvc` first (`source .venv-dvc/bin/activate`) or prefix
+   commands with the pinned path (`.venv-dvc/bin/dvc ...`) — see `CLAUDE.md`.
+   Preserve any in-progress media edits — never force-checkout or
+   auto-restore over them.
 2. If `static/assets/audio/` is not hydrated (missing previously tracked
    OGGs), hydrate first: `dvc checkout static/assets/audio.dvc` from the
    local cache, or `dvc pull -j 4` when the cache is incomplete. Only then
@@ -61,7 +66,8 @@ this hydration step authorizes generation or charges credits.
 
 Read `docs/stories_plan/chapter_<N>/`, plus its `chapter.md`, manifest scenes,
 `static/assets/config/audio.yaml`, `static/assets/audio/**`, and any existing
-plan. (Hydrate `static/assets/audio/` first — see "DVC Hydration" above.)
+plan. (Once Task 1 lands: hydrate `static/assets/audio/` first — see "DVC
+Hydration" above.)
 
 Evidence must be actual file contents and line numbers. Do not infer unlisted
 scenes.
