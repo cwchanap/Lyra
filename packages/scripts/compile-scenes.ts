@@ -12,6 +12,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compile, formatErrors } from "./compile-scenes/orchestrator";
 import { checkTauriConfig } from "./compile-scenes/config-check";
+import { checkDvcHydration } from "./dvc-hydration";
 import { withCompileLock } from "./compile-scenes/compile-lock";
 import {
   compileScenesWatchInputs,
@@ -84,6 +85,17 @@ async function main() {
 }
 
 async function runOnce() {
+  // Hydration guard: a migrated tree that was never pulled must fail here
+  // rather than publish degraded resources (or silently warn them away).
+  // Pre-DVC fixture trees skip. In watch mode, log and wait for the next edit.
+  const hydration = checkDvcHydration(REPO_ROOT);
+  if (!hydration.ok) {
+    console.error("[compile-scenes] DVC hydration check FAILED:");
+    for (const p of hydration.problems) console.error("  - " + p);
+    if (!isWatch) process.exit(2);
+    return;
+  }
+
   const result = await withCompileLock(OUTPUT_ROOT, () =>
     compile({
       sourceRoot: SOURCE_ROOTS,

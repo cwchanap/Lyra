@@ -13,6 +13,7 @@ import {
   normalizeRelativePath,
   validateSoundPlanAgainstCorpus,
 } from "./corpus-validation";
+import { checkDvcHydration } from "../dvc-hydration";
 import { DIAGNOSTIC_EXIT_CODE, SUCCESS_EXIT_CODE } from "./exit-codes";
 import { parseSoundPlanText, validateSoundPlan } from "./sound-plan";
 import type { SoundPlan, SoundPlanCue, SoundPlanDiagnostic } from "./types";
@@ -70,6 +71,16 @@ export async function runAudioCli(
     return await runApplyCommand(commandArgs, context);
   }
   if (command === "generate") {
+    // Hydration guard before planning/provider calls/output writes (incl.
+    // --dry-run): an unhydrated migrated tree must never look like a queue
+    // of "missing" outputs to regenerate (and bill for).
+    const hydration = checkDvcHydration(context.repoRoot);
+    if (!hydration.ok) {
+      for (const problem of hydration.problems) {
+        context.stderr(`[audio] DVC hydration check FAILED: ${problem}`);
+      }
+      return DIAGNOSTIC_EXIT_CODE;
+    }
     const { runGenerateCommand } = await import("./generate");
     return runGenerateCommand(commandArgs, {
       repoRoot: context.repoRoot,
