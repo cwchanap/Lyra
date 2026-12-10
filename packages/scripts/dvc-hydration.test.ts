@@ -1,4 +1,5 @@
 import {
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -291,6 +292,53 @@ describe("checkDvcHydration", () => {
       ok: true,
       skipped: false,
     });
+  });
+
+  it("fails instead of crashing on null and scalar outs entries", () => {
+    const root = createRoot();
+    initDvc(root);
+    hydrateAudio(root, ["bgm/a.ogg"]);
+
+    for (const entry of ["null", "42", "scalar", "[nested]"]) {
+      write(root, AUDIO.pointer, `outs:\n- ${entry}\n`);
+      expect(
+        problemsOf(checkDvcHydration(root, { only: [AUDIO.pointer] })).join(
+          "\n",
+        ),
+      ).toContain("outs[0] must be an object");
+    }
+  });
+
+  it("fails when the output root itself is a symlink", () => {
+    const root = createRoot();
+    initDvc(root);
+    hydrateAudio(root, ["bgm/a.ogg"]);
+    const realAudio = join(root, "elsewhere-audio");
+    cpSync(join(root, AUDIO.out), realAudio, { recursive: true });
+    rmSync(join(root, AUDIO.out), { recursive: true, force: true });
+    symlinkSync(realAudio, join(root, AUDIO.out), "dir");
+    const problems = problemsOf(
+      checkDvcHydration(root, { only: [AUDIO.pointer] }),
+    );
+    expect(problems.join("\n")).toContain(
+      "Output path static/assets/audio for static/assets/audio is a symlink",
+    );
+  });
+
+  it("fails when an ancestor of the output root is a symlink", () => {
+    const root = createRoot();
+    initDvc(root);
+    hydrateAudio(root, ["bgm/a.ogg"]);
+    const realStatic = join(root, "elsewhere-static");
+    cpSync(join(root, "static"), realStatic, { recursive: true });
+    rmSync(join(root, "static"), { recursive: true, force: true });
+    symlinkSync(realStatic, join(root, "static"), "dir");
+    const problems = problemsOf(
+      checkDvcHydration(root, { only: [AUDIO.pointer] }),
+    );
+    expect(problems.join("\n")).toContain(
+      "Output path static for static/assets/audio is a symlink",
+    );
   });
 
   it("reads the manifest layout written by real DVC (files/md5/xx/rest.dir)", () => {
