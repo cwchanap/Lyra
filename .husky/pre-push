@@ -41,6 +41,7 @@ head_sha="$(git rev-parse HEAD 2>/dev/null || true)"
 # The $1 name is only a fallback for direct invocations without a URL.
 dest_push_remote=""
 dest_remotes=""
+effective_push=""
 if [ -n "${2:-}" ]; then
   for r in $(git remote 2>/dev/null); do
     p="$(git remote get-url --push "$r" 2>/dev/null || true)"
@@ -54,7 +55,16 @@ if [ -n "${2:-}" ]; then
   done
 elif [ -n "${1:-}" ] && git remote 2>/dev/null | grep -qx "$1"; then
   dest_push_remote="$1"
-  dest_remotes=" $1"
+  # Without $2 the destination is $1's effective push URL (pushurl, else
+  # fetch URL). Only remotes fetching that URL have trustworthy tracking
+  # refs; $1's own refs count only when its fetch URL equals its push URL.
+  effective_push="$(git remote get-url --push "$1" 2>/dev/null || true)"
+  for r in $(git remote 2>/dev/null); do
+    u="$(git remote get-url "$r" 2>/dev/null || true)"
+    if [ "$u" = "$effective_push" ]; then
+      dest_remotes="$dest_remotes $r"
+    fi
+  done
 fi
 
 workspace_push=0
@@ -73,7 +83,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     # shrink the range and hide unpublished pointer commits, and a
     # pushurl-only remote's fetch history describes a different repository.
     if [ -z "$dest_remotes" ]; then
-      echo "pre-push: no configured remote fetches the push destination (${2:-unknown}) for new ref $local_ref, so destination history cannot be established; refusing to push without DVC verification." >&2
+      echo "pre-push: no configured remote fetches the push destination (${2:-${effective_push:-unknown}}) for new ref $local_ref, so destination history cannot be established; refusing to push without DVC verification." >&2
       echo "Push through a remote that fetches the destination (or fetch from it first), then push again." >&2
       exit 1
     fi
