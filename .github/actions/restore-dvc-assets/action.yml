@@ -1,0 +1,199 @@
+name: Restore DVC assets
+description: >-
+  Cache-first DVC hydration for Lyra CI. The caller must run
+  actions/checkout first; all DVC commands run from the repository root.
+  Restores the isolated .dvc/cache, tries a credential-free local
+  checkout + status check, and only falls back to a scoped Drive pull
+  (Viewer service account) when the local cache cannot produce a clean
+  tree. scope=full covers every tracked directory; scope=openings
+  touches only apps/game/src-tauri/resources/openings.dvc. Neither
+  scope falls back to the other, and no key contains a Git SHA.
+inputs:
+  scope:
+    description: "Asset scope to restore: full | openings"
+    required: true
+  gdrive-credentials-data:
+    description: >-
+      Viewer service-account JSON passed through as the
+      GDRIVE_CREDENTIALS_DATA environment variable. Referenced only by
+      the fallback pull step; never logged, never cached.
+    required: false
+    default: ""
+outputs:
+  restored:
+    description: "true when the scoped tree verified clean (dvc status --json == {})"
+    value: ${{ steps.resolve.outputs.restored }}
+  exact-cache-hit:
+    description: "true when the exact immutable cache key hit"
+    value: ${{ steps.resolve.outputs.exact-hit }}
+runs:
+  using: composite
+  steps:
+    - name: Validate scope
+      shell: bash
+      env:
+        SCOPE: ${{ inputs.scope }}
+      run: |
+        case "$SCOPE" in
+          full|openings) ;;
+          *) echo "::error title=Invalid DVC scope::scope must be 'full' or 'openings', got '$SCOPE'."; exit 1 ;;
+        esac
+
+    - name: Set up Python 3.12
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install pinned DVC
+      shell: bash
+      run: pip install -r requirements-dvc.txt
+
+    - name: Restore DVC cache (full)
+      if: ${{ inputs.scope == 'full' }}
+      id: cache-full
+      uses: actions/cache/restore@v4
+      with:
+        path: .dvc/cache
+        key: dvc-cache-full-v1-${{ hashFiles('**/*.dvc', '.dvc/config') }}
+        restore-keys: |
+          dvc-cache-full-v1-
+
+    # Openings-only jobs restore the exact key only: any unrelated
+    # pointer edit keeps this key, an openings edit cold-misses on
+    # purpose, and there is no cross-scope or prefix fallback.
+    - name: Restore DVC cache (openings, exact key only)
+      if: ${{ inputs.scope == 'openings' }}
+      id: cache-openings
+      uses: actions/cache/restore@v4
+      with:
+        path: .dvc/cache
+        key: dvc-cache-openings-v1-${{ hashFiles('apps/game/src-tauri/resources/openings.dvc', '.dvc/config') }}
+
+    # Credential-free path: no secret in this step's environment. Any
+    # failure (checkout error, status error, non-{} JSON) leaves
+    # restored=false and hands over to the fallback below.
+    - name: Local checkout and status check (no credentials)
+      id: hydrate
+      shell: bash
+      env:
+        SCOPE: ${{ inputs.scope }}
+      run: |
+        targets=""
+        if [ "$SCOPE" = "openings" ]; then
+          targets="apps/game/src-tauri/resources/openings.dvc"
+        fi
+        restored=false
+        if dvc checkout $targets; then
+          status_json=$(dvc status --json $targets 2>/dev/null || true)
+          if [ "$status_json" = "{}" ]; then
+            restored=true
+          fi
+        fi
+        echo "restored=$restored" >> "$GITHUB_OUTPUT"
+        echo "Local checkout restored=$restored (scope=$SCOPE)."
+
+    # Only this step sees the secret. DVC reads GDRIVE_CREDENTIALS_DATA
+    # directly; the --local service-account flag lives in the ignored
+    # .dvc/config.local, which is deleted before the step ends so no
+    # later step inherits service-account mode (and .dvc/cache never
+    # contains config or credentials: the cache path is .dvc/cache only).
+    - name: Fallback scoped Drive pull (Viewer service account)
+      if: ${{ steps.hydrate.outputs.restored != 'true' }}
+      id: pull
+      shell: bash
+      env:
+        SCOPE: ${{ inputs.scope }}
+        GDRIVE_CREDENTIALS_DATA: ${{ inputs.gdrive-credentials-data }}
+      run: |
+        targets=""
+        if [ "$SCOPE" = "openings" ]; then
+          targets="apps/game/src-tauri/resources/openings.dvc"
+        fi
+        if [ -z "$GDRIVE_CREDENTIALS_DATA" ]; then
+          echo "::error title=DVC assets incomplete and no credentials::The local cache did not produce a clean '$SCOPE' tree and the GDRIVE_CREDENTIALS_DATA secret is absent (expected on cold-cache fork PRs). Failing clearly instead of skipping asset checks."
+          exit 1
+        fi
+        dvc remote modify --local gdrive_storage gdrive_use_service_account true
+        dvc pull -j 4 $targets
+        status_json=$(dvc status --json $targets)
+        rm -f .dvc/config.local
+        if [ "$status_json" != "{}" ]; then
+          echo "::error title=DVC status not clean after pull::dvc status --json ($SCOPE) = $status_json"
+          exit 1
+        fi
+        echo "restored=true" >> "$GITHUB_OUTPUT"
+
+    - name: Resolve restore state and record metrics
+      id: resolve
+      shell: bash
+      env:
+        SCOPE: ${{ inputs.scope }}
+        CACHE_HIT_FULL: ${{ steps.cache-full.outputs.cache-hit }}
+        CACHE_HIT_OPENINGS: ${{ steps.cache-openings.outputs.cache-hit }}
+        CACHE_MATCHED_FULL: ${{ steps.cache-full.outputs.cache-matched-key }}
+        CACHE_MATCHED_OPENINGS: ${{ steps.cache-openings.outputs.cache-matched-key }}
+        HYDRATE_RESTORED: ${{ steps.hydrate.outputs.restored }}
+        PULL_RESTORED: ${{ steps.pull.outputs.restored }}
+      run: |
+        restored=false
+        via="incomplete"
+        if [ "$HYDRATE_RESTORED" = "true" ]; then
+          restored=true; via="local checkout (no credentials)"
+        elif [ "$PULL_RESTORED" = "true" ]; then
+          restored=true; via="scoped Drive pull"
+        fi
+        exact_hit=false
+        cache_result="miss"
+        if [ "$SCOPE" = "openings" ]; then
+          if [ "$CACHE_HIT_OPENINGS" = "true" ]; then
+            exact_hit=true
+            cache_result="exact hit"
+          fi
+        else
+          if [ "$CACHE_HIT_FULL" = "true" ]; then
+            exact_hit=true
+            cache_result="exact hit"
+          elif [ -n "$CACHE_MATCHED_FULL" ]; then
+            cache_result="prefix hit ($CACHE_MATCHED_FULL)"
+          fi
+        fi
+        cache_size=$(du -sh .dvc/cache 2>/dev/null | cut -f1)
+        echo "restored=$restored" >> "$GITHUB_OUTPUT"
+        echo "exact-hit=$exact_hit" >> "$GITHUB_OUTPUT"
+        {
+          echo "### DVC restore ($SCOPE)"
+          echo "- Cache: $cache_result"
+          echo "- Restored: $restored via $via"
+          echo "- .dvc/cache size: ${cache_size:-0}"
+        } >> "$GITHUB_STEP_SUMMARY"
+        echo "scope=$SCOPE cache=$cache_result restored=$restored via=$via cache_size=${cache_size:-0}"
+
+    # Full scope on a non-exact hit: prune unreferenced objects from
+    # the isolated CI cache, then save the complete cache under the
+    # same immutable key before the caller builds/tests. Runs only
+    # after a verified-clean restore, so a failed/incomplete tree is
+    # never saved. Concurrent same-key saves are harmless: the loser
+    # only logs "Failed to save" (ReserveCacheError is non-fatal in
+    # actions/cache/save@v4).
+    - name: Prune full cache (dvc gc -w -f)
+      if: ${{ inputs.scope == 'full' && steps.resolve.outputs.restored == 'true' && steps.resolve.outputs.exact-hit != 'true' }}
+      shell: bash
+      run: dvc gc -w -f
+
+    - name: Save DVC cache (full)
+      if: ${{ inputs.scope == 'full' && steps.resolve.outputs.restored == 'true' && steps.resolve.outputs.exact-hit != 'true' }}
+      uses: actions/cache/save@v4
+      with:
+        path: .dvc/cache
+        key: dvc-cache-full-v1-${{ hashFiles('**/*.dvc', '.dvc/config') }}
+
+    # Openings scope on an exact miss: the fresh runner holds only
+    # this target's independently complete cache, so save it as-is.
+    # No workspace GC here: dvc gc -w can fetch manifests for
+    # unrelated workspace targets, and there is nothing stale to prune.
+    - name: Save DVC cache (openings)
+      if: ${{ inputs.scope == 'openings' && steps.resolve.outputs.restored == 'true' && steps.resolve.outputs.exact-hit != 'true' }}
+      uses: actions/cache/save@v4
+      with:
+        path: .dvc/cache
+        key: dvc-cache-openings-v1-${{ hashFiles('apps/game/src-tauri/resources/openings.dvc', '.dvc/config') }}

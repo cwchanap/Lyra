@@ -13,7 +13,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   content-revision-golden:
@@ -49,6 +49,12 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+
+      - name: Restore DVC assets (full)
+        uses: ./.github/actions/restore-dvc-assets
+        with:
+          scope: full
+          gdrive-credentials-data: ${{ secrets.GDRIVE_CREDENTIALS_DATA }}
 
       - uses: oven-sh/setup-bun@v2
 
@@ -91,6 +97,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      # Game build.rs/tauri.conf bundle resources/openings/**/*, so
+      # even cargo check/clippy/doc need the opening MP4; the editor
+      # config has no such glob. Openings scope only (~16 MiB).
+      - name: Restore DVC assets (openings)
+        uses: ./.github/actions/restore-dvc-assets
+        with:
+          scope: openings
+          gdrive-credentials-data: ${{ secrets.GDRIVE_CREDENTIALS_DATA }}
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -143,6 +158,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Full scope: game Vitest reads the real openings MP4
+      # (opening.test.ts) and the real evidence PNG
+      # (screenshot-pixels.test.ts), so openings-only is not enough.
+      - name: Restore DVC assets (full)
+        uses: ./.github/actions/restore-dvc-assets
+        with:
+          scope: full
+          gdrive-credentials-data: ${{ secrets.GDRIVE_CREDENTIALS_DATA }}
+
       - uses: oven-sh/setup-bun@v2
 
       - name: Install dependencies
@@ -179,6 +203,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Restore DVC assets (openings)
+        uses: ./.github/actions/restore-dvc-assets
+        with:
+          scope: openings
+          gdrive-credentials-data: ${{ secrets.GDRIVE_CREDENTIALS_DATA }}
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -225,6 +255,15 @@ jobs:
         with:
           persist-credentials: false
 
+      # Full scope: the loop-boundary checks decode real Vorbis OGGs,
+      # and the hydration guard in audio-boundary.test.ts fails the
+      # job before enumeration when tracked audio is missing.
+      - name: Restore DVC assets (full)
+        uses: ./.github/actions/restore-dvc-assets
+        with:
+          scope: full
+          gdrive-credentials-data: ${{ secrets.GDRIVE_CREDENTIALS_DATA }}
+
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.3.1"
@@ -250,7 +289,9 @@ jobs:
   tauri-e2e-pr-smoke:
     # The nightly run keeps main's target-e2e cache warm for PR smoke, since
     # the full job (e2e-full.yml) only runs when dispatched by hand.
-    if: ${{ github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false) }}
+    # workflow_dispatch allows deterministic verification of an exact
+    # main commit; the full registry stays manual-only in e2e-full.yml.
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false) }}
     name: Tauri E2E
     runs-on: ubuntu-latest
     # The first run under the tauri-e2e-v2 cache prefix is cold by
@@ -267,6 +308,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Restore DVC assets (full)
+        uses: ./.github/actions/restore-dvc-assets
+        with:
+          scope: full
+          gdrive-credentials-data: ${{ secrets.GDRIVE_CREDENTIALS_DATA }}
 
       - uses: oven-sh/setup-bun@v2
         with:
