@@ -28,11 +28,40 @@ writes, prose edits, or applying approved plans.
 | "Reuse existing" | Read catalog/files and record `catalogSnapshot`. |
 | "Long BGM track" | Default to 45s; keep BGM 30-60s unless explicitly approved. |
 
+## DVC Hydration (mandatory, before planning)
+
+Audio bytes are DVC-tracked media (see "Binary assets (DVC)" in `CLAUDE.md`;
+`requirements-dvc.txt`, `.dvc/config`, and the pointers land with Task 1 of
+the migration — until then this section is the forward contract). This skill
+reads `static/assets/audio/**` to build `catalogSnapshot` and reuse
+decisions, so an unhydrated tree would silently mis-plan: tracked files look
+missing and get proposed again as new paid generation. Before planning:
+
+1. Run `git status` **and** `dvc status` (pinned `.venv-dvc` executable; see
+   `CLAUDE.md`). Preserve any in-progress media edits — never force-checkout
+   or auto-restore over them.
+2. If `static/assets/audio/` is not hydrated (missing previously tracked
+   OGGs), hydrate first: `dvc checkout static/assets/audio.dvc` from the
+   local cache, or `dvc pull -j 4` when the cache is incomplete. Only then
+   does a missing catalog file mean a genuinely unauthored sound.
+
+Planning itself changes no media bytes, so no `dvc add` is needed for the
+plan. The publication handoff after approved generation is mandatory and
+lives outside this skill: whoever runs `audio:generate` (or edits audio by
+hand) must `dvc add` the affected directory (`static/assets/audio`), commit
+the pointer with the catalog/plan YAML, and `dvc push -j 4` **before**
+pushing Git. `audio:generate` (including `--dry-run`) is hydration-guarded
+and fails before planning/provider calls on an unhydrated tree, but that is
+a backstop — hydrate before relying on any missing-audio list, and never
+rely on Husky hooks (GitHub MCP/web and `HUSKY=0` bypass them). Approval
+boundaries are unchanged: vague approval stays `proposed`, and nothing in
+this hydration step authorizes generation or charges credits.
+
 ## Inputs
 
 Read `docs/stories_plan/chapter_<N>/`, plus its `chapter.md`, manifest scenes,
 `static/assets/config/audio.yaml`, `static/assets/audio/**`, and any existing
-plan.
+plan. (Hydrate `static/assets/audio/` first — see "DVC Hydration" above.)
 
 Evidence must be actual file contents and line numbers. Do not infer unlisted
 scenes.
@@ -108,7 +137,10 @@ rejected:
 Stop if you would return chat-only bullets, use dotted IDs, omit required keys,
 mark vague approval as `approved`, add SFX under `cues`, invent evidence, call
 ElevenLabs, run `audio:generate`, or set BGM above 60 seconds without explicit
-approval.
+approval. Also stop if the plan is built from an unhydrated `static/assets/audio/`
+tree (tracked files missing): hydrate (`dvc checkout`/`dvc pull`) and re-check
+`dvc status` before recording `catalogSnapshot` — never plan paid replacements
+for sounds that already exist in DVC.
 
 ## Verification
 
@@ -127,3 +159,9 @@ plan, not scenes, catalog, or generated resources.
 - Encoding channel in the ID, such as `bgm.rain`, instead of `channel: bgm`.
 - Omitting `catalogSnapshot`, `rejected`, or real evidence lines.
 - Treating SFX as cueable scene metadata in v1.
+- Planning from an unhydrated audio tree: a missing previously tracked OGG
+  is an unpulled checkout, not a gap to fill with new paid generation.
+- Publishing generated audio by committing bytes to Git, or pushing Git
+  pointers before `dvc add static/assets/audio` + `dvc push -j 4`. (The
+  generation run owns this handoff; this planning skill never does the
+  upload itself.)
