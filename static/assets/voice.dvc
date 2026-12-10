@@ -1,0 +1,6 @@
+outs:
+- md5: 8dd3dc3f860f0e4bd5b764ebf56918dd.dir
+  size: 724703
+  nfiles: 15
+  hash: md5
+  path: voice
