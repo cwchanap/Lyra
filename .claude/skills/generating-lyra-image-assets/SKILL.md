@@ -43,12 +43,8 @@ with `bun run scenes:compile`.
 ## DVC Hydration (mandatory, before planning or generating)
 
 Runtime PNGs are DVC-tracked media (see "Binary assets (DVC)" in `CLAUDE.md`;
-`requirements-dvc.txt`, `.dvc/config`, and the pointers land with Task 1 of
-the migration). **Until Task 1 lands, skip this entire section**: do not run
-any `dvc` commands (there is no pinned installation or DVC repository yet, so
-they can fail and block normal image work) — retain the existing pre-DVC
-workflow below, where compiler warnings are the missing-asset work queue.
-Once Task 1 lands, before trusting any `scenes:compile` missing-asset output:
+`requirements-dvc.txt`, `.dvc/config`, and the pointers landed with Task 1 of
+the migration). Before trusting any `scenes:compile` missing-asset output:
 
 1. Run `git status` **and** `dvc status`. Install puts nothing on `PATH`:
    activate `.venv-dvc` first (`source .venv-dvc/bin/activate`) or prefix
@@ -64,15 +60,12 @@ Once Task 1 lands, before trusting any `scenes:compile` missing-asset output:
 3. Only after hydration does a compiler `assetFileMissing` warning mean a
    genuinely unauthored asset to fill. Keep that authoring path unchanged.
 
-After generating/editing, publication differs by migration stage. **Once
-Task 1 has landed** (pointers/config exist), publish the bytes through DVC
-before any Git publication: `dvc add` only the affected directory (e.g.
+After generating/editing, publish the bytes through DVC before any Git
+publication: `dvc add` only the affected directory (e.g.
 `dvc add static/assets/backgrounds` — never `static/assets`), commit the
 pointer with any related YAML/prompt changes, then `dvc push -j 4` before
 pushing Git; the Husky hooks are a backstop only (GitHub MCP/web writes and
-`HUSKY=0` bypass them). **Until Task 1 lands, retain the existing pre-DVC Git
-workflow**: commit the PNGs together with any related YAML/prompt changes, as
-before — there is no DVC publication step yet. Bare Vite builds are not
+`HUSKY=0` bypass them). Bare Vite builds are not
 hydration-guarded: hydrate
 and run `bun run scenes:compile` first, or use the supported Tauri commands.
 
@@ -80,8 +73,7 @@ and run `bun run scenes:compile` first, or use the supported Tauri commands.
 
 1. Run or inspect `bun run scenes:compile` output when filling missing assets.
    Use the reported `assetId`, expected path, type, and authored prompt.
-   (Once Task 1 lands: hydrate and check `dvc status` first — see "DVC
-   Hydration" above — so
+   (Hydrate and check `dvc status` first — see "DVC Hydration" above — so
    the warnings name genuinely unauthored assets, not an unpulled tree.)
 2. Read `static/assets/config/policy.yaml` before generating. Use its global
    style prompt, type prompt, dimensions, format, and transparency requirement.
@@ -125,15 +117,13 @@ and run `bun run scenes:compile` first, or use the supported Tauri commands.
    - `bun run scenes:compile`
    - on Unix-like development/CI hosts, run `file -b <touched PNG paths>` and verify each output reports the policy dimensions plus RGB for opaque backgrounds or RGBA for transparent portrait/evidence assets; use an equivalent image-metadata inspector only when `file` is unavailable
    - focused UI/e2e checks when portrait or evidence dimensions/layout changed
-9. Publish (mandatory once Task 1 has landed; until then retain the existing
-   pre-DVC Git workflow — commit the PNGs with any related YAML/prompt
-   changes, as before, and skip this step): `dvc add` only the affected
-   directory, `dvc status` clean for it, commit the pointer with any related
-   YAML/prompt changes, then `dvc push -j 4` **before** pushing Git. Every
-   changed snapshot (including intermediate commits) is uploaded at authoring
-   time; Husky is only a backstop and GitHub MCP/web or `HUSKY=0` bypass it.
-   Post-Task-1, never commit the PNG bytes to Git, and never
-   `dvc add static/assets` (it would hide Git-owned config).
+9. Publish (mandatory): `dvc add` only the affected directory, `dvc status`
+   clean for it, commit the pointer with any related YAML/prompt changes,
+   then `dvc push -j 4` **before** pushing Git. Every changed snapshot
+   (including intermediate commits) is uploaded at authoring time; Husky is
+   only a backstop and GitHub MCP/web or `HUSKY=0` bypass it. Never commit
+   the PNG bytes to Git, and never `dvc add static/assets` (it would hide
+   Git-owned config).
 10. Report final workspace paths, whether built-in `image_gen` or CLI fallback
     was used, and any remaining unrelated asset warnings.
 
@@ -209,12 +199,10 @@ model's requirements.
   prompts, not paths.
 - Claiming assets are fixed without rerunning `scenes:compile` and dimension
   checks.
-- Generating over a missing file without hydrating first (once Task 1 has
-  landed): a missing previously tracked PNG is an unpulled checkout, not
-  missing art. Hydrate (`dvc checkout`/`dvc pull`) and re-check before
-  generating.
-- Force-checking-out over in-progress media edits, or (post-Task-1)
+- Generating over a missing file without hydrating first: a missing
+  previously tracked PNG is an unpulled checkout, not missing art. Hydrate
+  (`dvc checkout`/`dvc pull`) and re-check before generating.
+- Force-checking-out over in-progress media edits, or
   `dvc add static/assets` instead of the affected directory.
-- Pushing Git pointers before `dvc push -j 4` (post-Task-1; or relying on
-  the pre-push hook / GitHub web / MCP path, which may never upload the
-  bytes).
+- Pushing Git pointers before `dvc push -j 4` (or relying on the pre-push
+  hook / GitHub web / MCP path, which may never upload the bytes).

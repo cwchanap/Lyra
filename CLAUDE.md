@@ -359,18 +359,17 @@ link the upstream runbook instead of duplicating it:
 There is no separate Lyra runbook and no custom DVC wrapper scripts — use the
 pinned `dvc` executable directly.
 
-> **Forward contract (Task 1, parked on the operator):** `requirements-dvc.txt`,
+> **Status:** Task 1 has landed on this branch: `requirements-dvc.txt`,
 > `.dvc/config`, the seven `.dvc` pointers, and the `.gitattributes` merge
-> driver do not exist on this branch yet. Treat the Task 1 items as the
-> contract to document against, not as present files. Until Task 1 lands,
-> skip the DVC steps below entirely — do not run `dvc` commands (no pinned
-> installation or repository exists yet, so they can fail) — and keep the
-> pre-DVC workflow. The local guard and hooks are inert pre-Task-1 (the
-> guard skips a pre-DVC tree; the hooks skip while `.dvc/config` is absent),
-> **but the CI composite is not**: it unconditionally runs
-> `pip install -r requirements-dvc.txt`, which does not exist yet, so the
-> asset-dependent CI jobs that invoke it fail rather than skip until Task 1
-> lands. That is a known current limitation, not a skip condition.
+> driver exist, and the runtime media is no longer in Git. A fresh checkout
+> therefore has no media bytes until hydrated — install the pins and run
+> `dvc checkout` / `dvc pull -j 4` (see below) before any Bun command that
+> reads media. The local guard and hooks are active (the guard skips only
+> pre-DVC fixture trees). The CI composite is operational; its only remaining
+> prerequisite is the Viewer-only `GDRIVE_CREDENTIALS_DATA` secret, without
+> which cold-cache CI pulls fail clearly rather than skip (warm-cache restores
+> need no credentials). Live CI proof (Task 4) and the post-merge history
+> rewrite (Tasks 5/6) are still pending — see the implementation plan.
 
 The seven migrated directory pointers (sibling `.dvc` files, one per
 directory — never `dvc add static/assets`, which would hide Git-owned
@@ -484,11 +483,11 @@ must work in a shell with no activated Python and no `dvc` on `PATH`.
 
 - `pre-commit`: `bunx lint-staged`, then — only when `.dvc/config` exists —
   the pinned `dvc status -q`. Modified/missing tracked media blocks the
-  commit with `dvc add` / `dvc checkout` / `dvc pull` guidance. Before DVC
-  initialization this step is skipped entirely, so code-only commits never
-  need DVC or Drive credentials.
-- `pre-push`: inert until `.dvc/config` exists (same gate as pre-commit —
-  a code-only first push to an empty remote is never blocked pre-Task-1);
+  commit with `dvc add` / `dvc checkout` / `dvc pull` guidance. On a pre-DVC
+  fixture tree (no `.dvc/config`) this step is skipped entirely; code-only
+  commits never need Drive credentials because `dvc status` is local.
+- `pre-push`: gated on `.dvc/config` existing (same gate as pre-commit — on
+  this branch it always does);
   reads Git's stdin ref updates, skips deletions, and scans
   **every** outgoing commit's diff (including intermediate pointer
   changes/reverts and merges vs first parent). Proven code-only pushes skip
