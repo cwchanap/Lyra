@@ -40,10 +40,40 @@ generation path for raster assets.
 Do not hand-edit generated JSON under `src-tauri/resources/**`; regenerate it
 with `bun run scenes:compile`.
 
+## DVC Hydration (mandatory, before planning or generating)
+
+Runtime PNGs are DVC-tracked media (see "Binary assets (DVC)" in `CLAUDE.md`;
+`requirements-dvc.txt`, `.dvc/config`, and the pointers land with Task 1 of
+the migration — until then this section is the forward contract and the
+commands below are no-ops on a pre-DVC tree). Before trusting any
+`scenes:compile` missing-asset output:
+
+1. Run `git status` **and** `dvc status` (pinned `.venv-dvc` executable; see
+   `CLAUDE.md`). Preserve any in-progress media edits — never force-checkout
+   or auto-restore over them.
+2. If the tree is unhydrated (the compile guard fails, or previously tracked
+   files are missing), hydrate first: `dvc checkout <affected>.dvc` from the
+   local cache, or `dvc pull -j 4` when the cache is incomplete. A missing
+   **previously tracked** file is an incomplete checkout, never a generation
+   queue — regenerating it would silently replace authored art and can spend
+   paid generation on assets that already exist in DVC.
+3. Only after hydration does a compiler `assetFileMissing` warning mean a
+   genuinely unauthored asset to fill. Keep that authoring path unchanged.
+
+After generating/editing (step 8 below), publish the bytes through DVC
+before any Git publication: `dvc add` only the affected directory (e.g.
+`dvc add static/assets/backgrounds` — never `static/assets`), commit the
+pointer with any related YAML/prompt changes, then `dvc push -j 4` before
+pushing Git. The Husky hooks are a backstop only (GitHub MCP/web writes and
+`HUSKY=0` bypass them). Bare Vite builds are not hydration-guarded: hydrate
+and run `bun run scenes:compile` first, or use the supported Tauri commands.
+
 ## Workflow
 
 1. Run or inspect `bun run scenes:compile` output when filling missing assets.
    Use the reported `assetId`, expected path, type, and authored prompt.
+   (Hydrate and check `dvc status` first — see "DVC Hydration" above — so
+   the warnings name genuinely unauthored assets, not an unpulled tree.)
 2. Read `static/assets/config/policy.yaml` before generating. Use its global
    style prompt, type prompt, dimensions, format, and transparency requirement.
 3. Before generating a same-location background sibling, inspect the existing
@@ -86,8 +116,15 @@ with `bun run scenes:compile`.
    - `bun run scenes:compile`
    - on Unix-like development/CI hosts, run `file -b <touched PNG paths>` and verify each output reports the policy dimensions plus RGB for opaque backgrounds or RGBA for transparent portrait/evidence assets; use an equivalent image-metadata inspector only when `file` is unavailable
    - focused UI/e2e checks when portrait or evidence dimensions/layout changed
-9. Report final workspace paths, whether built-in `image_gen` or CLI fallback
-   was used, and any remaining unrelated asset warnings.
+9. Publish through DVC before any Git publication (mandatory): `dvc add` only
+   the affected directory, `dvc status` clean for it, commit the pointer with
+   any related YAML/prompt changes, then `dvc push -j 4` **before** pushing
+   Git. Every changed snapshot (including intermediate commits) is uploaded
+   at authoring time; Husky is only a backstop and GitHub MCP/web or
+   `HUSKY=0` bypass it. Never commit the PNG bytes to Git, and never
+   `dvc add static/assets` (it would hide Git-owned config).
+10. Report final workspace paths, whether built-in `image_gen` or CLI fallback
+    was used, and any remaining unrelated asset warnings.
 
 ## Transparent Assets
 
@@ -161,3 +198,10 @@ model's requirements.
   prompts, not paths.
 - Claiming assets are fixed without rerunning `scenes:compile` and dimension
   checks.
+- Generating over a missing file without hydrating first: a missing
+  previously tracked PNG is an unpulled checkout, not missing art. Hydrate
+  (`dvc checkout`/`dvc pull`) and re-check before generating.
+- Force-checking-out over in-progress media edits, or `dvc add static/assets`
+  instead of the affected directory.
+- Pushing Git pointers before `dvc push -j 4` (or relying on the pre-push
+  hook / GitHub web / MCP path, which may never upload the bytes).
