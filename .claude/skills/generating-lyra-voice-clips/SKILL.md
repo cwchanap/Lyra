@@ -63,12 +63,10 @@ Estimate that run like any other.
 In the Remote Control session on the owner's checkout:
 
 1. Check out the PR branch and `bun install`.
-2. Hydrate the voice media before any dry-run (mandatory once Task 1 of the
-   migration has landed; see "Binary assets (DVC)" in `CLAUDE.md` —
-   `requirements-dvc.txt`, `.dvc/config`, and the pointers do not exist yet.
-   **Until Task 1 lands, skip this step entirely**: do not run any `dvc`
-   commands, as there is no pinned installation or DVC repository yet and
-   they can fail; prepare the Mac exactly as before):
+2. Hydrate the voice media before any dry-run (mandatory; see
+   "Binary assets (DVC)" in `CLAUDE.md` —
+   `requirements-dvc.txt`, `.dvc/config`, and the pointers landed with
+   Task 1 of the migration):
    run `git status` **and** `dvc status` (install puts nothing on `PATH`:
    activate `.venv-dvc` first via `source .venv-dvc/bin/activate`, or prefix
    commands with `.venv-dvc/bin/dvc ...`), and if
@@ -153,21 +151,17 @@ loudness against the neighbouring lines. Fix as in step 4, then
 2. `bun run scenes:compile` shows no `voiceClipMissing` warning for the
    chapter.
 3. `bun run test:scripts` and `bun run check:scripts`.
-4. Publish the clip bytes through DVC — mandatory **once Task 1 of the
-   migration has landed** (pointers/config exist). Until then, retain the
-   existing pre-DVC Git workflow: commit the `.ogg` clips to Git together
-   with the scripts and any cast/glossary change, as before, and skip this
-   step. Post-Task-1: `dvc add static/assets/voice`, confirm `dvc status` is
-   clean for it, then `dvc push -j 4` **before** pushing Git. Every changed
-   snapshot — including intermediate pilot fixes — is uploaded at authoring
-   time; the Husky pre-push hook is only a backstop for the checked-out
-   current branch and GitHub MCP/web writes or `HUSKY=0` bypass it entirely,
-   so never rely on the hook to upload clips. Post-Task-1, never commit the
-   `.ogg` bytes to Git and never `dvc add static/assets` (it would hide
-   Git-owned config).
+4. Publish the clip bytes through DVC — mandatory: `dvc add static/assets/voice`,
+   confirm `dvc status` is clean for it, then `dvc push -j 4` **before**
+   pushing Git. Every changed snapshot — including intermediate pilot
+   fixes — is uploaded at authoring time; the Husky pre-push hook is only a
+   backstop for the checked-out current branch and GitHub MCP/web writes or
+   `HUSKY=0` bypass it entirely, so never rely on the hook to upload clips.
+   Never commit the `.ogg` bytes to Git and never `dvc add static/assets`
+   (it would hide Git-owned config).
 5. Commit the scripts (their `ttsHash` and `generatedAt`) and any cast or
-   glossary change together — plus, once Task 1 has landed, the
-   `static/assets/voice.dvc` pointer instead of the clip bytes.
+   glossary change together, plus the `static/assets/voice.dvc` pointer
+   instead of the clip bytes.
    Never commit `.voice-auditions/`, `packages/scripts/.voice-cache/` or
    `packages/scripts/.env`.
 6. Open the PR and mark it ready (CI skips drafts). Say which roles and
@@ -185,6 +179,6 @@ loudness against the neighbouring lines. Fix as in step 4, then
 | "Commit the cache so the next run is free" | The cache and auditions stay gitignored. |
 | "Skip the pilot, the samples sounded right" | Samples are not our lines. Pilot one scene first. |
 | "Run it from the cloud thread" | No key there. Generation runs on the owner's Mac. |
-| "The dry-run says clips are missing, regenerate them" | Once Task 1 has landed: check hydration first (`git status` + `dvc status`, `dvc checkout`/`dvc pull` for `static/assets/voice.dvc`). Missing previously tracked clips are an unpulled checkout, not a regeneration queue — and the guard refuses the run until hydrated. |
-| "Push the clips PR, CI/hooks will upload the audio" | Post-Task-1: hooks are a backstop only and web/MCP pushes bypass them. `dvc add static/assets/voice` + `dvc push -j 4` before pushing Git pointers, every snapshot. |
-| "Commit the .ogg files so reviewers can play them" | Post-Task-1: clip bytes are DVC media, not Git files. Reviewers need a hydrated checkout; only the pointer, scripts, and cast/glossary metadata go to Git. Pre-Task-1, clips are committed to Git as before. |
+| "The dry-run says clips are missing, regenerate them" | Check hydration first (`git status` + `dvc status`, `dvc checkout`/`dvc pull` for `static/assets/voice.dvc`). Missing previously tracked clips are an unpulled checkout, not a regeneration queue — and the guard refuses the run until hydrated. |
+| "Push the clips PR, CI/hooks will upload the audio" | Hooks are a backstop only and web/MCP pushes bypass them. `dvc add static/assets/voice` + `dvc push -j 4` before pushing Git pointers, every snapshot. |
+| "Commit the .ogg files so reviewers can play them" | Clip bytes are DVC media, not Git files. Reviewers need a hydrated checkout; only the pointer, scripts, and cast/glossary metadata go to Git. |
