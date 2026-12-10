@@ -75,13 +75,18 @@ function runHook(
   stdin: string,
   env: Record<string, string> = {},
   remoteName = "origin",
-  remoteUrl = "https://example.invalid/repo.git",
+  remoteUrl: string | null = "https://example.invalid/repo.git",
 ) {
   const hookPath = join(root, ".husky", hook);
   mkdirSync(join(root, ".husky"), { recursive: true });
   writeFileSync(hookPath, readFileSync(join(REPO_ROOT, ".husky", hook)));
   // Git invokes pre-push with the destination remote name and URL as $1/$2.
-  return spawnSync("sh", [hookPath, remoteName, remoteUrl], {
+  // Passing remoteUrl=null invokes the hook with $1 only (no $2).
+  const args =
+    remoteUrl === null
+      ? [hookPath, remoteName]
+      : [hookPath, remoteName, remoteUrl];
+  return spawnSync("sh", args, {
     cwd: root,
     input: stdin,
     encoding: "utf-8",
@@ -373,6 +378,58 @@ describe("pre-push hook", () => {
       {},
       "aaa",
       PUSH_B,
+    );
+    expect(r.status).toBe(0);
+    expect(dvcCalls(root)).toContain("push -j 4");
+  });
+
+  it("fails closed with $1 only when the named remote fetches elsewhere than it pushes", () => {
+    const FETCH_URL = "https://example.invalid/fetch-a.git";
+    const PUSH_URL = "https://example.invalid/push-b.git";
+    const root = makeRepo();
+    commitFile(root, "code.ts", "v1", "base");
+    installFakeDvc(root);
+    git(root, "checkout", "-qb", "feature");
+    const head = commitFile(root, "x.dvc", "v1", "pointer change");
+    // origin fetches A (its tracking ref already knows the tip, hiding the
+    // unpublished pointer commit) but pushes to B, and no remote fetches B.
+    // Invoked with $1 only, A's history must not be trusted for B.
+    git(root, "config", "remote.origin.url", FETCH_URL);
+    git(root, "config", "remote.origin.pushurl", PUSH_URL);
+    git(root, "update-ref", "refs/remotes/origin/main", head);
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/feature", head, ZERO),
+      {},
+      "origin",
+      null,
+    );
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(
+      "no configured remote fetches the push destination",
+    );
+    expect(r.stderr).toContain(PUSH_URL);
+    expect(dvcCalls(root)).not.toContain("push");
+  });
+
+  it("resolves history normally with $1 only when fetch and push URLs match", () => {
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    installFakeDvc(root);
+    git(root, "checkout", "-qb", "feature");
+    const head = commitFile(root, "x.dvc", "v1", "pointer change");
+    // origin has no pushurl, so its fetch URL is its effective push URL;
+    // its tracking history (stopping at base) resolves the range and the
+    // pointer commit is detected.
+    git(root, "update-ref", "refs/remotes/origin/main", base);
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/feature", head, ZERO),
+      {},
+      "origin",
+      null,
     );
     expect(r.status).toBe(0);
     expect(dvcCalls(root)).toContain("push -j 4");
