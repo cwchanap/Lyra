@@ -393,9 +393,13 @@ stays ignored and regenerated as before.
 
 ### Install and authentication
 
-- Install the exact pins into the gitignored repo-local virtualenv (Python
-  3.12): `python3.12 -m venv .venv-dvc && .venv-dvc/bin/python -m pip install -r requirements-dvc.txt`
-  (Windows: `.venv-dvc/Scripts/python.exe` for both commands). Installing
+- Install the exact pins into the gitignored repo-local virtualenv. Create
+  the venv with an already-installed Python 3.12 — POSIX:
+  `python3.12 -m venv .venv-dvc`; Windows: `py -3.12 -m venv .venv-dvc` —
+  then install with the venv's own Python, which does not exist until
+  creation: `.venv-dvc/bin/python -m pip install -r requirements-dvc.txt`
+  (Windows: `.venv-dvc/Scripts/python.exe -m pip install -r requirements-dvc.txt`).
+  Installing
   does **not** put `dvc` on `PATH`: for interactive shells either activate
   the virtualenv (`source .venv-dvc/bin/activate`; Windows:
   `.venv-dvc\Scripts\activate`) so bare `dvc` resolves to the pinned build,

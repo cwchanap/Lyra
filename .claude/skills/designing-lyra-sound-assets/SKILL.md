@@ -51,11 +51,14 @@ planning:
    does a missing catalog file mean a genuinely unauthored sound.
 
 Planning itself changes no media bytes, so no `dvc add` is needed for the
-plan. The publication handoff after approved generation is mandatory and
-lives outside this skill: whoever runs `audio:generate` (or edits audio by
-hand) must `dvc add` the affected directory (`static/assets/audio`), commit
-the pointer with the catalog/plan YAML, and `dvc push -j 4` **before**
-pushing Git. `audio:generate` (including `--dry-run`) is hydration-guarded
+plan. The publication handoff after approved generation applies **once
+Task 1 of the migration has landed** (pointers/config exist) and lives
+outside this skill: whoever runs `audio:generate` (or edits audio by hand)
+must `dvc add` the affected directory (`static/assets/audio`), commit the
+pointer with the catalog/plan YAML, and `dvc push -j 4` **before** pushing
+Git. **Until Task 1 lands, retain the existing pre-DVC Git workflow**:
+generated audio bytes are committed to Git with the catalog/plan YAML, as
+before, and there is no DVC publication step yet. `audio:generate` (including `--dry-run`) is hydration-guarded
 and fails before planning/provider calls on an unhydrated tree, but that is
 a backstop — hydrate before relying on any missing-audio list, and never
 rely on Husky hooks (GitHub MCP/web and `HUSKY=0` bypass them). Approval
@@ -165,9 +168,11 @@ plan, not scenes, catalog, or generated resources.
 - Encoding channel in the ID, such as `bgm.rain`, instead of `channel: bgm`.
 - Omitting `catalogSnapshot`, `rejected`, or real evidence lines.
 - Treating SFX as cueable scene metadata in v1.
-- Planning from an unhydrated audio tree: a missing previously tracked OGG
-  is an unpulled checkout, not a gap to fill with new paid generation.
-- Publishing generated audio by committing bytes to Git, or pushing Git
-  pointers before `dvc add static/assets/audio` + `dvc push -j 4`. (The
-  generation run owns this handoff; this planning skill never does the
-  upload itself.)
+- Planning from an unhydrated audio tree (once Task 1 has landed): a missing
+  previously tracked OGG is an unpulled checkout, not a gap to fill with new
+  paid generation.
+- Publishing generated audio (post-Task-1) by committing bytes to Git, or
+  pushing Git pointers before `dvc add static/assets/audio` +
+  `dvc push -j 4`. (The generation run owns this handoff; this planning
+  skill never does the upload itself. Pre-Task-1, bytes are committed to Git
+  as before.)
