@@ -58,10 +58,14 @@ elif [ -n "${1:-}" ] && git remote 2>/dev/null | grep -qx "$1"; then
   # Without $2 the destination is $1's effective push URL (pushurl, else
   # fetch URL). Only remotes fetching that URL have trustworthy tracking
   # refs; $1's own refs count only when its fetch URL equals its push URL.
-  effective_push="$(git remote get-url --push "$1" 2>/dev/null || true)"
+  # A failed or empty lookup must never match: two empty strings compare
+  # equal and would trust an unidentified remote. Clear/skip on failure so
+  # only successful, nonempty lookups match; otherwise dest_remotes stays
+  # empty and new refs fail closed below.
+  effective_push="$(git remote get-url --push "$1" 2>/dev/null)" || effective_push=""
   for r in $(git remote 2>/dev/null); do
-    u="$(git remote get-url "$r" 2>/dev/null || true)"
-    if [ "$u" = "$effective_push" ]; then
+    u="$(git remote get-url "$r" 2>/dev/null)" || continue
+    if [ -n "$effective_push" ] && [ -n "$u" ] && [ "$u" = "$effective_push" ]; then
       dest_remotes="$dest_remotes $r"
     fi
   done

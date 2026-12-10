@@ -435,6 +435,50 @@ describe("pre-push hook", () => {
     expect(dvcCalls(root)).toContain("push -j 4");
   });
 
+  it("fails closed with $1 only when remote get-url lookups fail", () => {
+    const root = makeRepo();
+    commitFile(root, "code.ts", "v1", "base");
+    installFakeDvc(root);
+    git(root, "checkout", "-qb", "feature");
+    const head = commitFile(root, "x.dvc", "v1", "pointer change");
+    // origin's tracking ref already knows the tip, hiding the unpublished
+    // pointer commit. If both get-url lookups fail, their outputs must not
+    // match (two empty/failed values are not an identity): the hook must
+    // fail closed instead of trusting origin and passing as code-only.
+    // The shim prints a URL yet exits nonzero, so only exit-status-aware
+    // lookups reject it.
+    git(root, "update-ref", "refs/remotes/origin/main", head);
+    const realGit = spawnSync("which", ["git"], {
+      encoding: "utf-8",
+    }).stdout.trim();
+    const stubDir = join(root, "stub-bin");
+    mkdirSync(stubDir, { recursive: true });
+    const shim = join(stubDir, "git");
+    writeFileSync(
+      shim,
+      `#!/bin/sh\nif [ "$1" = "remote" ] && [ "$2" = "get-url" ]; then echo "https://example.invalid/repo.git"; echo "fatal: stubbed get-url failure" >&2; exit 128; fi\nexec "${realGit}" "$@"\n`,
+    );
+    chmodSync(shim, 0o755);
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/feature", head, ZERO),
+      {
+        PATH: `${stubDir}:${process.env["PATH"] ?? ""}`,
+      },
+      "origin",
+      null,
+    );
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(
+      "no configured remote fetches the push destination",
+    );
+    expect(r.stderr).toContain(
+      "Push through a remote that fetches the destination",
+    );
+    expect(dvcCalls(root)).not.toContain("push");
+  });
+
   it("detects a pointer introduced by a root commit (unrelated-history force push)", () => {
     const root = makeRepo();
     // Published base already contains the same pointer content, so the net
