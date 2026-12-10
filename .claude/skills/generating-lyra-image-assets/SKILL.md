@@ -64,12 +64,16 @@ Once Task 1 lands, before trusting any `scenes:compile` missing-asset output:
 3. Only after hydration does a compiler `assetFileMissing` warning mean a
    genuinely unauthored asset to fill. Keep that authoring path unchanged.
 
-After generating/editing (step 8 below), publish the bytes through DVC
+After generating/editing, publication differs by migration stage. **Once
+Task 1 has landed** (pointers/config exist), publish the bytes through DVC
 before any Git publication: `dvc add` only the affected directory (e.g.
 `dvc add static/assets/backgrounds` — never `static/assets`), commit the
 pointer with any related YAML/prompt changes, then `dvc push -j 4` before
-pushing Git. The Husky hooks are a backstop only (GitHub MCP/web writes and
-`HUSKY=0` bypass them). Bare Vite builds are not hydration-guarded: hydrate
+pushing Git; the Husky hooks are a backstop only (GitHub MCP/web writes and
+`HUSKY=0` bypass them). **Until Task 1 lands, retain the existing pre-DVC Git
+workflow**: commit the PNGs together with any related YAML/prompt changes, as
+before — there is no DVC publication step yet. Bare Vite builds are not
+hydration-guarded: hydrate
 and run `bun run scenes:compile` first, or use the supported Tauri commands.
 
 ## Workflow
@@ -121,12 +125,14 @@ and run `bun run scenes:compile` first, or use the supported Tauri commands.
    - `bun run scenes:compile`
    - on Unix-like development/CI hosts, run `file -b <touched PNG paths>` and verify each output reports the policy dimensions plus RGB for opaque backgrounds or RGBA for transparent portrait/evidence assets; use an equivalent image-metadata inspector only when `file` is unavailable
    - focused UI/e2e checks when portrait or evidence dimensions/layout changed
-9. Publish through DVC before any Git publication (mandatory): `dvc add` only
-   the affected directory, `dvc status` clean for it, commit the pointer with
-   any related YAML/prompt changes, then `dvc push -j 4` **before** pushing
-   Git. Every changed snapshot (including intermediate commits) is uploaded
-   at authoring time; Husky is only a backstop and GitHub MCP/web or
-   `HUSKY=0` bypass it. Never commit the PNG bytes to Git, and never
+9. Publish (mandatory once Task 1 has landed; until then retain the existing
+   pre-DVC Git workflow — commit the PNGs with any related YAML/prompt
+   changes, as before, and skip this step): `dvc add` only the affected
+   directory, `dvc status` clean for it, commit the pointer with any related
+   YAML/prompt changes, then `dvc push -j 4` **before** pushing Git. Every
+   changed snapshot (including intermediate commits) is uploaded at authoring
+   time; Husky is only a backstop and GitHub MCP/web or `HUSKY=0` bypass it.
+   Post-Task-1, never commit the PNG bytes to Git, and never
    `dvc add static/assets` (it would hide Git-owned config).
 10. Report final workspace paths, whether built-in `image_gen` or CLI fallback
     was used, and any remaining unrelated asset warnings.
@@ -203,10 +209,12 @@ model's requirements.
   prompts, not paths.
 - Claiming assets are fixed without rerunning `scenes:compile` and dimension
   checks.
-- Generating over a missing file without hydrating first: a missing
-  previously tracked PNG is an unpulled checkout, not missing art. Hydrate
-  (`dvc checkout`/`dvc pull`) and re-check before generating.
-- Force-checking-out over in-progress media edits, or `dvc add static/assets`
-  instead of the affected directory.
-- Pushing Git pointers before `dvc push -j 4` (or relying on the pre-push
-  hook / GitHub web / MCP path, which may never upload the bytes).
+- Generating over a missing file without hydrating first (once Task 1 has
+  landed): a missing previously tracked PNG is an unpulled checkout, not
+  missing art. Hydrate (`dvc checkout`/`dvc pull`) and re-check before
+  generating.
+- Force-checking-out over in-progress media edits, or (post-Task-1)
+  `dvc add static/assets` instead of the affected directory.
+- Pushing Git pointers before `dvc push -j 4` (post-Task-1; or relying on
+  the pre-push hook / GitHub web / MCP path, which may never upload the
+  bytes).
