@@ -35,6 +35,8 @@ packages/scripts/.voice-cache/
 .devin/config.local.json
 .tmp-*
 
+.venv-dvc/
+
 coverage/
 test-results/
 apps/game/logs/

@@ -1,1 +1,22 @@
 bunx lint-staged
+
+# DVC guard: block the commit while tracked media is modified/missing
+# locally (`dvc add <dir>` after intentional edits, `dvc checkout`/`dvc pull`
+# to restore). Skipped entirely before DVC is initialized, so code-only
+# commits never need DVC or Drive credentials. Pinned executable only —
+# resolved from the Git root without venv activation or ambient `dvc`.
+if [ -f "$(git rev-parse --show-toplevel)/.dvc/config" ]; then
+  dvc_root="$(git rev-parse --show-toplevel)"
+  dvc_bin="$dvc_root/.venv-dvc/bin/dvc"
+  [ -x "$dvc_bin" ] || dvc_bin="$dvc_root/.venv-dvc/Scripts/dvc.exe"
+  if [ ! -x "$dvc_bin" ]; then
+    echo "pre-commit: DVC is initialized but the pinned executable is missing at .venv-dvc." >&2
+    echo "Install it with: python3.12 -m venv .venv-dvc && .venv-dvc/bin/python -m pip install -r requirements-dvc.txt" >&2
+    exit 1
+  fi
+  if ! (cd "$dvc_root" && "$dvc_bin" status -q); then
+    echo "pre-commit: tracked media is modified or missing (dvc status failed)." >&2
+    echo "Run \`dvc status\`, then \`dvc add <dir>\` for intentional edits or \`dvc checkout\`/\`dvc pull\` to restore, and commit again." >&2
+    exit 1
+  fi
+fi

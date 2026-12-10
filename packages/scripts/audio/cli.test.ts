@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
@@ -211,6 +212,70 @@ describe("audio cli", () => {
     // tag_002 gets bgs_beta (from the ./-prefixed spelling). Both must survive.
     expect(applied).toContain("- **BGS:** bgs_alpha");
     expect(applied).toContain("- **BGS:** bgs_beta");
+  });
+});
+
+describe("audio cli generate hydration guard", () => {
+  const origKey = process.env["ELEVENLABS_API_KEY"];
+  const fetchMock = vi.fn();
+
+  afterEach(() => {
+    if (origKey === undefined) delete process.env["ELEVENLABS_API_KEY"];
+    else process.env["ELEVENLABS_API_KEY"] = origKey;
+    fetchMock.mockReset();
+    vi.unstubAllGlobals();
+  });
+
+  function unhydratedRepo(): { repoRoot: string; planPath: string } {
+    const repoRoot = createRepoRoot();
+    // An initialized migrated tree with no pointers/manifests: unhydrated.
+    mkdirSync(join(repoRoot, ".dvc"), { recursive: true });
+    writeFileSync(
+      join(repoRoot, ".dvc/config"),
+      "[cache]\n    dir = ../cache\n",
+    );
+    const planPath = writePlan(
+      repoRoot,
+      "guard.sound-plan.yaml",
+      planWithCue("docs/stories_plan/chapter_1/scene_0.md"),
+    );
+    return { repoRoot, planPath };
+  }
+
+  it("fails dry-run before planning when unhydrated", async () => {
+    const { repoRoot, planPath } = unhydratedRepo();
+    const stderr: string[] = [];
+    const code = await runAudioCli(["generate", planPath, "--dry-run"], {
+      repoRoot,
+      cwd: repoRoot,
+      stderr: (m) => stderr.push(m),
+    });
+    expect(code).toBe(2);
+    expect(stderr.join("\n")).toContain("DVC hydration check FAILED");
+    expect(stderr.join("\n")).toContain("dvc pull");
+  });
+
+  it("fails a real run with zero provider calls and no output writes", async () => {
+    process.env["ELEVENLABS_API_KEY"] = "test-key";
+    fetchMock.mockResolvedValue(
+      new Response(new Uint8Array([1]), { status: 200, statusText: "OK" }),
+    );
+    vi.stubGlobal("fetch", fetchMock as unknown as typeof globalThis.fetch);
+    const { repoRoot, planPath } = unhydratedRepo();
+    const stderr: string[] = [];
+    const code = await runAudioCli(["generate", planPath], {
+      repoRoot,
+      cwd: repoRoot,
+      stderr: (m) => stderr.push(m),
+    });
+    expect(code).toBe(2);
+    expect(stderr.join("\n")).toContain("DVC hydration check FAILED");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(
+      existsSync(
+        join(repoRoot, "static/assets/audio/bgs/rain_street_light.ogg"),
+      ),
+    ).toBe(false);
   });
 });
 

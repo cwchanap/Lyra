@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { checkDvcHydration } from "../dvc-hydration";
 import { parseAudioCatalogText } from "./audio-catalog";
 
 const CHANNELS = 2;
@@ -19,6 +20,18 @@ const catalog = parseAudioCatalogText(
   AUDIO_CATALOG_PATH,
 );
 if (!catalog.ok) throw new Error(JSON.stringify(catalog.diagnostics));
+// Permanently fail on an unhydrated migrated tree: a missing previously
+// tracked OGG must never be skipped as "genuinely unauthored" below. The
+// guard only checks the audio pointer's tracked manifest; catalog entries
+// with no tracked file keep the skip behavior.
+const hydration = checkDvcHydration(REPO_ROOT, {
+  only: ["static/assets/audio.dvc"],
+});
+if (!hydration.ok) {
+  throw new Error(
+    `DVC hydration check FAILED (audio scope):\n${hydration.problems.join("\n")}`,
+  );
+}
 const ASSETS = Object.entries(catalog.value.bgm)
   .filter(([, entry]) => entry.loop)
   .map(([id]) => id)
