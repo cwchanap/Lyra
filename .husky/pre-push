@@ -15,9 +15,11 @@
 #   referenced revisions explicitly first; an unrelated workspace push
 #   does not cover them.
 # - New refs establish their range only from remotes that FETCH from the
-#   destination actually being pushed to ($2). A remote that merely pushes
-#   there via a pushurl while fetching elsewhere has tracking refs for a
-#   different repository, which must never stand in for destination history.
+#   destination actually being pushed to ($2), excluding every commit
+#   reachable from those destination tracking refs. A remote that merely
+#   pushes there via a pushurl while fetching elsewhere has tracking refs
+#   for a different repository, which must never stand in for destination
+#   history. Like pre-commit, the hook is inert until `.dvc/config` exists.
 # - Deleted refs are skipped. If an outgoing range cannot be established,
 #   fail closed.
 
@@ -26,6 +28,12 @@ is_zero_sha() {
 }
 
 dvc_root="$(git rev-parse --show-toplevel)" || exit 1
+
+# Inert before DVC initialization (same gate as pre-commit): a code-only
+# first push to an empty remote must not be blocked while `.dvc/config`
+# does not exist yet.
+[ -f "$dvc_root/.dvc/config" ] || exit 0
+
 current_branch="$(git symbolic-ref --short HEAD 2>/dev/null || true)"
 head_sha="$(git rev-parse HEAD 2>/dev/null || true)"
 
@@ -79,32 +87,42 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   # Deletion updates carry a zero local sha: nothing is published.
   is_zero_sha "$local_sha" && continue
 
+  base=""
   if [ -n "$remote_sha" ] && ! is_zero_sha "$remote_sha"; then
     base="$remote_sha"
+    commits="$(git rev-list "$base..$local_sha" 2>/dev/null)" || {
+      echo "pre-push: cannot list outgoing commits for $local_ref ($base..$local_sha); failing closed." >&2
+      exit 1
+    }
   else
-    # New ref: establish the range from remotes that FETCH from the push
-    # destination only. Another remote already holding the tip must not
-    # shrink the range and hide unpublished pointer commits, and a
-    # pushurl-only remote's fetch history describes a different repository.
+    # New ref: outgoing commits are those NOT reachable from ANY verified
+    # destination tracking ref. Another remote already holding the tip
+    # must not shrink the range and hide unpublished pointer commits, and
+    # a pushurl-only remote's fetch history describes a different
+    # repository. Excluding all destination refs (not just the first
+    # merge-base in refname order) also lets a tag/new ref pointing at a
+    # commit the destination already has — via any published branch —
+    # pass as already-published instead of re-scanning its history.
     if [ -z "$dest_remotes" ]; then
       echo "pre-push: no configured remote fetches the push destination (${2:-${effective_push:-unknown}}) for new ref $local_ref, so destination history cannot be established; refusing to push without DVC verification." >&2
       echo "Push through a remote that fetches the destination (or fetch from it first), then push again." >&2
       exit 1
     fi
-    base=""
+    dest_shas=""
     for dest in $dest_remotes; do
       for candidate in $(git for-each-ref --format='%(objectname)' "refs/remotes/$dest/" 2>/dev/null); do
-        if mb="$(git merge-base "$local_sha" "$candidate" 2>/dev/null)"; then
-          base="$mb"
-          break
-        fi
+        dest_shas="$dest_shas $candidate"
       done
-      [ -n "$base" ] && break
     done
-    if [ -z "$base" ]; then
+    if [ -z "$dest_shas" ]; then
       echo "pre-push: cannot establish an outgoing range for $local_ref from destination fetch history ($dest_remotes); refusing to push without DVC verification." >&2
       exit 1
     fi
+    # shellcheck disable=SC2086 -- dest_shas is a word list of SHAs by construction
+    commits="$(git rev-list "$local_sha" --not $dest_shas 2>/dev/null)" || {
+      echo "pre-push: cannot list outgoing commits for $local_ref; failing closed." >&2
+      exit 1
+    }
   fi
 
   # Examine every outgoing commit (not just the net diff) so intermediate
@@ -112,10 +130,6 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   # compared against their first parent — plain diff-tree emits nothing
   # for merges, which would hide merge-resolution pointer changes.
   pointer_change=0
-  commits="$(git rev-list "$base..$local_sha" 2>/dev/null)" || {
-    echo "pre-push: cannot list outgoing commits for $local_ref ($base..$local_sha); failing closed." >&2
-    exit 1
-  }
   for commit in $commits; do
     parents="$(git rev-list --parents -n 1 "$commit" 2>/dev/null)"
     # Root commits emit no parent field at all; `cut -f2` would return the
@@ -134,12 +148,15 @@ while read -r local_ref local_sha remote_ref remote_sha; do
       break
     fi
   done
-  if [ "$pointer_change" = 0 ] && git diff --name-only "$base..$local_sha" -- '*.dvc' 2>/dev/null | grep -q .; then
+  if [ "$pointer_change" = 0 ] && [ -n "$base" ] && git diff --name-only "$base..$local_sha" -- '*.dvc' 2>/dev/null | grep -q .; then
     pointer_change=1
   fi
   [ "$pointer_change" = 0 ] && continue
 
-  if [ "$local_ref" = "refs/heads/$current_branch" ] && [ "$local_sha" = "$head_sha" ] && [ -n "$current_branch" ]; then
+  # `git push origin HEAD:foo` reports local_ref as plain HEAD; accept it
+  # as the current branch when its SHA is exactly HEAD (the workspace
+  # snapshot then covers the pushed commit).
+  if { [ "$local_ref" = "refs/heads/$current_branch" ] || [ "$local_ref" = "HEAD" ]; } && [ "$local_sha" = "$head_sha" ] && [ -n "$head_sha" ] && [ -n "$current_branch" ]; then
     workspace_push=1
   else
     other_ref_pointer_change="$other_ref_pointer_change $local_ref"

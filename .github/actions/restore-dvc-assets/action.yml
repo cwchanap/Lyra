@@ -43,10 +43,28 @@ runs:
       uses: actions/setup-python@v5
       with:
         python-version: "3.12"
+        cache: pip
 
     - name: Install pinned DVC
       shell: bash
       run: pip install -r requirements-dvc.txt
+
+    # The committed cache is <repo>/.dvc/cache: `dvc config cache.dir
+    # .dvc/cache` at the repo root stores `dir = cache` in .dvc/config
+    # (relative to .dvc/). Assert the resolution here, before restore,
+    # so a wrong stored value fails loudly instead of caching an empty
+    # .dvc/cache (or a stray repo-root cache/) that the restore below
+    # would never populate.
+    - name: Verify DVC cache dir resolves to .dvc/cache
+      shell: bash
+      run: |
+        expected="$PWD/.dvc/cache"
+        resolved="$(dvc cache dir)"
+        if [ "$resolved" != "$expected" ]; then
+          echo "::error title=Wrong DVC cache dir::dvc cache dir resolved to '$resolved', expected '$expected'. Set it with 'dvc config cache.dir .dvc/cache' from the repo root (stored as 'dir = cache' in .dvc/config)."
+          exit 1
+        fi
+        echo "DVC cache dir OK: $resolved"
 
     - name: Restore DVC cache (full)
       if: ${{ inputs.scope == 'full' }}
@@ -107,6 +125,9 @@ runs:
         SCOPE: ${{ inputs.scope }}
         GDRIVE_CREDENTIALS_DATA: ${{ inputs.gdrive-credentials-data }}
       run: |
+        # Never leave --local service-account mode behind on failure:
+        # config.local (autostage/auth) must not survive this step.
+        trap 'rm -f .dvc/config.local' EXIT
         targets=""
         if [ "$SCOPE" = "openings" ]; then
           targets="apps/game/src-tauri/resources/openings.dvc"
@@ -176,7 +197,10 @@ runs:
     # after a verified-clean restore, so a failed/incomplete tree is
     # never saved. Concurrent same-key saves are harmless: the loser
     # only logs "Failed to save" (ReserveCacheError is non-fatal in
-    # actions/cache/save@v4).
+    # actions/cache/save@v4). Saves reuse the restore step's
+    # cache-primary-key verbatim: recomputing hashFiles('**/*.dvc')
+    # here would also hash the hydrated .dvc/cache/** contents and
+    # never match the restore key.
     - name: Prune full cache (dvc gc -w -f)
       if: ${{ inputs.scope == 'full' && steps.resolve.outputs.restored == 'true' && steps.resolve.outputs.exact-hit != 'true' }}
       shell: bash
@@ -187,7 +211,7 @@ runs:
       uses: actions/cache/save@v4
       with:
         path: .dvc/cache
-        key: dvc-cache-full-v1-${{ hashFiles('**/*.dvc', '.dvc/config') }}
+        key: ${{ steps.cache-full.outputs.cache-primary-key }}
 
     # Openings scope on an exact miss: the fresh runner holds only
     # this target's independently complete cache, so save it as-is.
@@ -198,4 +222,4 @@ runs:
       uses: actions/cache/save@v4
       with:
         path: .dvc/cache
-        key: dvc-cache-openings-v1-${{ hashFiles('apps/game/src-tauri/resources/openings.dvc', '.dvc/config') }}
+        key: ${{ steps.cache-openings.outputs.cache-primary-key }}
