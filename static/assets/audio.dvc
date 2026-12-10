@@ -1,0 +1,6 @@
+outs:
+- md5: 5ee20d6a370ff38446797a10cb9ab2c4.dir
+  size: 14780316
+  nfiles: 37
+  hash: md5
+  path: audio

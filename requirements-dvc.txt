@@ -1,0 +1,10 @@
+# Pinned DVC toolchain (Python 3.12). Install into the repo-local venv:
+#   python3.12 -m venv .venv-dvc
+#   .venv-dvc/bin/python -m pip install -r requirements-dvc.txt
+dvc==3.67.1
+dvc-gdrive==3.0.1
+# Transitives pinned to the proven-compatible combo (cryptography>=44 breaks
+# pyOpenSSL's GEN_EMAIL import used by PyDrive2 OAuth).
+cryptography==43.0.3
+pyOpenSSL==24.2.1
+PyDrive2==1.21.3
