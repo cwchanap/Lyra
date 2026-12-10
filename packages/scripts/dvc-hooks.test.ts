@@ -65,6 +65,7 @@ function makeRepo(): string {
   git(root, "config", "user.email", "test@example.com");
   git(root, "config", "user.name", "Test");
   git(root, "config", "commit.gpgsign", "false");
+  git(root, "remote", "add", "origin", "https://example.invalid/repo.git");
   return root;
 }
 
@@ -73,16 +74,22 @@ function runHook(
   hook: string,
   stdin: string,
   env: Record<string, string> = {},
+  remoteName = "origin",
 ) {
   const hookPath = join(root, ".husky", hook);
   mkdirSync(join(root, ".husky"), { recursive: true });
   writeFileSync(hookPath, readFileSync(join(REPO_ROOT, ".husky", hook)));
-  return spawnSync("sh", [hookPath], {
-    cwd: root,
-    input: stdin,
-    encoding: "utf-8",
-    env: { ...process.env, ...env },
-  });
+  // Git invokes pre-push with the destination remote name and URL as $1/$2.
+  return spawnSync(
+    "sh",
+    [hookPath, remoteName, "https://example.invalid/repo.git"],
+    {
+      cwd: root,
+      input: stdin,
+      encoding: "utf-8",
+      env: { ...process.env, ...env },
+    },
+  );
 }
 
 function pushLine(
@@ -221,6 +228,97 @@ describe("pre-push hook", () => {
     );
     expect(r.status).toBe(0);
     expect(dvcCalls(root)).toBe("");
+  });
+
+  it("detects merge-resolution pointer changes (and a later merge reverting them)", () => {
+    const root = makeRepo();
+    commitFile(root, "x.dvc", "v1", "base pointer");
+    const base = commitFile(root, "code.ts", "v1", "published base");
+    installFakeDvc(root);
+
+    // Two code-only branches off the published base. Neither changes the
+    // pointer; the merges themselves introduce v3, then restore v1, so the
+    // net diff is empty and only merge first-parent diffs can detect it.
+    git(root, "checkout", "-qb", "feature1");
+    commitFile(root, "feature1.ts", "1", "feature1 code");
+    git(root, "checkout", "-q", "main");
+    git(root, "merge", "--no-commit", "-q", "feature1");
+    commitFile(root, "x.dvc", "v3-merged", "merge resolution edits pointer");
+    const afterFirstMerge = git(root, "rev-parse", "HEAD");
+
+    git(root, "checkout", "-qb", "feature2", base);
+    commitFile(root, "feature2.ts", "2", "feature2 code");
+    git(root, "checkout", "-q", "main");
+    git(root, "merge", "--no-commit", "-q", "feature2");
+    const head = commitFile(
+      root,
+      "x.dvc",
+      "v1",
+      "merge revert restores pointer",
+    );
+    expect(afterFirstMerge).not.toBe(head);
+
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/main", head, base),
+    );
+    expect(r.status).toBe(0);
+    expect(dvcCalls(root)).toContain("push -j 4");
+  });
+
+  it("uses only the destination remote's history for a new ref", () => {
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    installFakeDvc(root);
+    git(root, "checkout", "-qb", "feature");
+    const head = commitFile(root, "x.dvc", "v1", "pointer change");
+    // Another remote already knows the tip; the destination (origin) does
+    // not. The unpublished pointer commit must still be detected.
+    git(root, "update-ref", "refs/remotes/other/main", head);
+    git(root, "update-ref", "refs/remotes/origin/main", base);
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/feature", head, ZERO),
+    );
+    expect(r.status).toBe(0);
+    expect(dvcCalls(root)).toContain("push -j 4");
+  });
+
+  it("fails closed for a new ref when the destination remote has no known history", () => {
+    const root = makeRepo();
+    commitFile(root, "code.ts", "v1", "base");
+    git(root, "checkout", "-qb", "feature");
+    const head = commitFile(root, "code.ts", "v2", "feature code");
+    // Only a foreign remote knows this history; origin has none.
+    git(root, "update-ref", "refs/remotes/other/main", head);
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/feature", head, ZERO),
+    );
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("cannot establish an outgoing range");
+    expect(r.stderr).toContain("origin");
+  });
+
+  it("refuses the workspace push when working-tree pointers differ from HEAD", () => {
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    installFakeDvc(root);
+    const head = commitFile(root, "x.dvc", "v1", "pointer");
+    // An uncommitted `dvc add` after the last commit would make the
+    // workspace snapshot differ from the committed one being pushed.
+    writeFileSync(join(root, "x.dvc"), "uncommitted-pointer");
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/main", head, base),
+    );
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("differ from HEAD");
+    expect(dvcCalls(root)).not.toContain("push");
   });
 });
 
