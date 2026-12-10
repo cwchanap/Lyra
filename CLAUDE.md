@@ -405,21 +405,27 @@ stays ignored and regenerated as before.
   `.venv-dvc\Scripts\activate`) so bare `dvc` resolves to the pinned build,
   or prefix every command with the pinned path (`.venv-dvc/bin/dvc ...` /
   `.venv-dvc/Scripts/dvc.exe ...`). Never rely on an ambient `dvc`. Hooks
-  and the merge driver are the exception: they resolve the pinned executable
-  from the Git root themselves, without shell activation, and fail with the
-  install command above when it is missing.
+  are the exception: they resolve the pinned executable from the Git root
+  themselves, without shell activation, and fail with the install command
+  above when it is missing. The merge driver instead uses the quoted
+  repo-relative path below (drivers run from the worktree root).
 - Auth is always `--local`: developer OAuth write credentials and CI's
   Viewer-only service account go in the ignored `.dvc/config.local` (or the
   `GDRIVE_CREDENTIALS_DATA` environment variable in CI's fallback step only).
   **Never** put secrets in `.dvc/config`, Git, logs, the cache, or build
   output. The committed `.dvc/config` holds only the remote name
   (`gdrive_storage`), `core.autostage true`, `jobs 4`,
-  `gdrive_acknowledge_abuse true`, and `cache.dir cache` (project-relative;
-  overridable per-worktree, see below).
+  `gdrive_acknowledge_abuse true`, and the cache dir set from the repo root
+  with `dvc config cache.dir .dvc/cache` (stored as `dir = cache` in
+  `.dvc/config`, relative to `.dvc/`, resolving to `<repo>/.dvc/cache` — the
+  CI composite asserts this resolution before restore; overridable
+  per-worktree, see below).
 - Fresh clone: install `.venv-dvc` and activate it (or use the pinned path
   prefix throughout, per above), then `dvc checkout` when the local cache
   already holds the objects, otherwise `dvc pull -j 4`; verify with
-  `dvc status` (clean = `{}` / no output) before any Bun command that reads
+  `dvc status` (clean = exit 0 and `dvc status --json` prints exactly `{}`;
+  plain `dvc status` prints "Data and pipelines are up to date." when clean —
+  only `-q` is silent) before any Bun command that reads
   media. Existing workspace: run **both** `git status` and `dvc status`
   before restoring anything — preserve in-progress image/audio edits, and
   never force-checkout or auto-restore over them. There is no runtime or
@@ -481,7 +487,9 @@ must work in a shell with no activated Python and no `dvc` on `PATH`.
   commit with `dvc add` / `dvc checkout` / `dvc pull` guidance. Before DVC
   initialization this step is skipped entirely, so code-only commits never
   need DVC or Drive credentials.
-- `pre-push`: reads Git's stdin ref updates, skips deletions, and scans
+- `pre-push`: inert until `.dvc/config` exists (same gate as pre-commit —
+  a code-only first push to an empty remote is never blocked pre-Task-1);
+  reads Git's stdin ref updates, skips deletions, and scans
   **every** outgoing commit's diff (including intermediate pointer
   changes/reverts and merges vs first parent). Proven code-only pushes skip
   DVC and Drive entirely. A pointer-changing push of the checked-out current
@@ -503,7 +511,8 @@ must work in a shell with no activated Python and no `dvc` on `PATH`.
   ignored `.dvc/config.local` auth (`--local`), and a Lyra-only shared cache
   via an absolute local override, e.g.
   `dvc config --local cache.dir "$HOME/.cache/dvc/lyra"`. The absolute local
-  override wins over the project `cache.dir cache`; never rely on a global
+  override wins over the project `cache.dir .dvc/cache` (stored `dir = cache`);
+  never rely on a global
   cache setting, and never commit `config.local` or copy one worktree's
   secrets into Git (configure credentials `--local` per worktree, or copy
   only from a trusted local source outside Git).
@@ -512,14 +521,18 @@ must work in a shell with no activated Python and no `dvc` on `PATH`.
   isolated CI caches (below). Keep the default `reflink,copy` cache type.
 - Directory merge driver (Task 1): `*.dvc merge=dvc` in `.gitattributes`
   (without resurrecting obsolete LFS rules), configured locally per checkout
-  with the deterministic pinned executable resolved from the Git root. The
-  executable path needs its **own** quotes inside the configured value (the
-  outer quotes only protect the shell assignment and are stripped before Git
-  runs the driver; unquoted paths break in checkouts under directories
-  containing spaces) — POSIX:
-  `git config merge.dvc.driver "'<repo>/.venv-dvc/bin/dvc' git-hook merge-driver --ancestor %O --our %A --their %B"`;
+  with the deterministic pinned executable as a **quoted repo-relative**
+  path. Plain `git config` is shared by linked worktrees, so an absolute
+  `<repo>/.venv-dvc` path would pin every worktree to one worktree's venv;
+  the repo-relative path works because Git runs the driver from the
+  worktree root, where each worktree has its own `.venv-dvc` (verify in two
+  worktrees). The executable path needs its **own** quotes inside the
+  configured value (the outer quotes only protect the shell assignment and
+  are stripped before Git runs the driver; unquoted paths break in
+  checkouts under directories containing spaces) — POSIX:
+  `git config merge.dvc.driver "'.venv-dvc/bin/dvc' git-hook merge-driver --ancestor %O --our %A --their %B"`;
   Windows:
-  `git config merge.dvc.driver '"<repo>\.venv-dvc\Scripts\dvc.exe" git-hook merge-driver --ancestor %O --our %A --their %B"'`.
+  `git config merge.dvc.driver '".venv-dvc\Scripts\dvc.exe" git-hook merge-driver --ancestor %O --our %A --their %B'`.
   On conflict: fetch both sides'
   manifests/objects, resolve locally (disjoint additions merge; same-path
   changes must be resolved and reviewed — never silently pick a winner and
@@ -559,7 +572,10 @@ non-`{}` output means not restored). Only the fallback step exposes
 `gdrive_use_service_account true` with `--local`, runs scoped
 `dvc pull -j 4`, re-verifies status, and removes `.dvc/config.local`; if the
 secret is absent (e.g. a cold-cache fork PR) the job fails clearly instead
-of skipping asset checks. Save discipline: full scope on a non-exact hit
+of skipping asset checks. Save discipline: saves reuse the restore step's
+`cache-primary-key` verbatim (recomputing `hashFiles('**/*.dvc', ...)` after
+hydration would also hash `.dvc/cache/**` and never match the restore key).
+Full scope on a non-exact hit
 runs `dvc gc -w -f` on the isolated cache and saves the complete cache
 before tests; openings scope on an exact miss saves its independently
 complete targeted cache with **no workspace GC** (workspace GC can fetch

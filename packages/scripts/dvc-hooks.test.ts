@@ -66,6 +66,10 @@ function makeRepo(): string {
   git(root, "config", "user.name", "Test");
   git(root, "config", "commit.gpgsign", "false");
   git(root, "remote", "add", "origin", "https://example.invalid/repo.git");
+  // Migrated tree: `.dvc/config` present so the pre-push gate is active.
+  // (The pre-Task-1 inert test below removes it.)
+  mkdirSync(join(root, ".dvc"), { recursive: true });
+  writeFileSync(join(root, ".dvc/config"), "[core]\n    autostage = true\n");
   return root;
 }
 
@@ -86,7 +90,8 @@ function runHook(
     remoteUrl === null
       ? [hookPath, remoteName]
       : [hookPath, remoteName, remoteUrl];
-  return spawnSync("sh", args, {
+  // Husky 9 invokes hooks via `sh -e`; mirror that here.
+  return spawnSync("sh", ["-e", ...args], {
     cwd: root,
     input: stdin,
     encoding: "utf-8",
@@ -108,7 +113,7 @@ describe("pre-push hook", () => {
     const base = commitFile(root, "code.ts", "v1", "base");
     git(root, "update-ref", "refs/remotes/origin/main", base);
     const head = commitFile(root, "code.ts", "v2", "code only");
-    // No .dvc, no .venv-dvc: must succeed without touching DVC.
+    // No .venv-dvc: the scan must prove code-only and skip DVC entirely.
     const r = runHook(
       root,
       "pre-push",
@@ -244,14 +249,16 @@ describe("pre-push hook", () => {
     git(root, "checkout", "-qb", "feature1");
     commitFile(root, "feature1.ts", "1", "feature1 code");
     git(root, "checkout", "-q", "main");
-    git(root, "merge", "--no-commit", "-q", "feature1");
+    // --no-ff: without it the FF-able merge never becomes a merge commit
+    // and the following commit is single-parent (not what this tests).
+    git(root, "merge", "--no-ff", "--no-commit", "-q", "feature1");
     commitFile(root, "x.dvc", "v3-merged", "merge resolution edits pointer");
     const afterFirstMerge = git(root, "rev-parse", "HEAD");
 
     git(root, "checkout", "-qb", "feature2", base);
     commitFile(root, "feature2.ts", "2", "feature2 code");
     git(root, "checkout", "-q", "main");
-    git(root, "merge", "--no-commit", "-q", "feature2");
+    git(root, "merge", "--no-ff", "--no-commit", "-q", "feature2");
     const head = commitFile(
       root,
       "x.dvc",
@@ -259,6 +266,17 @@ describe("pre-push hook", () => {
       "merge revert restores pointer",
     );
     expect(afterFirstMerge).not.toBe(head);
+    // Both pointer edits must sit in real two-parent merge commits
+    // (commit + two parents), not single-parent commits that merely
+    // landed on top of a fast-forwardable --no-commit merge.
+    expect(
+      git(root, "rev-list", "--parents", "-n", "1", afterFirstMerge).split(
+        /\s+/,
+      ),
+    ).toHaveLength(3);
+    expect(
+      git(root, "rev-list", "--parents", "-n", "1", head).split(/\s+/),
+    ).toHaveLength(3);
 
     const r = runHook(
       root,
@@ -528,6 +546,57 @@ describe("pre-push hook", () => {
     expect(r.stderr).toContain("git status failed");
     expect(dvcCalls(root)).not.toContain("push");
   });
+
+  it("is inert before DVC initialization (no .dvc/config)", () => {
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    installFakeDvc(root);
+    const head = commitFile(root, "x.dvc", "v1", "pointer");
+    // Pre-Task-1: without `.dvc/config` the hook must exit 0 without
+    // scanning or calling DVC, even for a pointer-changing push.
+    rmSync(join(root, ".dvc/config"));
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/main", head, base),
+    );
+    expect(r.status).toBe(0);
+    expect(dvcCalls(root)).toBe("");
+  });
+
+  it("allows a new ref to an already-published commit (branch sorting after origin/HEAD)", () => {
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    installFakeDvc(root);
+    git(root, "checkout", "-qb", "feature");
+    const head = commitFile(root, "x.dvc", "v1", "pointer change");
+    git(root, "checkout", "-q", "main");
+    // Destination already has the tip via origin/feature; origin/HEAD
+    // (sorting first) still points at base. Excluding commits reachable
+    // from ALL destination tracking refs leaves nothing outgoing, so
+    // tagging/copying the published commit is not re-scanned/rejected.
+    git(root, "update-ref", "refs/remotes/origin/HEAD", base);
+    git(root, "update-ref", "refs/remotes/origin/feature", head);
+    git(root, "update-ref", "refs/remotes/origin/main", base);
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/published-copy", head, ZERO),
+    );
+    expect(r.status).toBe(0);
+    expect(dvcCalls(root)).not.toContain("push");
+  });
+
+  it("accepts HEAD:<ref> as the current branch when its SHA is HEAD", () => {
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    installFakeDvc(root);
+    const head = commitFile(root, "x.dvc", "v1", "pointer");
+    // `git push origin HEAD:foo` reports local_ref as plain HEAD.
+    const r = runHook(root, "pre-push", pushLine("HEAD", head, base));
+    expect(r.status).toBe(0);
+    expect(dvcCalls(root)).toContain("push -j 4");
+  });
 });
 
 describe("pre-commit hook", () => {
@@ -590,6 +659,7 @@ describe("pre-commit hook", () => {
   it("skips DVC entirely before initialization", () => {
     const root = makeRepo();
     commitFile(root, "code.ts", "v1", "base");
+    rmSync(join(root, ".dvc/config"));
     const stubDir = stubBunx(root);
     const r = runHook(root, "pre-commit", "", {
       PATH: `${stubDir}:${process.env["PATH"] ?? ""}`,
