@@ -1,0 +1,6 @@
+outs:
+- md5: 6a20073a178d2f5868b0e1df129ec432.dir
+  size: 3979515
+  nfiles: 6
+  hash: md5
+  path: standees

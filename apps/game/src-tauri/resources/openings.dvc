@@ -1,0 +1,6 @@
+outs:
+- md5: 4654de3ec74686f7ffe7d7e772ff63ea.dir
+  size: 16993029
+  nfiles: 1
+  hash: md5
+  path: openings

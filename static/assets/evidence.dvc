@@ -1,0 +1,6 @@
+outs:
+- md5: 4c0019036d81316fe2e752e8a88acd6c.dir
+  size: 19331502
+  nfiles: 74
+  hash: md5
+  path: evidence

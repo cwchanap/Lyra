@@ -1,0 +1,6 @@
+outs:
+- md5: 1b9d44e86d02da56f7a4ec80b17bd265.dir
+  size: 46059226
+  nfiles: 54
+  hash: md5
+  path: portraits
