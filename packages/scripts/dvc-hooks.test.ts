@@ -75,21 +75,18 @@ function runHook(
   stdin: string,
   env: Record<string, string> = {},
   remoteName = "origin",
+  remoteUrl = "https://example.invalid/repo.git",
 ) {
   const hookPath = join(root, ".husky", hook);
   mkdirSync(join(root, ".husky"), { recursive: true });
   writeFileSync(hookPath, readFileSync(join(REPO_ROOT, ".husky", hook)));
   // Git invokes pre-push with the destination remote name and URL as $1/$2.
-  return spawnSync(
-    "sh",
-    [hookPath, remoteName, "https://example.invalid/repo.git"],
-    {
-      cwd: root,
-      input: stdin,
-      encoding: "utf-8",
-      env: { ...process.env, ...env },
-    },
-  );
+  return spawnSync("sh", [hookPath, remoteName, remoteUrl], {
+    cwd: root,
+    input: stdin,
+    encoding: "utf-8",
+    env: { ...process.env, ...env },
+  });
 }
 
 function pushLine(
@@ -318,6 +315,84 @@ describe("pre-push hook", () => {
     );
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("differ from HEAD");
+    expect(dvcCalls(root)).not.toContain("push");
+  });
+
+  it("resolves the destination by pushurl, not the named remote's fetch tracking", () => {
+    const FETCH_URL = "https://example.invalid/fetch-a.git";
+    const PUSH_URL = "https://example.invalid/push-b.git";
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    installFakeDvc(root);
+    git(root, "checkout", "-qb", "feature");
+    const head = commitFile(root, "x.dvc", "v1", "pointer change");
+    // origin fetches from A (its tracking ref already knows the tip) but
+    // pushes to B; the B-side remote's history stops at base. Resolving by
+    // remote name would take the empty origin range and bypass DVC.
+    git(root, "config", "remote.origin.url", FETCH_URL);
+    git(root, "config", "remote.origin.pushurl", PUSH_URL);
+    git(root, "remote", "add", "dest", PUSH_URL);
+    git(root, "update-ref", "refs/remotes/origin/main", head);
+    git(root, "update-ref", "refs/remotes/dest/main", base);
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/feature", head, ZERO),
+      {},
+      "origin",
+      PUSH_URL,
+    );
+    expect(r.status).toBe(0);
+    expect(dvcCalls(root)).toContain("push -j 4");
+  });
+
+  it("detects a pointer introduced by a root commit (unrelated-history force push)", () => {
+    const root = makeRepo();
+    // Published base already contains the same pointer content, so the net
+    // tree diff is empty; the root commit is the only outgoing commit and
+    // the only place the pointer introduction is visible.
+    commitFile(root, "x.dvc", "v1", "base pointer");
+    const base = commitFile(root, "code.ts", "v1", "published base");
+    installFakeDvc(root);
+    git(root, "checkout", "-q", "--orphan", "orphan");
+    git(root, "rm", "-q", "-rf", ".");
+    const head = commitFile(root, "x.dvc", "v1", "root adds pointer");
+    commitFile(root, "code.ts", "orphan", "root code");
+    git(root, "branch", "-M", "main");
+    const tip = git(root, "rev-parse", "HEAD");
+    expect(tip).not.toBe(head);
+    const r = runHook(root, "pre-push", pushLine("refs/heads/main", tip, base));
+    expect(r.status).toBe(0);
+    expect(dvcCalls(root)).toContain("push -j 4");
+  });
+
+  it("fails closed when git status cannot verify pointers against HEAD", () => {
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    installFakeDvc(root);
+    const head = commitFile(root, "x.dvc", "v1", "pointer");
+    // Shim git on PATH: delegate everything except `status`, which fails.
+    const realGit = spawnSync("which", ["git"], {
+      encoding: "utf-8",
+    }).stdout.trim();
+    const stubDir = join(root, "stub-bin");
+    mkdirSync(stubDir, { recursive: true });
+    const shim = join(stubDir, "git");
+    writeFileSync(
+      shim,
+      `#!/bin/sh\nif [ "$1" = "status" ]; then echo "fatal: stubbed status failure" >&2; exit 128; fi\nexec "${realGit}" "$@"\n`,
+    );
+    chmodSync(shim, 0o755);
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/main", head, base),
+      {
+        PATH: `${stubDir}:${process.env["PATH"] ?? ""}`,
+      },
+    );
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("git status failed");
     expect(dvcCalls(root)).not.toContain("push");
   });
 });
