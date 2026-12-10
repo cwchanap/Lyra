@@ -44,13 +44,17 @@ with `bun run scenes:compile`.
 
 Runtime PNGs are DVC-tracked media (see "Binary assets (DVC)" in `CLAUDE.md`;
 `requirements-dvc.txt`, `.dvc/config`, and the pointers land with Task 1 of
-the migration — until then this section is the forward contract and the
-commands below are no-ops on a pre-DVC tree). Before trusting any
-`scenes:compile` missing-asset output:
+the migration). **Until Task 1 lands, skip this entire section**: do not run
+any `dvc` commands (there is no pinned installation or DVC repository yet, so
+they can fail and block normal image work) — retain the existing pre-DVC
+workflow below, where compiler warnings are the missing-asset work queue.
+Once Task 1 lands, before trusting any `scenes:compile` missing-asset output:
 
-1. Run `git status` **and** `dvc status` (pinned `.venv-dvc` executable; see
-   `CLAUDE.md`). Preserve any in-progress media edits — never force-checkout
-   or auto-restore over them.
+1. Run `git status` **and** `dvc status`. Install puts nothing on `PATH`:
+   activate `.venv-dvc` first (`source .venv-dvc/bin/activate`) or prefix
+   commands with the pinned path (`.venv-dvc/bin/dvc ...`) — see `CLAUDE.md`.
+   Preserve any in-progress media edits — never force-checkout or
+   auto-restore over them.
 2. If the tree is unhydrated (the compile guard fails, or previously tracked
    files are missing), hydrate first: `dvc checkout <affected>.dvc` from the
    local cache, or `dvc pull -j 4` when the cache is incomplete. A missing
@@ -72,7 +76,8 @@ and run `bun run scenes:compile` first, or use the supported Tauri commands.
 
 1. Run or inspect `bun run scenes:compile` output when filling missing assets.
    Use the reported `assetId`, expected path, type, and authored prompt.
-   (Hydrate and check `dvc status` first — see "DVC Hydration" above — so
+   (Once Task 1 lands: hydrate and check `dvc status` first — see "DVC
+   Hydration" above — so
    the warnings name genuinely unauthored assets, not an unpulled tree.)
 2. Read `static/assets/config/policy.yaml` before generating. Use its global
    style prompt, type prompt, dimensions, format, and transparency requirement.

@@ -361,10 +361,16 @@ pinned `dvc` executable directly.
 
 > **Forward contract (Task 1, parked on the operator):** `requirements-dvc.txt`,
 > `.dvc/config`, the seven `.dvc` pointers, and the `.gitattributes` merge
-> driver do not exist on this branch yet. The guard, hooks, and CI composite
-> described below are landed and inert until Task 1 creates them (the guard
-> skips a pre-DVC tree; the hooks skip while `.dvc/config` is absent). Treat
-> the Task 1 items as the contract to document against, not as present files.
+> driver do not exist on this branch yet. Treat the Task 1 items as the
+> contract to document against, not as present files. Until Task 1 lands,
+> skip the DVC steps below entirely — do not run `dvc` commands (no pinned
+> installation or repository exists yet, so they can fail) — and keep the
+> pre-DVC workflow. The local guard and hooks are inert pre-Task-1 (the
+> guard skips a pre-DVC tree; the hooks skip while `.dvc/config` is absent),
+> **but the CI composite is not**: it unconditionally runs
+> `pip install -r requirements-dvc.txt`, which does not exist yet, so the
+> asset-dependent CI jobs that invoke it fail rather than skip until Task 1
+> lands. That is a known current limitation, not a skip condition.
 
 The seven migrated directory pointers (sibling `.dvc` files, one per
 directory — never `dvc add static/assets`, which would hide Git-owned
@@ -389,10 +395,15 @@ stays ignored and regenerated as before.
 
 - Install the exact pins into the gitignored repo-local virtualenv (Python
   3.12): `python3.12 -m venv .venv-dvc && .venv-dvc/bin/python -m pip install -r requirements-dvc.txt`
-  (Windows: `.venv-dvc/Scripts/python.exe`). Hooks and the merge driver
-  resolve `.venv-dvc/bin/dvc` (or `.venv-dvc/Scripts/dvc.exe`) from the Git
-  root without shell activation — never an ambient `dvc` on `PATH`; if the
-  pinned executable is missing they fail with this install command.
+  (Windows: `.venv-dvc/Scripts/python.exe` for both commands). Installing
+  does **not** put `dvc` on `PATH`: for interactive shells either activate
+  the virtualenv (`source .venv-dvc/bin/activate`; Windows:
+  `.venv-dvc\Scripts\activate`) so bare `dvc` resolves to the pinned build,
+  or prefix every command with the pinned path (`.venv-dvc/bin/dvc ...` /
+  `.venv-dvc/Scripts/dvc.exe ...`). Never rely on an ambient `dvc`. Hooks
+  and the merge driver are the exception: they resolve the pinned executable
+  from the Git root themselves, without shell activation, and fail with the
+  install command above when it is missing.
 - Auth is always `--local`: developer OAuth write credentials and CI's
   Viewer-only service account go in the ignored `.dvc/config.local` (or the
   `GDRIVE_CREDENTIALS_DATA` environment variable in CI's fallback step only).
@@ -401,7 +412,8 @@ stays ignored and regenerated as before.
   (`gdrive_storage`), `core.autostage true`, `jobs 4`,
   `gdrive_acknowledge_abuse true`, and `cache.dir cache` (project-relative;
   overridable per-worktree, see below).
-- Fresh clone: install `.venv-dvc`, then `dvc checkout` when the local cache
+- Fresh clone: install `.venv-dvc` and activate it (or use the pinned path
+  prefix throughout, per above), then `dvc checkout` when the local cache
   already holds the objects, otherwise `dvc pull -j 4`; verify with
   `dvc status` (clean = `{}` / no output) before any Bun command that reads
   media. Existing workspace: run **both** `git status` and `dvc status`
@@ -496,9 +508,15 @@ must work in a shell with no activated Python and no `dvc` on `PATH`.
   isolated CI caches (below). Keep the default `reflink,copy` cache type.
 - Directory merge driver (Task 1): `*.dvc merge=dvc` in `.gitattributes`
   (without resurrecting obsolete LFS rules), configured locally per checkout
-  with the deterministic pinned executable resolved from the Git root:
-  `git config merge.dvc.driver "<repo>/.venv-dvc/bin/dvc git-hook merge-driver --ancestor %O --our %A --their %B"`
-  (Windows: `.venv-dvc/Scripts/dvc.exe`). On conflict: fetch both sides'
+  with the deterministic pinned executable resolved from the Git root. The
+  executable path needs its **own** quotes inside the configured value (the
+  outer quotes only protect the shell assignment and are stripped before Git
+  runs the driver; unquoted paths break in checkouts under directories
+  containing spaces) — POSIX:
+  `git config merge.dvc.driver "'<repo>/.venv-dvc/bin/dvc' git-hook merge-driver --ancestor %O --our %A --their %B"`;
+  Windows:
+  `git config merge.dvc.driver '"<repo>\.venv-dvc\Scripts\dvc.exe" git-hook merge-driver --ancestor %O --our %A --their %B"'`.
+  On conflict: fetch both sides'
   manifests/objects, resolve locally (disjoint additions merge; same-path
   changes must be resolved and reviewed — never silently pick a winner and
   never hand-edit directory hashes), materialize the merged tree in a clean
