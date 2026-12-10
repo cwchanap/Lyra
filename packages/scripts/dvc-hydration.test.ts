@@ -23,7 +23,7 @@ afterEach(() => {
 const AUDIO = DVC_EXPECTED_POINTERS.find(
   (t) => t.pointer === "static/assets/audio.dvc",
 )!;
-const MD5_DIR = "aabbccddeeff00112233445566778899".slice(0, 32) + ".dir";
+const MD5_DIR = "aabbccddeeff00112233445566778899" + ".dir";
 
 function createRoot(): string {
   const root = mkdtempSync(join(tmpdir(), "lyra-dvc-hydration-"));
@@ -284,6 +284,39 @@ describe("checkDvcHydration", () => {
     ).toContain("local overrides must be absolute");
   });
 
+  it("does not skip an audio-scoped check on a partial tree (other pointer present, no config/audio pointer)", () => {
+    const root = createRoot();
+    // Another expected pointer exists but `.dvc/config` and the audio
+    // pointer are missing: scope narrows validation, not detection. The
+    // audio-scoped check must fail (missing audio pointer), not skip.
+    write(
+      root,
+      "static/assets/backgrounds.dvc",
+      `outs:\n- md5: ${MD5_DIR}\n  nfiles: 0\n  path: backgrounds\n`,
+    );
+    const problems = problemsOf(
+      checkDvcHydration(root, { only: [AUDIO.pointer] }),
+    );
+    expect(problems.join("\n")).toContain(
+      "Missing DVC pointer static/assets/audio.dvc",
+    );
+    expect(problems.join("\n")).not.toContain(
+      "Missing DVC pointer static/assets/backgrounds.dvc",
+    );
+  });
+
+  it("resolves the committed stored cache form (dir = cache → .dvc/cache)", () => {
+    const root = createRoot();
+    // `dvc config cache.dir .dvc/cache` from the repo root stores
+    // `dir = cache` in .dvc/config (relative to .dvc/), i.e. <repo>/.dvc/cache.
+    initDvc(root, "cache");
+    hydrateAudio(root, ["bgm/a.ogg"], join(root, ".dvc/cache"));
+    expect(checkDvcHydration(root, { only: [AUDIO.pointer] })).toEqual({
+      ok: true,
+      skipped: false,
+    });
+  });
+
   it("defaults to .dvc/cache when no cache.dir is configured", () => {
     const root = createRoot();
     write(root, ".dvc/config", "[core]\n    autostage = true\n");
@@ -341,7 +374,7 @@ describe("checkDvcHydration", () => {
     );
   });
 
-  it("reads the manifest layout written by real DVC (files/md5/xx/rest.dir)", () => {
+  it("stores the fixture manifest under files/md5/<xx>/<rest>.dir", () => {
     const root = createRoot();
     const cacheDir = initDvc(root);
     hydrateAudio(root, ["bgm/a.ogg"], cacheDir);

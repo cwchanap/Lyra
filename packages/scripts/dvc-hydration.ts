@@ -58,9 +58,12 @@ export function checkDvcHydration(
     : [...DVC_EXPECTED_POINTERS];
 
   const dvcDir = join(repoRoot, ".dvc");
+  // Migration detection uses ALL seven expected pointers, not just the
+  // in-scope targets: a partial tree (config + audio pointer missing but
+  // another pointer present) must fail the audio-scoped check, not skip.
   const initialized =
     existsSync(join(dvcDir, "config")) ||
-    targets.some((t) => existsSync(join(repoRoot, t.pointer)));
+    DVC_EXPECTED_POINTERS.some((t) => existsSync(join(repoRoot, t.pointer)));
   if (!initialized) return { ok: true, skipped: true };
 
   const problems: string[] = [];
@@ -152,8 +155,9 @@ function readPointer(
 /**
  * Resolve `cache.dir`: `.dvc/config.local` wins and must be absolute (the
  * declared shared-worktree override); `.dvc/config` may be relative, resolved
- * against the `.dvc/` directory as DVC does (e.g. the stored `../cache`).
- * Defaults to `.dvc/cache`.
+ * against the `.dvc/` directory as DVC does (the committed form is stored as
+ * `dir = cache` — from `dvc config cache.dir .dvc/cache` at the repo root —
+ * resolving to `<repo>/.dvc/cache`). Defaults to `.dvc/cache`.
  */
 function resolveCacheDir(
   repoRoot: string,
