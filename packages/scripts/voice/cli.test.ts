@@ -480,4 +480,41 @@ describe("voice cli generation", () => {
     expect(repeat.stdout.at(-1)).toContain("0 takes recorded");
     expect((await runWith(repoRoot, ["audition", "nobody"], {})).code).toBe(2);
   });
+
+  it("fails generate (dry-run and real) before planning when unhydrated, with zero provider calls", async () => {
+    const repoRoot = castRepo();
+    await translate(repoRoot);
+    expect((await run(repoRoot, ["sync", "chapter_1"])).code).toBe(0);
+    // Initialized migrated tree with no pointers/manifests: unhydrated.
+    mkdirSync(join(repoRoot, ".dvc"), { recursive: true });
+    writeFileSync(
+      join(repoRoot, ".dvc/config"),
+      "[cache]\n    dir = ../cache\n",
+    );
+
+    const calls: SpeakCall[] = [];
+    const dry = await runWith(
+      repoRoot,
+      ["generate", "chapter_1", "--dry-run"],
+      options(calls),
+    );
+    expect(dry.code).toBe(2);
+    expect(dry.stderr.join("\n")).toContain("DVC hydration check FAILED");
+    expect(dry.stderr.join("\n")).toContain("dvc pull");
+    expect(calls).toHaveLength(0);
+
+    const real = await runWith(
+      repoRoot,
+      ["generate", "chapter_1"],
+      options(calls),
+    );
+    expect(real.code).toBe(2);
+    expect(real.stderr.join("\n")).toContain("DVC hydration check FAILED");
+    expect(calls).toHaveLength(0);
+    expect(
+      existsSync(
+        join(repoRoot, "static/assets/voice/ja/ch1_soma_ritsu_0001.ogg"),
+      ),
+    ).toBe(false);
+  });
 });

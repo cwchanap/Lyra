@@ -9,6 +9,7 @@ import {
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { formatErrors } from "../compile-scenes/orchestrator";
+import { checkDvcHydration } from "../dvc-hydration";
 import type { AudioConverter } from "../audio/audio-files";
 import { PaymentRequiredError } from "../audio/elevenlabs-client";
 import {
@@ -544,6 +545,16 @@ async function runGenerate(
     "--only",
   ]);
   if (!parsed) return DIAGNOSTIC_EXIT_CODE;
+  // Hydration guard before planning/provider calls/output writes (incl.
+  // --dry-run): an unhydrated migrated tree must never make existing clips
+  // look like regeneration candidates to bill for.
+  const hydration = checkDvcHydration(context.repoRoot);
+  if (!hydration.ok) {
+    for (const problem of hydration.problems) {
+      context.stderr(`[voice] DVC hydration check FAILED: ${problem}`);
+    }
+    return DIAGNOSTIC_EXIT_CODE;
+  }
   const scenes = loadEmittedScenes(parsed, context);
   if (!scenes) return DIAGNOSTIC_EXIT_CODE;
   const existing = loadExistingScripts(parsed, context);
