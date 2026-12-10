@@ -63,11 +63,23 @@ Estimate that run like any other.
 In the Remote Control session on the owner's checkout:
 
 1. Check out the PR branch and `bun install`.
-2. `ffmpeg -hide_banner -encoders | grep libvorbis` must list the encoder;
+2. Hydrate the voice media before any dry-run (mandatory; see "Binary
+   assets (DVC)" in `CLAUDE.md` — `requirements-dvc.txt`, `.dvc/config`, and
+   the pointers land with Task 1 of the migration, so until then this is the
+   forward contract): run `git status` **and** `dvc status` with the pinned
+   `.venv-dvc` executable, and if `static/assets/voice/` is not hydrated run
+   `dvc checkout static/assets/voice.dvc` (or `dvc pull -j 4` when the local
+   cache is incomplete). Preserve in-progress edits; never force-checkout
+   over them. An unhydrated tree makes existing clips look like missing
+   regeneration candidates — `voice:generate` (including `--dry-run`) is
+   hydration-guarded and refuses before planning or any provider call, but
+   hydrate anyway so the dry-run total the owner approves reflects reality,
+   and never "fix" a guard failure by regenerating tracked clips.
+3. `ffmpeg -hide_banner -encoders | grep libvorbis` must list the encoder;
    without it every clip fails at transcoding.
-3. The key is `ELEVENLABS_API_KEY` in `packages/scripts/.env` (gitignored)
+4. The key is `ELEVENLABS_API_KEY` in `packages/scripts/.env` (gitignored)
    or the environment. Never print it, commit it, or paste it in a thread.
-4. Each picked voice must be in the account's My Voices (ElevenLabs Voice
+5. Each picked voice must be in the account's My Voices (ElevenLabs Voice
    Library, Add to My Voices). A library voice that is not added can fail
    on its first clip with a voice-not-found error. Adding one takes a voice
    slot.
@@ -136,10 +148,19 @@ loudness against the neighbouring lines. Fix as in step 4, then
 2. `bun run scenes:compile` shows no `voiceClipMissing` warning for the
    chapter.
 3. `bun run test:scripts` and `bun run check:scripts`.
-4. Commit the clips, the scripts (their `ttsHash` and `generatedAt`) and any
-   cast or glossary change together. Never commit `.voice-auditions/`,
-   `packages/scripts/.voice-cache/` or `packages/scripts/.env`.
-5. Open the PR and mark it ready (CI skips drafts). Say which roles and
+4. Publish the clip bytes through DVC (mandatory before Git publication):
+   `dvc add static/assets/voice`, confirm `dvc status` is clean for it, then
+   `dvc push -j 4` **before** pushing Git. Every changed snapshot — including
+   intermediate pilot fixes — is uploaded at authoring time; the Husky
+   pre-push hook is only a backstop for the checked-out current branch and
+   GitHub MCP/web writes or `HUSKY=0` bypass it entirely, so never rely on
+   the hook to upload clips. Never commit the `.ogg` bytes to Git and never
+   `dvc add static/assets` (it would hide Git-owned config).
+5. Commit the `static/assets/voice.dvc` pointer, the scripts (their
+   `ttsHash` and `generatedAt`) and any cast or glossary change together.
+   Never commit `.voice-auditions/`, `packages/scripts/.voice-cache/` or
+   `packages/scripts/.env`.
+6. Open the PR and mark it ready (CI skips drafts). Say which roles and
    scenes were voiced and the characters spent.
 
 ## Red flags
@@ -154,3 +175,6 @@ loudness against the neighbouring lines. Fix as in step 4, then
 | "Commit the cache so the next run is free" | The cache and auditions stay gitignored. |
 | "Skip the pilot, the samples sounded right" | Samples are not our lines. Pilot one scene first. |
 | "Run it from the cloud thread" | No key there. Generation runs on the owner's Mac. |
+| "The dry-run says clips are missing, regenerate them" | Check hydration first (`git status` + `dvc status`, `dvc checkout`/`dvc pull` for `static/assets/voice.dvc`). Missing previously tracked clips are an unpulled checkout, not a regeneration queue — and the guard refuses the run until hydrated. |
+| "Push the clips PR, CI/hooks will upload the audio" | Hooks are a backstop only and web/MCP pushes bypass them. `dvc add static/assets/voice` + `dvc push -j 4` before pushing Git pointers, every snapshot. |
+| "Commit the .ogg files so reviewers can play them" | Clip bytes are DVC media, not Git files. Reviewers need a hydrated checkout; only the pointer, scripts, and cast/glossary metadata go to Git. |

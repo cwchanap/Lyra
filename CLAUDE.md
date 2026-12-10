@@ -34,6 +34,12 @@ Tauri app dev loops, not browser-only dev as a primary workflow.
   stale local resource tree with exactly `bun run scenes:compile`.
 - `bun run scenes:watch` - watch authored scene Markdown and asset YAML while
   iterating on story content.
+- Standalone frontend dev/build (bare Vite, `bun run build`, or a direct Tauri
+  build that bypasses scene compilation) is **not** guarded by the DVC
+  hydration check — hydrate the media and run `bun run scenes:compile` first,
+  or prefer the supported Tauri entry points (`dev:game`, `dev:editor`,
+  `build:tauri`, `editor:build`), which compile the real tree through the
+  guard. See "Binary assets (DVC)" below.
 - `bun run evidence-sources:audit` - audit investigation-scene evidence
   carriers (evidence ↔ hotspot/topic wiring) for drift; pairs with the
   `auditing-investigation-evidence-sources` skill.
@@ -337,6 +343,223 @@ Keep the ownership boundary intact:
   dimensions, and verify generated files. If the required `imagegen` tools are
   unavailable, tell the user to run the image request in the Codex app instead
   of substituting non-image placeholders or another generation path.
+
+## Binary assets (DVC on Google Drive)
+
+Runtime media bytes live in DVC backed by a dedicated Google Drive folder;
+Git carries only small `.dvc` pointer files plus all text metadata. Asset IDs,
+public paths, scene contracts, and save data are unchanged — only transport
+moved. Design authority:
+[2026-12-09-dvc-asset-migration-design.md](docs/superpowers/specs/2026-12-09-dvc-asset-migration-design.md);
+implementation steps:
+[2026-12-09-dvc-asset-migration-implementation-plan.md](docs/superpowers/plans/2026-12-09-dvc-asset-migration-implementation-plan.md).
+For the upstream migration procedure (including the R2 migration section),
+link the upstream runbook instead of duplicating it:
+[Game Repo Slimming & DVC Migration Plan v2](https://docs.google.com/document/d/1MKEc9hkkty_HKuxxFdxRgTguSHZXxXJA0EsLyZBUUxI/edit?tab=t.0#heading=h.jqvxb0yc6ziv).
+There is no separate Lyra runbook and no custom DVC wrapper scripts — use the
+pinned `dvc` executable directly.
+
+> **Forward contract (Task 1, parked on the operator):** `requirements-dvc.txt`,
+> `.dvc/config`, the seven `.dvc` pointers, and the `.gitattributes` merge
+> driver do not exist on this branch yet. The guard, hooks, and CI composite
+> described below are landed and inert until Task 1 creates them (the guard
+> skips a pre-DVC tree; the hooks skip while `.dvc/config` is absent). Treat
+> the Task 1 items as the contract to document against, not as present files.
+
+The seven migrated directory pointers (sibling `.dvc` files, one per
+directory — never `dvc add static/assets`, which would hide Git-owned
+config):
+
+| Pointer                                      | Tracked directory                         |
+| -------------------------------------------- | ----------------------------------------- |
+| `static/assets/backgrounds.dvc`              | `static/assets/backgrounds/`              |
+| `static/assets/portraits.dvc`                | `static/assets/portraits/`                |
+| `static/assets/evidence.dvc`                 | `static/assets/evidence/`                 |
+| `static/assets/audio.dvc`                    | `static/assets/audio/`                    |
+| `static/assets/standees.dvc`                 | `static/assets/standees/`                 |
+| `static/assets/voice.dvc`                    | `static/assets/voice/`                    |
+| `apps/game/src-tauri/resources/openings.dvc` | `apps/game/src-tauri/resources/openings/` |
+
+Git-owned forever: `static/assets/config/` YAML (policy, characters, audio
+catalog, voice cast), icons, test fixtures, and the `ui_mock/` review mocks
+(kept in Git on purpose so reviews stay self-contained). Generated scene JSON
+stays ignored and regenerated as before.
+
+### Install and authentication
+
+- Install the exact pins into the gitignored repo-local virtualenv (Python
+  3.12): `python3.12 -m venv .venv-dvc && .venv-dvc/bin/python -m pip install -r requirements-dvc.txt`
+  (Windows: `.venv-dvc/Scripts/python.exe`). Hooks and the merge driver
+  resolve `.venv-dvc/bin/dvc` (or `.venv-dvc/Scripts/dvc.exe`) from the Git
+  root without shell activation — never an ambient `dvc` on `PATH`; if the
+  pinned executable is missing they fail with this install command.
+- Auth is always `--local`: developer OAuth write credentials and CI's
+  Viewer-only service account go in the ignored `.dvc/config.local` (or the
+  `GDRIVE_CREDENTIALS_DATA` environment variable in CI's fallback step only).
+  **Never** put secrets in `.dvc/config`, Git, logs, the cache, or build
+  output. The committed `.dvc/config` holds only the remote name
+  (`gdrive_storage`), `core.autostage true`, `jobs 4`,
+  `gdrive_acknowledge_abuse true`, and `cache.dir cache` (project-relative;
+  overridable per-worktree, see below).
+- Fresh clone: install `.venv-dvc`, then `dvc checkout` when the local cache
+  already holds the objects, otherwise `dvc pull -j 4`; verify with
+  `dvc status` (clean = `{}` / no output) before any Bun command that reads
+  media. Existing workspace: run **both** `git status` and `dvc status`
+  before restoring anything — preserve in-progress image/audio edits, and
+  never force-checkout or auto-restore over them. There is no runtime or
+  pre-build auto-pull.
+
+### Editing or adding media
+
+1. Hydrate the appropriate revision first (step above; scoped commands such
+   as `dvc checkout static/assets/audio.dvc` / `dvc pull static/assets/voice.dvc`
+   are fine). A missing **previously tracked** file means an unhydrated
+   checkout, not a work queue — see the guard below.
+2. Generate/edit the bytes exactly as the relevant skill SOP specifies
+   (`generating-lyra-image-assets`, `designing-lyra-sound-assets` +
+   `audio:generate`, `generating-lyra-voice-clips`). Paid-generation approval
+   gates and genuine missing-asset authoring are unchanged.
+3. `dvc add` only the affected directory (e.g. `dvc add static/assets/audio`),
+   then commit the pointer together with the related YAML/scripts/locale
+   metadata in Git.
+4. `dvc push -j 4` **before** pushing the Git pointers. Every changed
+   snapshot — including intermediate commits that are later reverted — must
+   be uploaded at authoring time; do not rely on the pre-push hook (below)
+   to cover other refs or revisions.
+
+Source-only Git edits (YAML, scripts, scene Markdown) do not change any
+`.dvc` pointer: they reuse the existing cache key and skip remote upload.
+
+### Hydration guard (landed)
+
+`packages/scripts/dvc-hydration.ts` is a read-only pure-TypeScript
+presence/shape check: for each of the seven pointers it validates the
+pointer YAML (single directory output, `md5` ending in `.dir`, `nfiles`),
+resolves `cache.dir` from `.dvc/config.local` (must be absolute) then
+`.dvc/config`, and verifies every path in the pinned DVC directory manifest
+(`<cache>/files/md5/xx/<rest>.dir`) exists as a regular file (no symlinks).
+It is wired into:
+
+- `scenes:compile` `runOnce` (including watch recompiles — watch logs the
+  failure and waits for the next edit instead of publishing degraded
+  resources),
+- `audio:generate` and `voice:generate`, including `--dry-run`, before
+  planning, provider calls, or output writes (exit code 2),
+- `audio-boundary.test.ts` (audio scope, before loop enumeration), so a
+  missing previously tracked OGG fails instead of being skipped as
+  "genuinely unauthored".
+
+The guard checks presence/shape only: intentional additions and edits before
+`dvc add` pass; byte/version integrity (including stale same-path bytes) is
+owned by `dvc status`. Genuinely unauthored missing assets keep their
+existing warnings. A tree with no `.dvc/config` and no expected pointers is a
+pre-DVC fixture tree and is skipped. **Bare Vite dev/build is not guarded**
+(no Vite plugin): hydrate + `bun run scenes:compile` first, or use the
+supported Tauri entry points above. Hydrated compile/watch and generation
+must work in a shell with no activated Python and no `dvc` on `PATH`.
+
+### Husky hooks (landed) and their limits
+
+- `pre-commit`: `bunx lint-staged`, then — only when `.dvc/config` exists —
+  the pinned `dvc status -q`. Modified/missing tracked media blocks the
+  commit with `dvc add` / `dvc checkout` / `dvc pull` guidance. Before DVC
+  initialization this step is skipped entirely, so code-only commits never
+  need DVC or Drive credentials.
+- `pre-push`: reads Git's stdin ref updates, skips deletions, and scans
+  **every** outgoing commit's diff (including intermediate pointer
+  changes/reverts and merges vs first parent). Proven code-only pushes skip
+  DVC and Drive entirely. A pointer-changing push of the checked-out current
+  branch at `HEAD` (with working-tree pointers matching `HEAD`) runs the
+  pinned `dvc push -j 4` and propagates failure. Pointer-changing pushes of
+  any other ref fail closed: check out each referenced revision and upload
+  explicitly first — an unrelated workspace push does not cover them. If an
+  outgoing range cannot be established (e.g. a new ref whose destination no
+  configured remote fetches), the hook fails closed.
+- Limits: GitHub MCP/web writes and `HUSKY=0` bypass these hooks completely,
+  and the hook is a backstop, not an all-ref uploader. The explicit
+  per-snapshot `dvc push -j 4` before Git publication (above) is therefore
+  mandatory regardless of hooks. There is deliberately no post-checkout hook
+  and no automatic pull.
+
+### Worktrees, shared cache, and merge conflicts
+
+- Each worktree bootstraps itself: its own `.venv-dvc` install, its own
+  ignored `.dvc/config.local` auth (`--local`), and a Lyra-only shared cache
+  via an absolute local override, e.g.
+  `dvc config --local cache.dir "$HOME/.cache/dvc/lyra"`. The absolute local
+  override wins over the project `cache.dir cache`; never rely on a global
+  cache setting, and never commit `config.local` or copy one worktree's
+  secrets into Git (configure credentials `--local` per worktree, or copy
+  only from a trusted local source outside Git).
+- **Never run workspace GC (`dvc gc -w`) on the shared developer cache** — it
+  can evict objects another worktree has not pushed yet. Pruning is only for
+  isolated CI caches (below). Keep the default `reflink,copy` cache type.
+- Directory merge driver (Task 1): `*.dvc merge=dvc` in `.gitattributes`
+  (without resurrecting obsolete LFS rules), configured locally per checkout
+  with the deterministic pinned executable resolved from the Git root:
+  `git config merge.dvc.driver "<repo>/.venv-dvc/bin/dvc git-hook merge-driver --ancestor %O --our %A --their %B"`
+  (Windows: `.venv-dvc/Scripts/dvc.exe`). On conflict: fetch both sides'
+  manifests/objects, resolve locally (disjoint additions merge; same-path
+  changes must be resolved and reviewed — never silently pick a winner and
+  never hand-edit directory hashes), materialize the merged tree in a clean
+  worktree, `dvc status`/`dvc add` as needed, and `dvc push -j 4` the merged
+  objects before pushing Git. The same local recovery applies to rebase
+  conflicts; GitHub web cannot resolve directory pointers.
+
+### CI restore (landed)
+
+`.github/actions/restore-dvc-assets` is the single composite used by
+`ci.yml` and `e2e-full.yml`, with `scope: full | openings`. Callers run
+`actions/checkout` first; there is no seed job — every asset consumer
+restores independently, in parallel.
+
+| Job                               | Scope      | Why                                                                                                       |
+| --------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------- |
+| `lint-frontend`                   | full       | `scenes:compile`, real-content verifiers, frontend builds                                                 |
+| `unit-tests-frontend`             | full       | real-corpus tests (incl. the real openings MP4)                                                           |
+| `audio-boundary-check`            | full       | real Vorbis decoding + audio hydration guard                                                              |
+| `tauri-e2e-pr-smoke`              | full       | packaged build bundles real media                                                                         |
+| `tauri-e2e-full` (`e2e-full.yml`) | full       | manual full E2E                                                                                           |
+| `lint-rust`, `unit-tests-rust`    | openings   | game `build.rs` bundles `resources/openings/**/*` even for check/clippy/test; the editor has no such glob |
+| `content-revision-golden`         | — (no DVC) | fixture/semantic tests; stays credential- and cache-free                                                  |
+
+Behavior: isolated `.dvc/cache` via `actions/cache/restore@v4`/`save@v4`.
+Full key `dvc-cache-full-v1-${{ hashFiles('**/*.dvc', '.dvc/config') }}` with
+prefix fallback `dvc-cache-full-v1-`; openings key
+`dvc-cache-openings-v1-${{ hashFiles('apps/game/src-tauri/resources/openings.dvc', '.dvc/config') }}`
+with **exact-key restore only** (no prefix fallback, no cross-scope fallback,
+no Git-SHA key — an unrelated pointer edit leaves the openings key unchanged,
+an openings edit cold-misses on purpose). The local checkout step runs with
+no credentials in its environment: scoped `dvc checkout`, then scoped
+`dvc status --json` must succeed and print exactly `{}` (any failure or
+non-`{}` output means not restored). Only the fallback step exposes
+`GDRIVE_CREDENTIALS_DATA` (Viewer service account), sets
+`gdrive_use_service_account true` with `--local`, runs scoped
+`dvc pull -j 4`, re-verifies status, and removes `.dvc/config.local`; if the
+secret is absent (e.g. a cold-cache fork PR) the job fails clearly instead
+of skipping asset checks. Save discipline: full scope on a non-exact hit
+runs `dvc gc -w -f` on the isolated cache and saves the complete cache
+before tests; openings scope on an exact miss saves its independently
+complete targeted cache with **no workspace GC** (workspace GC can fetch
+unrelated `.dir` manifests). A failed/incomplete restore is never saved;
+concurrent complete same-key saves may race harmlessly. Main pushes and the
+nightly run seed both caches. Code-only changes keep the same key and never
+trigger a Drive pull on a warm hit.
+
+### Reading pointers without a checkout, and history recovery
+
+- GitHub MCP / chat-only access can read pointers and catalogs, but exact
+  media bytes require a hydrated authenticated checkout (or an authorized
+  connector that resolves the exact content). Do not make Drive public or
+  mirror media back into Git; the `ui_mock/` review mocks stay Git-owned so
+  visual review remains self-contained.
+- Historical (pre-DVC) revisions are recovered from the immutable external
+  Recovery Point backups created before migration — including any retained
+  LFS payloads — not from the DVC remote; they are not guaranteed to build
+  directly after the post-merge history rewrite (a separate, explicitly
+  authorized operational step, not part of ordinary PRs). After that rewrite,
+  use fresh clones; never pull rewritten history into an old clone. See the
+  design spec's retention section.
 
 ## Svelte 5
 
