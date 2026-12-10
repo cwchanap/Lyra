@@ -27,21 +27,32 @@ dvc_root="$(git rev-parse --show-toplevel)" || exit 1
 current_branch="$(git symbolic-ref --short HEAD 2>/dev/null || true)"
 head_sha="$(git rev-parse HEAD 2>/dev/null || true)"
 
-# Git passes the destination as $1 (remote name) and $2 (URL). Resolve the
-# configured remote so new-ref ranges use only that remote's history.
+# Git passes the destination as $1 (remote name) and $2 (URL actually
+# pushed to). Resolve the destination by push-side identity: $2 matched
+# against each remote's pushurl first (falling back to its fetch url), so a
+# remote whose fetch tracking knows the tip but which pushes elsewhere
+# cannot shrink the range and hide unpublished pointer commits. The $1
+# name is only a fallback for direct invocations without a URL.
 dest_remote=""
-if [ -n "${1:-}" ] && git remote 2>/dev/null | grep -qx "$1"; then
-  dest_remote="$1"
-fi
-if [ -z "$dest_remote" ] && [ -n "${2:-}" ]; then
+if [ -n "${2:-}" ]; then
   for r in $(git remote 2>/dev/null); do
-    u="$(git remote get-url "$r" 2>/dev/null || true)"
     p="$(git remote get-url --push "$r" 2>/dev/null || true)"
-    if [ "$u" = "$2" ] || [ "$p" = "$2" ]; then
+    if [ "$p" = "$2" ]; then
       dest_remote="$r"
       break
     fi
   done
+  if [ -z "$dest_remote" ]; then
+    for r in $(git remote 2>/dev/null); do
+      u="$(git remote get-url "$r" 2>/dev/null || true)"
+      if [ "$u" = "$2" ]; then
+        dest_remote="$r"
+        break
+      fi
+    done
+  fi
+elif [ -n "${1:-}" ] && git remote 2>/dev/null | grep -qx "$1"; then
+  dest_remote="$1"
 fi
 
 workspace_push=0
@@ -86,7 +97,12 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   }
   for commit in $commits; do
     parents="$(git rev-list --parents -n 1 "$commit" 2>/dev/null)"
-    first_parent="$(printf %s "$parents" | cut -d' ' -f2)"
+    # Root commits emit no parent field at all; `cut -f2` would return the
+    # whole line (the commit itself), so test for the delimiter explicitly.
+    case "$parents" in
+      *" "*) first_parent="$(printf %s "$parents" | cut -d' ' -f2)" ;;
+      *) first_parent="" ;;
+    esac
     if [ -z "$first_parent" ]; then
       changed="$(git diff-tree --root --no-commit-id --name-only -r "$commit" 2>/dev/null)"
     else
@@ -121,7 +137,12 @@ fi
 # The workspace push must cover the committed snapshot being published:
 # refuse when working-tree/index .dvc pointers differ from HEAD (e.g. an
 # uncommitted `dvc add` after the last commit).
-if [ -n "$(git status --porcelain -- '*.dvc')" ]; then
+status_out="$(git status --porcelain -- '*.dvc')" || {
+  echo "pre-push: cannot verify working-tree .dvc pointers against HEAD (git status failed); refusing the automatic workspace \`dvc push\`." >&2
+  echo "Fix the git status failure, commit or stash any pointer changes, then push again; or upload the referenced revision explicitly." >&2
+  exit 1
+}
+if [ -n "$status_out" ]; then
   echo "pre-push: working-tree .dvc pointers differ from HEAD; refusing the automatic workspace \`dvc push\`, which would upload the uncommitted snapshot instead of the committed one." >&2
   echo "Commit the pointer changes first (or stash them), then push again; or upload the referenced revision explicitly." >&2
   exit 1
