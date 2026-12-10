@@ -14,8 +14,10 @@
 # - Pointer-changing pushes of any other ref fail closed: upload the
 #   referenced revisions explicitly first; an unrelated workspace push
 #   does not cover them.
-# - New refs establish their range from the destination remote's known
-#   tracking history only (never another remote's).
+# - New refs establish their range only from remotes that FETCH from the
+#   destination actually being pushed to ($2). A remote that merely pushes
+#   there via a pushurl while fetching elsewhere has tracking refs for a
+#   different repository, which must never stand in for destination history.
 # - Deleted refs are skipped. If an outgoing range cannot be established,
 #   fail closed.
 
@@ -28,31 +30,31 @@ current_branch="$(git symbolic-ref --short HEAD 2>/dev/null || true)"
 head_sha="$(git rev-parse HEAD 2>/dev/null || true)"
 
 # Git passes the destination as $1 (remote name) and $2 (URL actually
-# pushed to). Resolve the destination by push-side identity: $2 matched
-# against each remote's pushurl first (falling back to its fetch url), so a
-# remote whose fetch tracking knows the tip but which pushes elsewhere
-# cannot shrink the range and hide unpublished pointer commits. The $1
-# name is only a fallback for direct invocations without a URL.
-dest_remote=""
+# pushed to). The push destination is identified $2-first: matched against
+# each remote's pushurl-then-fetch-url (get-url --push already prefers
+# pushurl) to learn which remote the push is going through. But tracking
+# refs refs/remotes/<name>/* describe that remote's FETCH url, so they are
+# only trustworthy as destination history when fetched from $2 itself.
+# Collect every remote that fetches $2; if none does (e.g. origin fetches
+# A but pushes to B and nothing fetches B), dest_remotes stays empty and
+# new-ref pushes fail closed below — never borrow A's history for B.
+# The $1 name is only a fallback for direct invocations without a URL.
+dest_push_remote=""
+dest_remotes=""
 if [ -n "${2:-}" ]; then
   for r in $(git remote 2>/dev/null); do
     p="$(git remote get-url --push "$r" 2>/dev/null || true)"
-    if [ "$p" = "$2" ]; then
-      dest_remote="$r"
-      break
+    u="$(git remote get-url "$r" 2>/dev/null || true)"
+    if [ "$p" = "$2" ] && [ -z "$dest_push_remote" ]; then
+      dest_push_remote="$r"
+    fi
+    if [ "$u" = "$2" ]; then
+      dest_remotes="$dest_remotes $r"
     fi
   done
-  if [ -z "$dest_remote" ]; then
-    for r in $(git remote 2>/dev/null); do
-      u="$(git remote get-url "$r" 2>/dev/null || true)"
-      if [ "$u" = "$2" ]; then
-        dest_remote="$r"
-        break
-      fi
-    done
-  fi
 elif [ -n "${1:-}" ] && git remote 2>/dev/null | grep -qx "$1"; then
-  dest_remote="$1"
+  dest_push_remote="$1"
+  dest_remotes=" $1"
 fi
 
 workspace_push=0
@@ -66,22 +68,27 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   if [ -n "$remote_sha" ] && ! is_zero_sha "$remote_sha"; then
     base="$remote_sha"
   else
-    # New ref: establish the range from the destination remote's known
-    # tracking history only. Another remote already holding the tip must
-    # not shrink the range and hide unpublished pointer commits.
-    if [ -z "$dest_remote" ]; then
-      echo "pre-push: cannot identify the destination remote for new ref $local_ref; refusing to push without DVC verification." >&2
+    # New ref: establish the range from remotes that FETCH from the push
+    # destination only. Another remote already holding the tip must not
+    # shrink the range and hide unpublished pointer commits, and a
+    # pushurl-only remote's fetch history describes a different repository.
+    if [ -z "$dest_remotes" ]; then
+      echo "pre-push: no configured remote fetches the push destination (${2:-unknown}) for new ref $local_ref, so destination history cannot be established; refusing to push without DVC verification." >&2
+      echo "Push through a remote that fetches the destination (or fetch from it first), then push again." >&2
       exit 1
     fi
     base=""
-    for candidate in $(git for-each-ref --format='%(objectname)' "refs/remotes/$dest_remote/" 2>/dev/null); do
-      if mb="$(git merge-base "$local_sha" "$candidate" 2>/dev/null)"; then
-        base="$mb"
-        break
-      fi
+    for dest in $dest_remotes; do
+      for candidate in $(git for-each-ref --format='%(objectname)' "refs/remotes/$dest/" 2>/dev/null); do
+        if mb="$(git merge-base "$local_sha" "$candidate" 2>/dev/null)"; then
+          base="$mb"
+          break
+        fi
+      done
+      [ -n "$base" ] && break
     done
     if [ -z "$base" ]; then
-      echo "pre-push: cannot establish an outgoing range for $local_ref from destination remote $dest_remote tracking history; refusing to push without DVC verification." >&2
+      echo "pre-push: cannot establish an outgoing range for $local_ref from destination fetch history ($dest_remotes); refusing to push without DVC verification." >&2
       exit 1
     fi
   fi

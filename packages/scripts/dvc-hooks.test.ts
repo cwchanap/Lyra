@@ -318,22 +318,21 @@ describe("pre-push hook", () => {
     expect(dvcCalls(root)).not.toContain("push");
   });
 
-  it("resolves the destination by pushurl, not the named remote's fetch tracking", () => {
+  it("fails closed when the push destination is fetched by no remote (pushurl-only origin)", () => {
     const FETCH_URL = "https://example.invalid/fetch-a.git";
     const PUSH_URL = "https://example.invalid/push-b.git";
     const root = makeRepo();
-    const base = commitFile(root, "code.ts", "v1", "base");
+    commitFile(root, "code.ts", "v1", "base");
     installFakeDvc(root);
     git(root, "checkout", "-qb", "feature");
     const head = commitFile(root, "x.dvc", "v1", "pointer change");
     // origin fetches from A (its tracking ref already knows the tip) but
-    // pushes to B; the B-side remote's history stops at base. Resolving by
-    // remote name would take the empty origin range and bypass DVC.
+    // pushes to B, and NO remote fetches B. A's history describes a
+    // different repository and must never stand in for B's: fail closed
+    // instead of silently treating the push as code-only.
     git(root, "config", "remote.origin.url", FETCH_URL);
     git(root, "config", "remote.origin.pushurl", PUSH_URL);
-    git(root, "remote", "add", "dest", PUSH_URL);
     git(root, "update-ref", "refs/remotes/origin/main", head);
-    git(root, "update-ref", "refs/remotes/dest/main", base);
     const r = runHook(
       root,
       "pre-push",
@@ -341,6 +340,39 @@ describe("pre-push hook", () => {
       {},
       "origin",
       PUSH_URL,
+    );
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(
+      "no configured remote fetches the push destination",
+    );
+    expect(dvcCalls(root)).not.toContain("push");
+  });
+
+  it("uses merge-base from a remote that genuinely fetches the pushed URL", () => {
+    const FETCH_A = "https://example.invalid/fetch-a.git";
+    const PUSH_B = "https://example.invalid/push-b.git";
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    installFakeDvc(root);
+    git(root, "checkout", "-qb", "feature");
+    const head = commitFile(root, "x.dvc", "v1", "pointer change");
+    // Decoy "aaa" sorts before the genuine destination remote "zzz" and
+    // its tracking ref already knows the tip, but "aaa" only PUSHES to B
+    // (fetching A). "zzz" fetches B and its history stops at base, so the
+    // range must come from zzz and the pointer commit must be detected.
+    // (Name order cannot rescue a hook that trusts the wrong remote.)
+    git(root, "remote", "add", "aaa", FETCH_A);
+    git(root, "config", "remote.aaa.pushurl", PUSH_B);
+    git(root, "remote", "add", "zzz", PUSH_B);
+    git(root, "update-ref", "refs/remotes/aaa/main", head);
+    git(root, "update-ref", "refs/remotes/zzz/main", base);
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/feature", head, ZERO),
+      {},
+      "aaa",
+      PUSH_B,
     );
     expect(r.status).toBe(0);
     expect(dvcCalls(root)).toContain("push -j 4");
