@@ -288,6 +288,48 @@ describe("checkDvcHydration", () => {
     });
   });
 
+  it("preserves literal backslashes in a quoted config.local cache.dir (ConfigObj quoting)", () => {
+    const root = createRoot();
+    initDvc(root);
+    // ConfigObj serializes a backslash path quoted but preserves the
+    // backslash literally (`\t` stays two characters); JSON-style
+    // unescaping would look in a tab-named directory instead.
+    const shared = join(root, "back\\test,cache");
+    hydrateAudio(root, ["bgm/a.ogg"], shared);
+    write(root, ".dvc/config.local", `[cache]\n    dir = "${shared}"\n`);
+    expect(checkDvcHydration(root, { only: [AUDIO.pointer] })).toEqual({
+      ok: true,
+      skipped: false,
+    });
+  });
+
+  it("fails loudly on unknown or empty options.only scopes instead of passing", () => {
+    const root = createRoot();
+    initDvc(root);
+    hydrateAudio(root, ["bgm/a.ogg"]);
+    // A typo'd scope (".../audio" for ".../audio.dvc") must not silently
+    // validate zero targets and pass on an unhydrated tree.
+    const unknown = problemsOf(
+      checkDvcHydration(root, {
+        only: ["static/assets/audio"] as unknown as readonly [
+          typeof AUDIO.pointer,
+        ],
+      }),
+    ).join("\n");
+    expect(unknown).toContain(
+      "Unknown DVC pointer(s) in options.only: static/assets/audio",
+    );
+    expect(
+      problemsOf(checkDvcHydration(root, { only: [] })).join("\n"),
+    ).toContain("Unknown DVC pointer(s) in options.only: (empty scope)");
+    // Loud even on a pre-DVC fixture tree (no silent skip).
+    expect(
+      checkDvcHydration(createRoot(), {
+        only: ["bogus"] as unknown as readonly [typeof AUDIO.pointer],
+      }).ok,
+    ).toBe(false);
+  });
+
   it("rejects a relative config.local cache.dir", () => {
     const root = createRoot();
     initDvc(root);

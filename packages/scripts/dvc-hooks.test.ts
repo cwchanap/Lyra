@@ -814,12 +814,13 @@ describe("pre-push hook", () => {
     installFakeDvc(root);
     const head = commitFile(root, "x.dvc", "v1", "pointer");
     git(root, "checkout", "-qb", "other", base);
-    // Fake dvc checks out another branch mid-upload, then lingers so the
-    // hook's HEAD watch can observe the change.
+    // Fake dvc moves HEAD mid-upload via plumbing (symbolic-ref bypasses
+    // the index lock the hook holds), then lingers so the hook's HEAD
+    // watch can observe the change.
     const bin = join(root, ".venv-dvc/bin/dvc");
     writeFileSync(
       bin,
-      '#!/bin/sh\necho "$@" >> .dvc-calls\ngit checkout -q other\nsleep 2\n',
+      '#!/bin/sh\necho "$@" >> .dvc-calls\ngit symbolic-ref HEAD refs/heads/other\nsleep 2\n',
     );
     git(root, "checkout", "-q", "main");
     const r = runHook(
@@ -829,6 +830,151 @@ describe("pre-push hook", () => {
     );
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("HEAD changed during");
+  });
+
+  it("prevents a concurrent checkout during the DVC upload (index lock)", () => {
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    installFakeDvc(root);
+    const head = commitFile(root, "x.dvc", "v1", "pointer");
+    git(root, "checkout", "-qb", "other", base);
+    // Fake dvc tries an A→B→A checkout mid-upload: with index.lock held
+    // by the hook, `git checkout other` must FAIL (a HEAD poll alone
+    // could miss B entirely if the round-trip fits between polls),
+    // HEAD stays at the pushed commit, and the upload is trusted.
+    const bin = join(root, ".venv-dvc/bin/dvc");
+    writeFileSync(
+      bin,
+      '#!/bin/sh\necho "$@" >> .dvc-calls\ngit checkout -q other 2>/dev/null\necho $? > .checkout-other.exit\ngit checkout -q main 2>/dev/null\nsleep 1\n',
+    );
+    chmodSync(bin, 0o755);
+    git(root, "checkout", "-q", "main");
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/main", head, base),
+    );
+    expect(r.status).toBe(0);
+    expect(
+      readFileSync(join(root, ".checkout-other.exit"), "utf-8").trim(),
+    ).not.toBe("0");
+    expect(git(root, "rev-parse", "HEAD")).toBe(head);
+    expect(dvcCalls(root)).toContain("push -j 4 --remote gdrive_storage");
+    // The lock is released when the hook exits.
+    expect(existsSync(join(root, ".git/index.lock"))).toBe(false);
+  });
+
+  it("full-scans and uploads for a proven-empty destination (initial push to a new remote)", () => {
+    const root = makeRepo();
+    installFakeDvc(root);
+    git(root, "checkout", "-qb", "feature");
+    const head = commitFile(root, "x.dvc", "v1", "pointer change");
+    // No refs/remotes/* exist (fresh empty remote), but ls-remote
+    // succeeds with empty output: that proves the destination empty, so
+    // the hook must full-scan instead of rejecting the missing history.
+    const stubDir = stubLsRemote(root, []);
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/feature", head, ZERO),
+      stubPathEnv(stubDir),
+    );
+    expect(r.status).toBe(0);
+    expect(dvcCalls(root)).toContain("push -j 4");
+  });
+
+  it("fetches when only origin/main is stale beside unchanged remote branches", () => {
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    // The last locally tracked main tip; the remote main has since
+    // advanced past it (published pointer commit below), so this sha is
+    // no longer advertised for main.
+    const staleMain = commitFile(root, "code.ts", "v2", "tracked main tip");
+    commitFile(root, "x.dvc", "v1", "published pointer");
+    const remoteTip = commitFile(root, "code.ts", "v3", "remote advanced");
+    git(root, "checkout", "-qb", "feature");
+    const head = commitFile(root, "code.ts", "v4", "feature code only");
+    installFakeDvc(root);
+    // Local tracking: origin/main stale (unadvertised), origin/old-branch
+    // unchanged at base (still advertised). Confirming only old-branch
+    // must not skip the fetch fallback.
+    git(root, "update-ref", "refs/remotes/origin/main", staleMain);
+    git(root, "update-ref", "refs/remotes/origin/old-branch", base);
+    const realGit = spawnSync("which", ["git"], {
+      encoding: "utf-8",
+    }).stdout.trim();
+    const stubDir = join(root, "stub-bin");
+    mkdirSync(stubDir, { recursive: true });
+    writeFileSync(
+      join(stubDir, "git"),
+      `#!/bin/sh\nif [ "$1" = "ls-remote" ]; then\nprintf '%s\\t%s\\n' '${base}' 'refs/heads/old-branch'\nprintf '%s\\t%s\\n' '${remoteTip}' 'refs/heads/main'\nexit 0\nfi\nif [ "$1" = "fetch" ]; then\nexec "${realGit}" update-ref refs/remotes/origin/main ${remoteTip}\nfi\nexec "${realGit}" "$@"\n`,
+    );
+    chmodSync(join(stubDir, "git"), 0o755);
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/feature", head, ZERO),
+      stubPathEnv(stubDir),
+    );
+    expect(r.status).toBe(0);
+    expect(dvcCalls(root)).not.toContain("push");
+  });
+
+  it("re-checks ls-remote after fetch when the first advertisement failed", () => {
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    commitFile(root, "x.dvc", "v1", "published pointer");
+    const remoteTip = commitFile(root, "code.ts", "v3", "remote advanced");
+    git(root, "checkout", "-qb", "feature");
+    const head = commitFile(root, "code.ts", "v4", "feature code only");
+    installFakeDvc(root);
+    git(root, "update-ref", "refs/remotes/origin/main", base);
+    // First ls-remote fails; fetch updates origin/main; the refreshed
+    // ls-remote then confirms the freshly fetched tip.
+    const realGit = spawnSync("which", ["git"], {
+      encoding: "utf-8",
+    }).stdout.trim();
+    const stubDir = join(root, "stub-bin");
+    mkdirSync(stubDir, { recursive: true });
+    writeFileSync(
+      join(stubDir, "git"),
+      `#!/bin/sh\nif [ "$1" = "ls-remote" ]; then\nn=$(cat "${join(stubDir, "count")}" 2>/dev/null || echo 0)\nn=$((n + 1))\nprintf %s "$n" > "${join(stubDir, "count")}"\nif [ "$n" = "1" ]; then exit 1; fi\nprintf '%s\\t%s\\n' '${remoteTip}' 'refs/heads/main'\nexit 0\nfi\nif [ "$1" = "fetch" ]; then\nexec "${realGit}" update-ref refs/remotes/origin/main ${remoteTip}\nfi\nexec "${realGit}" "$@"\n`,
+    );
+    chmodSync(join(stubDir, "git"), 0o755);
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/feature", head, ZERO),
+      stubPathEnv(stubDir),
+    );
+    expect(r.status).toBe(0);
+    expect(dvcCalls(root)).not.toContain("push");
+  });
+
+  it("names a fetch per destination remote in the stale-ref guidance", () => {
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    installFakeDvc(root);
+    git(root, "checkout", "-qb", "feature");
+    const head = commitFile(root, "x.dvc", "v1", "pointer change");
+    // Two remotes fetch the destination; both tracking tips are stale
+    // and the stubbed fetch is a no-op. Guidance must not suggest
+    // `git fetch origin upstream` (second name reads as a refspec).
+    git(root, "remote", "add", "upstream", "https://example.invalid/repo.git");
+    git(root, "update-ref", "refs/remotes/origin/main", head);
+    git(root, "update-ref", "refs/remotes/upstream/main", head);
+    const stubDir = stubLsRemote(root, [`${base}\trefs/heads/main`]);
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/feature", head, ZERO),
+      stubPathEnv(stubDir),
+    );
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("no destination ref can be confirmed");
+    expect(r.stderr).toContain("git fetch origin");
+    expect(r.stderr).toContain("git fetch upstream");
+    expect(dvcCalls(root)).not.toContain("push");
   });
 
   it("fails closed in a shallow clone instead of trusting truncated walks", () => {

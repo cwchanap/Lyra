@@ -52,8 +52,11 @@ the migration). Before trusting any `scenes:compile` missing-asset output:
    Preserve any in-progress media edits — never force-checkout or
    auto-restore over them.
 2. If the tree is unhydrated (the compile guard fails, or previously tracked
-   files are missing), hydrate first: `dvc checkout <affected>.dvc` from the
-   local cache, or `dvc pull -j 4` when the cache is incomplete. A missing
+   files are missing), hydrate **all seven** targets first: a full
+   `dvc checkout` from the local cache, or `dvc pull -j 4` when the cache
+   is incomplete. `bun run scenes:compile` checks all seven pointers, so
+   scoping to `dvc checkout <affected>.dvc` leaves the other six targets
+   missing and the compile guard keeps failing. A missing
    **previously tracked** file is an incomplete checkout, never a generation
    queue — regenerating it would silently replace authored art and can spend
    paid generation on assets that already exist in DVC.

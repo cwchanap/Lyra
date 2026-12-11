@@ -49,10 +49,25 @@ export type DvcHydrationResult =
   | { ok: true; skipped: boolean }
   | { ok: false; problems: string[] };
 
+export type DvcPointer = (typeof DVC_EXPECTED_POINTERS)[number]["pointer"];
+
 export function checkDvcHydration(
   repoRoot: string,
-  options?: { only?: readonly string[] },
+  options?: { only?: readonly DvcPointer[] },
 ): DvcHydrationResult {
+  if (options?.only) {
+    const known = new Set<string>(DVC_EXPECTED_POINTERS.map((t) => t.pointer));
+    const unknown = options.only.filter((p) => !known.has(p));
+    if (unknown.length > 0 || options.only.length === 0) {
+      return {
+        ok: false,
+        problems: [
+          `Unknown DVC pointer(s) in options.only: ${unknown.length > 0 ? unknown.join(", ") : "(empty scope)"}. Valid pointers: ${[...known].join(", ")}.`,
+          GUIDANCE,
+        ],
+      };
+    }
+  }
   const targets = options?.only
     ? DVC_EXPECTED_POINTERS.filter((t) => options.only!.includes(t.pointer))
     : [...DVC_EXPECTED_POINTERS];
@@ -227,20 +242,17 @@ function readCacheDirConfig(
 }
 
 /** DVC reads config via ConfigObj, which may store values quoted (e.g. a
- * path containing a comma serializes as `dir = "/tmp/lyra,cache"`). Decode
- * ConfigObj-compatible quoting before validation; unquoted values pass through. */
+ * path containing a comma serializes as `dir = "/tmp/lyra,cache"`). ConfigObj
+ * quoting is literal — there is no escape processing inside the quotes
+ * (verified against ConfigObj 5.0.9: backslashes survive 1:1, so
+ * `JSON.parse` would corrupt `\t`/`\n` in Windows-style paths) — so decode
+ * by stripping the delimiters only. Values containing both quote kinds may
+ * use triple-quote delimiters. Unquoted values pass through unchanged. */
 function decodeConfigValue(raw: string): string {
-  if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      if (typeof parsed === "string") return parsed;
-    } catch {
-      // Fall through to manual unescaping below.
+  for (const q of ['"""', "'''", '"', "'"]) {
+    if (raw.length >= q.length * 2 && raw.startsWith(q) && raw.endsWith(q)) {
+      return raw.slice(q.length, -q.length);
     }
-    return raw.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, "\\");
-  }
-  if (raw.length >= 2 && raw.startsWith("'") && raw.endsWith("'")) {
-    return raw.slice(1, -1).replace(/''/g, "'");
   }
   return raw;
 }
