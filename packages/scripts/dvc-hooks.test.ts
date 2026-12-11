@@ -114,8 +114,9 @@ function pushLine(
 }
 
 /** PATH shim: delegate all git calls except `ls-remote`, which prints the
- * given lines, emulating a destination that cannot be reached over the
- * (example.invalid) network in tests. Returns the stub bin dir. */
+ * given lines, and `fetch`, which is a no-op success — emulating a
+ * destination that cannot be reached over the (example.invalid) network
+ * in tests. Returns the stub bin dir. */
 function stubLsRemote(root: string, lines: string[]): string {
   const realGit = spawnSync("which", ["git"], {
     encoding: "utf-8",
@@ -126,7 +127,7 @@ function stubLsRemote(root: string, lines: string[]): string {
   const printed = lines.map((l) => `printf '%s\\n' '${l}'`).join("\n");
   writeFileSync(
     shim,
-    `#!/bin/sh\nif [ "$1" = "ls-remote" ]; then\n${printed}\nexit 0\nfi\nexec "${realGit}" "$@"\n`,
+    `#!/bin/sh\nif [ "$1" = "ls-remote" ]; then\n${printed}\nexit 0\nfi\nif [ "$1" = "fetch" ]; then\nprintf '%s\\n' 'stub fetch (no-op)' >&2\nexit 0\nfi\nexec "${realGit}" "$@"\n`,
   );
   chmodSync(shim, 0o755);
   return stubDir;
@@ -158,10 +159,12 @@ describe("pre-push hook", () => {
     git(root, "update-ref", "refs/remotes/origin/main", base);
     git(root, "checkout", "-qb", "feature");
     const head = commitFile(root, "code.ts", "v2", "feature code");
+    const stubDir = stubLsRemote(root, [`${base}\trefs/heads/main`]);
     const r = runHook(
       root,
       "pre-push",
       pushLine("refs/heads/feature", head, ZERO),
+      stubPathEnv(stubDir),
     );
     expect(r.status).toBe(0);
     expect(dvcCalls(root)).toBe("");
@@ -326,10 +329,12 @@ describe("pre-push hook", () => {
     // not. The unpublished pointer commit must still be detected.
     git(root, "update-ref", "refs/remotes/other/main", head);
     git(root, "update-ref", "refs/remotes/origin/main", base);
+    const stubDir = stubLsRemote(root, [`${base}\trefs/heads/main`]);
     const r = runHook(
       root,
       "pre-push",
       pushLine("refs/heads/feature", head, ZERO),
+      stubPathEnv(stubDir),
     );
     expect(r.status).toBe(0);
     expect(dvcCalls(root)).toContain("push -j 4");
@@ -418,11 +423,12 @@ describe("pre-push hook", () => {
     git(root, "remote", "add", "zzz", PUSH_B);
     git(root, "update-ref", "refs/remotes/aaa/main", head);
     git(root, "update-ref", "refs/remotes/zzz/main", base);
+    const stubDir = stubLsRemote(root, [`${base}\trefs/heads/main`]);
     const r = runHook(
       root,
       "pre-push",
       pushLine("refs/heads/feature", head, ZERO),
-      {},
+      stubPathEnv(stubDir),
       "aaa",
       PUSH_B,
     );
@@ -470,11 +476,12 @@ describe("pre-push hook", () => {
     // its tracking history (stopping at base) resolves the range and the
     // pointer commit is detected.
     git(root, "update-ref", "refs/remotes/origin/main", base);
+    const stubDir = stubLsRemote(root, [`${base}\trefs/heads/main`]);
     const r = runHook(
       root,
       "pre-push",
       pushLine("refs/heads/feature", head, ZERO),
-      {},
+      stubPathEnv(stubDir),
       "origin",
       null,
     );
@@ -645,7 +652,7 @@ describe("pre-push hook", () => {
     expect(dvcCalls(root)).toContain("push -j 4 --remote gdrive_storage");
   });
 
-  it("does not let a stale cached tracking ref hide an unpublished pointer commit", () => {
+  it("fails closed asking for a fetch when a stale tracking ref cannot be confirmed", () => {
     const root = makeRepo();
     const base = commitFile(root, "code.ts", "v1", "base");
     installFakeDvc(root);
@@ -653,7 +660,10 @@ describe("pre-push hook", () => {
     const head = commitFile(root, "x.dvc", "v1", "pointer change");
     // The cached origin/main still points at the tip, but the destination
     // no longer advertises it (its ref was deleted server-side), so the
-    // tip must not be excluded from the outgoing scan.
+    // tip must not be excluded from the outgoing scan. The stubbed fetch
+    // is a no-op, so no tip can be confirmed: fail closed with fetch
+    // guidance instead of hiding the pointer commit or demanding a
+    // spurious upload.
     git(root, "update-ref", "refs/remotes/origin/main", head);
     const stubDir = stubLsRemote(root, [`${base}\trefs/heads/main`]);
     const r = runHook(
@@ -662,8 +672,73 @@ describe("pre-push hook", () => {
       pushLine("refs/heads/feature", head, ZERO),
       stubPathEnv(stubDir),
     );
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("git fetch origin");
+    expect(dvcCalls(root)).not.toContain("push");
+  });
+
+  it("fetches stale destination history for a new code-only branch instead of re-scanning published pointers", () => {
+    const root = makeRepo();
+    // Published pointer commit, then the last locally tracked main tip.
+    commitFile(root, "x.dvc", "v1", "pointer base");
+    const tracked = commitFile(root, "code.ts", "v1", "published base");
+    git(root, "update-ref", "refs/remotes/origin/main", tracked);
+    git(root, "checkout", "-qb", "feature");
+    const head = commitFile(root, "code.ts", "v2", "feature code only");
+    // The remote main has since advanced past `tracked` (teammate merge);
+    // local origin/main is behind and no tracking tip is confirmable.
+    git(root, "checkout", "-q", "main");
+    const remoteTip = commitFile(root, "code.ts", "v3", "remote advanced");
+    git(root, "checkout", "-q", "feature");
+    installFakeDvc(root);
+    // Shim: ls-remote advertises only the advanced tip; fetch updates
+    // origin/main to it, as a real fetch would.
+    const realGit = spawnSync("which", ["git"], {
+      encoding: "utf-8",
+    }).stdout.trim();
+    const stubDir = join(root, "stub-bin");
+    mkdirSync(stubDir, { recursive: true });
+    writeFileSync(
+      join(stubDir, "git"),
+      `#!/bin/sh\nif [ "$1" = "ls-remote" ]; then\nprintf '%s\\t%s\\n' '${remoteTip}' 'refs/heads/main'\nexit 0\nfi\nif [ "$1" = "fetch" ]; then\nexec "${realGit}" update-ref refs/remotes/origin/main ${remoteTip}\nfi\nexec "${realGit}" "$@"\n`,
+    );
+    chmodSync(join(stubDir, "git"), 0o755);
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/feature", head, ZERO),
+      stubPathEnv(stubDir),
+    );
     expect(r.status).toBe(0);
-    expect(dvcCalls(root)).toContain("push -j 4");
+    expect(dvcCalls(root)).not.toContain("push");
+  });
+
+  it("fails closed with fetch guidance when stale tracking refs stay unconfirmable", () => {
+    const root = makeRepo();
+    commitFile(root, "x.dvc", "v1", "pointer base");
+    const tracked = commitFile(root, "code.ts", "v1", "published base");
+    git(root, "update-ref", "refs/remotes/origin/main", tracked);
+    git(root, "checkout", "-qb", "feature");
+    const head = commitFile(root, "code.ts", "v2", "feature code only");
+    git(root, "checkout", "-q", "main");
+    const remoteTip = commitFile(root, "code.ts", "v3", "remote advanced");
+    git(root, "checkout", "-q", "feature");
+    installFakeDvc(root);
+    // The stubbed fetch is a no-op: tracking stays at `tracked`, which
+    // the destination no longer advertises. A full-history scan would
+    // re-detect the already-published pointer commit and demand `dvc
+    // push` for this code-only branch; instead fail asking for a fetch.
+    const stubDir = stubLsRemote(root, [`${remoteTip}\trefs/heads/main`]);
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/feature", head, ZERO),
+      stubPathEnv(stubDir),
+    );
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("no destination ref can be confirmed");
+    expect(r.stderr).toContain("Run `git fetch origin`");
+    expect(dvcCalls(root)).not.toContain("push");
   });
 
   it("detects a pointer renamed out of .dvc (rename detection disabled)", () => {

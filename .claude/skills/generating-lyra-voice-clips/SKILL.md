@@ -73,12 +73,16 @@ In the Remote Control session on the owner's checkout:
    hydrated run a full `dvc checkout` (or `dvc pull -j 4` when the local
    cache is incomplete). Hydrating only `static/assets/voice/` (e.g.
    `dvc checkout static/assets/voice.dvc`) is insufficient:
-   `voice:generate` checks all seven pointers and exits before the dry-run
-   while backgrounds or any other target are missing. Preserve
+   `voice:generate` and `voice:sync` check all seven pointers and exit
+   before the dry-run / any write while backgrounds or any other target are
+   missing. Preserve
    in-progress edits; never force-checkout
    over them. An unhydrated tree makes existing clips look like missing
    regeneration candidates — `voice:generate` (including `--dry-run`) is
-   hydration-guarded and refuses before planning or any provider call, but
+   hydration-guarded and refuses before planning or any provider call, and
+   `voice:sync` refuses before assigning line/clip IDs (clip numbers are
+   picked from the `.ogg` files on disk, so missing media could reuse a
+   surviving clip's number for a different line), but
    hydrate anyway so the dry-run total the owner approves reflects reality,
    and never "fix" a guard failure by regenerating tracked clips.
 3. `ffmpeg -hide_banner -encoders | grep libvorbis` must list the encoder;

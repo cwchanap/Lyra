@@ -76,7 +76,10 @@ Tauri app dev loops, not browser-only dev as a primary workflow.
   list. It also gives each translated line of a role marked
   `approved` in `static/assets/config/voice_cast.yaml` a clip ID
   (`ch<N>_<characterId>_<nnnn>`, never renumbered or reused). It compiles into
-  a temporary directory and never touches the generated resource tree.
+  a temporary directory and never touches the generated resource tree. Like
+  `voice:generate` it is hydration-guarded (exit 2 on an unhydrated migrated
+  tree): clip IDs are picked from the `.ogg` files on disk, so missing media
+  would let a surviving clip's number be reused for a different line.
 - `bun run voice:validate <chapter_N> [--strict] [--verbose]` - check those
   scripts and `docs/stories_plan/ja_glossary.yaml` against the compiled
   dialogue. Lines without an ID, missing, untranslated or stale entries,
@@ -468,7 +471,8 @@ It is wired into:
 - `scenes:compile` `runOnce` (including watch recompiles — watch logs the
   failure and waits for the next edit instead of publishing degraded
   resources),
-- `audio:generate` and `voice:generate`, including `--dry-run`, before
+- `voice:sync` (before any scene/script write or clip-ID assignment),
+  `audio:generate` and `voice:generate`, including `--dry-run`, before
   planning, provider calls, or output writes (exit code 2),
 - `audio-boundary.test.ts` (audio scope, before loop enumeration), so a
   missing previously tracked OGG fails instead of being skipped as
@@ -504,9 +508,15 @@ must work in a shell with no activated Python and no `dvc` on `PATH`.
   succeed (the hook rejects non-current refs regardless of prior uploads):
   afterwards check out the branch and push it as the current branch. For a
   tag, publish its commit through a branch first, then retry the tag once
-  the destination history includes that commit. If an outgoing range
-  cannot be established (e.g. a new ref whose destination no configured
-  remote fetches), the hook fails closed.
+  the destination history includes that commit. For a new ref whose
+  tracking tips cannot be confirmed against the destination (stale local
+  tracking refs, e.g. `origin/main` behind the remote), the hook first
+  fetches the destination remote(s) and recomputes; if still
+  unconfirmable it fails closed telling the user to `git fetch` and
+  retry — it never falls back to a full-history scan, which would
+  re-detect pointer commits the destination already has. If an outgoing
+  range cannot be established (e.g. a new ref whose destination no
+  configured remote fetches), the hook fails closed.
 - Limits: GitHub MCP/web writes and `HUSKY=0` bypass these hooks completely,
   and the hook is a backstop, not an all-ref uploader. The explicit
   per-snapshot `dvc push -j 4` before Git publication (above) is therefore

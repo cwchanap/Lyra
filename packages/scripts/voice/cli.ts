@@ -316,6 +316,16 @@ function addLineIds(
 function runSync(args: string[], context: CliContext): number {
   const parsed = parseArgs(args, [], context);
   if (!parsed) return DIAGNOSTIC_EXIT_CODE;
+  // Hydration guard before any write: clip IDs are picked from the .ogg
+  // files on disk, so an unhydrated tree would make existing clips
+  // invisible and let assignClipIds reuse a surviving clip's number.
+  const hydration = checkDvcHydration(context.repoRoot);
+  if (!hydration.ok) {
+    for (const problem of hydration.problems) {
+      context.stderr(`[voice] DVC hydration check FAILED: ${problem}`);
+    }
+    return DIAGNOSTIC_EXIT_CODE;
+  }
   let scenes = loadEmittedScenes(parsed, context);
   if (!scenes) return DIAGNOSTIC_EXIT_CODE;
   const existing = loadExistingScripts(parsed, context);

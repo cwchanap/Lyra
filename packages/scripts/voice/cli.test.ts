@@ -517,4 +517,29 @@ describe("voice cli generation", () => {
       ),
     ).toBe(false);
   });
+
+  it("fails sync before writing when unhydrated, so clip IDs cannot be reused", async () => {
+    const repoRoot = castRepo();
+    await translate(repoRoot);
+    expect((await run(repoRoot, ["sync", "chapter_1"])).code).toBe(0);
+    // Initialized migrated tree with no pointers/manifests: unhydrated.
+    mkdirSync(join(repoRoot, ".dvc"), { recursive: true });
+    writeFileSync(
+      join(repoRoot, ".dvc/config"),
+      "[cache]\n    dir = ../cache\n",
+    );
+    const scenePath = join(repoRoot, "docs/stories_plan/chapter_1/scene_0.md");
+    const edited = readFileSync(scenePath, "utf-8").replace(
+      "**相馬律**：不說謊。 {#L001}",
+      "**相馬律**：不說謊。 {#L001}\n\n**相馬律**：真的。",
+    );
+    writeFileSync(scenePath, edited);
+
+    const result = await run(repoRoot, ["sync", "chapter_1"]);
+    expect(result.code).toBe(2);
+    expect(result.stderr.join("\n")).toContain("DVC hydration check FAILED");
+    expect(result.stderr.join("\n")).toContain("dvc pull");
+    // Refused before addLineIds/assignClipIds: the scene is untouched.
+    expect(readFileSync(scenePath, "utf-8")).toBe(edited);
+  });
 });
