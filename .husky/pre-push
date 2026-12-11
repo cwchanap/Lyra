@@ -20,8 +20,13 @@
 # - New refs establish their range only from remotes that FETCH from the
 #   destination actually being pushed to ($2), excluding commits reachable
 #   from destination tracking tips the destination still advertises
-#   (`git ls-remote`); unconfirmed tips exclude nothing (conservative
-#   full scan). A remote that merely
+#   (`git ls-remote`). When no tracking tip can be confirmed (stale
+#   tracking refs, e.g. origin/main behind the remote), the hook fetches
+#   the destination remote(s) first and fails closed asking for a fetch
+#   if still unconfirmable — a full-history scan would re-detect pointer
+#   commits the destination already has and spuriously demand an upload.
+#   A full scan runs only when ls-remote proves the destination has no
+#   refs at all. A remote that merely
 #   pushes there via a pushurl while fetching elsewhere has tracking refs
 #   for a different repository, which must never stand in for destination
 #   history. Like pre-commit, the hook is inert until `.dvc/config` exists.
@@ -146,13 +151,16 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     # Exclude only tracking tips the destination still advertises right
     # now: a cached tracking ref may point at a commit whose server ref
     # was deleted since the last fetch, and excluding it would hide the
-    # unpublished pointer commits only that deleted ref carried. When
-    # confirmation is unavailable (ls-remote fails), exclude nothing and
-    # scan the full history conservatively.
+    # unpublished pointer commits only that deleted ref carried.
     if [ "$advertised_checked" = 0 ]; then
       advertised_checked=1
+      advertised_ok=0
       if [ -n "$dest_url" ]; then
-        advertised_out="$(GIT_TERMINAL_PROMPT=0 git ls-remote "$dest_url" 2>/dev/null || true)"
+        if advertised_out="$(GIT_TERMINAL_PROMPT=0 git ls-remote "$dest_url" 2>/dev/null)"; then
+          advertised_ok=1
+        else
+          advertised_out=""
+        fi
         advertised_shas="$(printf %s "$advertised_out" | cut -f1 | tr '\n' ' ')"
       fi
     fi
@@ -162,6 +170,37 @@ while read -r local_ref local_sha remote_ref remote_sha; do
         *" $candidate "*) confirmed_shas="$confirmed_shas $candidate" ;;
       esac
     done
+    # No confirmed tip usually means the tracking refs are stale (the
+    # destination moved since the last fetch): fetch the destination
+    # remote(s) and re-derive confirmed tips. Never fall back to a full
+    # scan here — it would re-detect pointer commits the destination
+    # already published (e.g. ca880c51) and demand a spurious upload
+    # (or reject a tag as a non-current ref). The one exact full scan is
+    # a destination ls-remote proves empty (no refs to exclude).
+    if [ -z "$confirmed_shas" ] && ! { [ "$advertised_ok" = 1 ] && [ -z "$advertised_shas" ]; }; then
+      fetch_ok=1
+      for dest in $dest_remotes; do
+        GIT_TERMINAL_PROMPT=0 git fetch -q "$dest" 2>/dev/null || fetch_ok=0
+      done
+      if [ "$fetch_ok" = 1 ]; then
+        dest_shas=""
+        for dest in $dest_remotes; do
+          for candidate in $(git for-each-ref --format='%(objectname)' "refs/remotes/$dest/" 2>/dev/null); do
+            dest_shas="$dest_shas $candidate"
+          done
+        done
+        for candidate in $dest_shas; do
+          case " $advertised_shas " in
+            *" $candidate "*) confirmed_shas="$confirmed_shas $candidate" ;;
+          esac
+        done
+      fi
+      if [ -z "$confirmed_shas" ]; then
+        echo "pre-push: no destination ref can be confirmed for $local_ref from $dest_remotes (local tracking refs may be stale, e.g. origin/main behind the remote), so the outgoing range cannot be established without re-scanning commits the destination already has." >&2
+        echo "Run \`git fetch$dest_remotes\` (fetch the remote that fetches the push destination), then push again." >&2
+        exit 1
+      fi
+    fi
     if [ -n "$confirmed_shas" ]; then
       # shellcheck disable=SC2086 -- confirmed_shas is a word list of SHAs by construction
       commits="$(git rev-list "$local_sha" --not $confirmed_shas 2>/dev/null)" || {
