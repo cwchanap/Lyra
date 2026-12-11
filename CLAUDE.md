@@ -573,9 +573,14 @@ prefix fallback `dvc-cache-full-v1-`; openings key
 with **exact-key restore only** (no prefix fallback, no cross-scope fallback,
 no Git-SHA key — an unrelated pointer edit leaves the openings key unchanged,
 an openings edit cold-misses on purpose). The local checkout step runs with
-no credentials in its environment: scoped `dvc checkout`, then scoped
+no credentials in its environment and is attempted only on an exact cache
+hit, under a timeout: scoped `dvc checkout`, then scoped
 `dvc status --json` must succeed and print exactly `{}` (any failure or
-non-`{}` output means not restored). Only the fallback step exposes
+non-`{}` output means not restored). The exact-hit gate matters because
+`dvc checkout` fetches cache-missing objects from the Drive remote, and
+without credentials that fetch blocks forever in an interactive OAuth
+browser flow on a headless runner (observed in run 48691613250); a miss or
+prefix-only hit goes straight to the fallback pull. Only the fallback step exposes
 `GDRIVE_CREDENTIALS_DATA` (Viewer service account), sets
 `gdrive_use_service_account true` with `--local`, runs scoped
 `dvc pull -j 4`, re-verifies status, and removes `.dvc/config.local`; if the
