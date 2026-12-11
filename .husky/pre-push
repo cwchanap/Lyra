@@ -10,10 +10,12 @@
 #   pinned `dvc push -j 4 --remote gdrive_storage` and propagate failure —
 #   only when the pushed sha is HEAD and the working-tree .dvc pointers
 #   still match HEAD (actual file contents compared, so assume-unchanged
-#   pointers cannot hide), and the Git index is locked (plus HEAD watched)
-#   for the whole upload so a mid-upload checkout cannot make it upload
-#   another commit's pointers. The explicit remote keeps a local `core.remote`
-#   override from redirecting publication away from `gdrive_storage`.
+#   pointers cannot hide), uploading from a detached snapshot worktree of
+#   the pushed commit so a concurrent checkout (including an
+#   alternate-index A→B→A round-trip that index.lock/HEAD polling cannot
+#   prove absent) cannot make it upload another commit's pointers. The
+#   explicit remote keeps a local `core.remote` override from redirecting
+#   publication away from `gdrive_storage`.
 # - Pointer-changing pushes of any other ref fail closed: upload the
 #   referenced revisions explicitly first; an unrelated workspace push
 #   does not cover them.
@@ -218,9 +220,12 @@ while read -r local_ref local_sha remote_ref remote_sha; do
         done
         # Re-run ls-remote after the fetch: the pre-fetch advertisement
         # snapshot may be stale or failed (advertised_ok=0), which would
-        # leave freshly fetched tips unconfirmable. A successful fetch
-        # already proved the destination reachable, so if the refresh
-        # itself fails, treat the freshly fetched tips as confirmed.
+        # leave freshly fetched tips unconfirmable. If the refresh itself
+        # fails, confirm nothing: fetch ran without --prune, so a tracking
+        # ref deleted on the server still sits in refs/remotes/* and
+        # trusting it could hide unpublished pointer commits reachable
+        # only from that deleted ref. The fail-closed branch below then
+        # asks for a fetch instead of writing the range off a partial set.
         advertised_ok=0
         advertised_shas=""
         if [ -n "$dest_url" ] && advertised_out="$(GIT_TERMINAL_PROMPT=0 git ls-remote "$dest_url" 2>/dev/null)"; then
@@ -238,8 +243,14 @@ while read -r local_ref local_sha remote_ref remote_sha; do
             esac
           done
         else
-          confirmed_shas="$dest_shas"
+          confirmed_shas=""
         fi
+      else
+        # Fetch failed: any pre-fetch confirmed subset is partial (e.g. an
+        # unchanged old branch confirmed beside a stale main), and running
+        # rev-list against it would re-scan commits the destination
+        # already has. Clear it so the fail-closed branch below fires.
+        confirmed_shas=""
       fi
     fi
     if [ "$proven_empty" = 0 ] && [ -z "$confirmed_shas" ]; then
@@ -382,42 +393,78 @@ fi
 
 # Explicit remote: a local `core.remote` override (e.g. a scratch remote
 # in .dvc/config.local) must not redirect publication away from the
-# shared `gdrive_storage`. Pin the upload to the pushed commit for the
-# whole window: a checkout mid-upload would make `dvc push` read another
-# commit's workspace pointers while Git still pushes the selected ref,
-# leaving the pushed commit's objects unuploaded. Polling HEAD alone
-# misses an A→B→A checkout between polls, so hold index.lock for the
-# upload — checkout/switch/commit then fail instead of racing it — and
-# keep the poll/post-check as a backstop for plumbing HEAD moves.
-upload_lock="$(git -C "$dvc_root" rev-parse --git-path index.lock 2>/dev/null || true)"
-case "$upload_lock" in
-  /*) ;;
-  *) upload_lock="$dvc_root/$upload_lock" ;;
-esac
-if ! ( set -C; : > "$upload_lock" ) 2>/dev/null; then
-  echo "pre-push: cannot lock the Git index for the DVC upload (index.lock already exists — another Git operation may be running, or a stale index.lock from a crashed Git remains); refusing the automatic workspace \`dvc push\`." >&2
-  echo "Finish the other Git operation (or remove the stale index.lock), then push again." >&2
+# shared `gdrive_storage`. Pin the upload to the pushed commit: `dvc
+# push` reads workspace .dvc pointers, so uploading from the live
+# workspace could read another commit's pointers if a checkout raced the
+# upload — an alternate-index checkout bypasses index.lock entirely, and
+# HEAD polling misses an A→B→A round-trip between polls. Upload instead
+# from a detached snapshot worktree of the pushed sha, whose pointers
+# cannot change; workspace mutations during the upload are then harmless.
+# Signal traps kill the background upload and remove the snapshot, so an
+# interrupted push (Ctrl-C / SIGTERM) leaves neither an orphaned
+# `dvc push` nor a stale worktree registration. (`exec` in the background
+# subshell makes $dvc_pid the dvc process itself, not a wrapper shell.)
+upload_sha="$head_sha"
+upload_snapshot_parent=""
+upload_snapshot=""
+dvc_pid=""
+cleanup_upload() {
+  if [ -n "${dvc_pid:-}" ]; then
+    kill "$dvc_pid" 2>/dev/null || true
+    dvc_pid=""
+  fi
+  if [ -n "${upload_snapshot:-}" ]; then
+    git -C "$dvc_root" worktree remove --force "$upload_snapshot" 2>/dev/null || rm -rf "$upload_snapshot_parent"
+    git -C "$dvc_root" worktree prune 2>/dev/null || true
+    upload_snapshot=""
+    upload_snapshot_parent=""
+  fi
+}
+trap cleanup_upload EXIT
+trap 'cleanup_upload; exit 130' INT
+trap 'cleanup_upload; exit 143' TERM
+trap 'cleanup_upload; exit 129' HUP
+
+main_cache_dir="$(cd "$dvc_root" && "$dvc_bin" cache dir 2>/dev/null)" || main_cache_dir=""
+if [ -z "$main_cache_dir" ]; then
+  echo "pre-push: cannot resolve the DVC cache directory (\`dvc cache dir\` failed); refusing the automatic \`dvc push\`." >&2
+  echo "Upload the referenced revision explicitly (run \`dvc push -j 4 --remote gdrive_storage\` from its checkout), then push again." >&2
   exit 1
 fi
-trap 'rm -f "$upload_lock"' EXIT
-upload_sha="$head_sha"
-(cd "$dvc_root" && "$dvc_bin" push -j 4 --remote gdrive_storage) &
-dvc_pid=$!
-while kill -0 "$dvc_pid" 2>/dev/null; do
-  if [ "$(git rev-parse HEAD 2>/dev/null || true)" != "$upload_sha" ]; then
-    echo "pre-push: HEAD changed during the DVC upload; the upload may not cover the pushed commit, so the Git push is blocked. Push again from the checked-out pushed commit." >&2
-    kill "$dvc_pid" 2>/dev/null || true
-    wait "$dvc_pid" 2>/dev/null || true
+upload_snapshot_parent="$(mktemp -d 2>/dev/null)" || upload_snapshot_parent=""
+if [ -z "$upload_snapshot_parent" ]; then
+  echo "pre-push: cannot create a temp directory for the upload snapshot; refusing the automatic \`dvc push\`." >&2
+  echo "Upload the referenced revision explicitly (run \`dvc push -j 4 --remote gdrive_storage\` from its checkout), then push again." >&2
+  exit 1
+fi
+upload_snapshot="$upload_snapshot_parent/repo"
+if ! git -C "$dvc_root" worktree add --detach -q "$upload_snapshot" "$upload_sha" 2>/dev/null; then
+  echo "pre-push: cannot create a snapshot worktree of the pushed commit for the DVC upload; refusing the automatic \`dvc push\`." >&2
+  echo "Upload the referenced revision explicitly (run \`dvc push -j 4 --remote gdrive_storage\` from its checkout), then push again." >&2
+  exit 1
+fi
+# The snapshot needs the same local auth/cache setup as the workspace:
+# copy the ignored local config (credentials) if present, then pin its
+# cache to the workspace's resolved cache directory — the committed
+# config's repo-relative cache would otherwise be an empty snapshot cache.
+if [ -f "$dvc_root/.dvc/config.local" ]; then
+  mkdir -p "$upload_snapshot/.dvc"
+  if ! cp "$dvc_root/.dvc/config.local" "$upload_snapshot/.dvc/config.local"; then
+    echo "pre-push: cannot copy local DVC auth config into the upload snapshot; refusing the automatic \`dvc push\`." >&2
+    echo "Upload the referenced revision explicitly (run \`dvc push -j 4 --remote gdrive_storage\` from its checkout), then push again." >&2
     exit 1
   fi
-  sleep 0.2 2>/dev/null || sleep 1
-done
-dvc_status=0
-wait "$dvc_pid" || dvc_status=$?
-if [ "$(git rev-parse HEAD 2>/dev/null || true)" != "$upload_sha" ]; then
-  echo "pre-push: HEAD changed during the DVC upload; the upload may not cover the pushed commit, so the Git push is blocked. Push again from the checked-out pushed commit." >&2
+fi
+if ! (cd "$upload_snapshot" && "$dvc_bin" config --local cache.dir "$main_cache_dir"); then
+  echo "pre-push: cannot point the upload snapshot at the workspace DVC cache; refusing the automatic \`dvc push\`." >&2
+  echo "Upload the referenced revision explicitly (run \`dvc push -j 4 --remote gdrive_storage\` from its checkout), then push again." >&2
   exit 1
 fi
+(cd "$upload_snapshot" && exec "$dvc_bin" push -j 4 --remote gdrive_storage) &
+dvc_pid=$!
+dvc_status=0
+wait "$dvc_pid" || dvc_status=$?
+dvc_pid=""
 if [ "$dvc_status" != 0 ]; then
   echo "pre-push: pinned \`dvc push -j 4 --remote gdrive_storage\` failed; Git push blocked until the DVC objects are uploaded." >&2
   exit 1
