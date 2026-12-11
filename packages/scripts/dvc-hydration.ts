@@ -220,10 +220,29 @@ function readCacheDirConfig(
     const eq = line.indexOf("=");
     if (eq < 0) continue;
     if (line.slice(0, eq).trim().toLowerCase() === "dir") {
-      value = line.slice(eq + 1).trim();
+      value = decodeConfigValue(line.slice(eq + 1).trim());
     }
   }
   return value;
+}
+
+/** DVC reads config via ConfigObj, which may store values quoted (e.g. a
+ * path containing a comma serializes as `dir = "/tmp/lyra,cache"`). Decode
+ * ConfigObj-compatible quoting before validation; unquoted values pass through. */
+function decodeConfigValue(raw: string): string {
+  if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed === "string") return parsed;
+    } catch {
+      // Fall through to manual unescaping below.
+    }
+    return raw.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+  }
+  if (raw.length >= 2 && raw.startsWith("'") && raw.endsWith("'")) {
+    return raw.slice(1, -1).replace(/''/g, "'");
+  }
+  return raw;
 }
 
 function expandHome(path: string): string {

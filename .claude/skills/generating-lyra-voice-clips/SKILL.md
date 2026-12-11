@@ -63,16 +63,19 @@ Estimate that run like any other.
 In the Remote Control session on the owner's checkout:
 
 1. Check out the PR branch and `bun install`.
-2. Hydrate the voice media before any dry-run (mandatory; see
+2. Hydrate **all seven** media targets before any dry-run (mandatory; see
    "Binary assets (DVC)" in `CLAUDE.md` —
    `requirements-dvc.txt`, `.dvc/config`, and the pointers landed with
    Task 1 of the migration):
    run `git status` **and** `dvc status` (install puts nothing on `PATH`:
    activate `.venv-dvc` first via `source .venv-dvc/bin/activate`, or prefix
-   commands with `.venv-dvc/bin/dvc ...`), and if
-   `static/assets/voice/` is not hydrated run
-   `dvc checkout static/assets/voice.dvc` (or `dvc pull -j 4` when the local
-   cache is incomplete). Preserve in-progress edits; never force-checkout
+   commands with `.venv-dvc/bin/dvc ...`), and if any target is not
+   hydrated run a full `dvc checkout` (or `dvc pull -j 4` when the local
+   cache is incomplete). Hydrating only `static/assets/voice/` (e.g.
+   `dvc checkout static/assets/voice.dvc`) is insufficient:
+   `voice:generate` checks all seven pointers and exits before the dry-run
+   while backgrounds or any other target are missing. Preserve
+   in-progress edits; never force-checkout
    over them. An unhydrated tree makes existing clips look like missing
    regeneration candidates — `voice:generate` (including `--dry-run`) is
    hydration-guarded and refuses before planning or any provider call, but

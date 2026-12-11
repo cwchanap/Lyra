@@ -434,8 +434,12 @@ stays ignored and regenerated as before.
 
 1. Hydrate the appropriate revision first (step above; scoped commands such
    as `dvc checkout static/assets/audio.dvc` / `dvc pull static/assets/voice.dvc`
-   are fine). A missing **previously tracked** file means an unhydrated
-   checkout, not a work queue — see the guard below.
+   are fine to hydrate just the media being edited). Before
+   `scenes:compile`, `audio:generate`, or `voice:generate` (all check all
+   seven targets and fail otherwise), hydrate **all seven** targets with a
+   full `dvc checkout` / `dvc pull -j 4` — a scoped checkout alone can
+   leave the other six unhydrated. A missing **previously tracked** file
+   means an unhydrated checkout, not a work queue — see the guard below.
 2. Generate/edit the bytes exactly as the relevant skill SOP specifies
    (`generating-lyra-image-assets`, `designing-lyra-sound-assets` +
    `audio:generate`, `generating-lyra-voice-clips`). Paid-generation approval
@@ -493,11 +497,16 @@ must work in a shell with no activated Python and no `dvc` on `PATH`.
   changes/reverts and merges vs first parent). Proven code-only pushes skip
   DVC and Drive entirely. A pointer-changing push of the checked-out current
   branch at `HEAD` (with working-tree pointers matching `HEAD`) runs the
-  pinned `dvc push -j 4` and propagates failure. Pointer-changing pushes of
-  any other ref fail closed: check out each referenced revision and upload
-  explicitly first — an unrelated workspace push does not cover them. If an
-  outgoing range cannot be established (e.g. a new ref whose destination no
-  configured remote fetches), the hook fails closed.
+  pinned `dvc push -j 4 --remote gdrive_storage` and propagates failure.
+  Pointer-changing pushes of any other ref fail closed: check out each
+  referenced revision and upload explicitly first — an unrelated workspace
+  push does not cover them, and uploading alone does not make the retry
+  succeed (the hook rejects non-current refs regardless of prior uploads):
+  afterwards check out the branch and push it as the current branch. For a
+  tag, publish its commit through a branch first, then retry the tag once
+  the destination history includes that commit. If an outgoing range
+  cannot be established (e.g. a new ref whose destination no configured
+  remote fetches), the hook fails closed.
 - Limits: GitHub MCP/web writes and `HUSKY=0` bypass these hooks completely,
   and the hook is a backstop, not an all-ref uploader. The explicit
   per-snapshot `dvc push -j 4` before Git publication (above) is therefore
@@ -590,9 +599,12 @@ trigger a Drive pull on a warm hit.
   connector that resolves the exact content). Do not make Drive public or
   mirror media back into Git; the `ui_mock/` review mocks stay Git-owned so
   visual review remains self-contained.
-- Historical (pre-DVC) revisions are recovered from the immutable external
-  Recovery Point backups created before migration — including any retained
-  LFS payloads — not from the DVC remote; they are not guaranteed to build
+- Historical (pre-DVC) revisions are recovered from immutable external
+  Recovery Point backups — including any retained LFS payloads — not from
+  the DVC remote. Those backups must be created and verified before the
+  migration proceeds; as of this PR the off-box mirror is still
+  outstanding, so do not rely on a backup already existing or being
+  available. Historical revisions are also not guaranteed to build
   directly after the post-merge history rewrite (a separate, explicitly
   authorized operational step, not part of ordinary PRs). After that rewrite,
   use fresh clones; never pull rewritten history into an old clone. See the

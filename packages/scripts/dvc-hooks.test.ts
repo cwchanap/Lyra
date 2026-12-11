@@ -65,6 +65,12 @@ function makeRepo(): string {
   git(root, "config", "user.email", "test@example.com");
   git(root, "config", "user.name", "Test");
   git(root, "config", "commit.gpgsign", "false");
+  // Disable inherited (e.g. global core.hooksPath) hooks so fixture
+  // commits cannot be blocked by the user's hooks; runHook invokes the
+  // hook under test directly, so coverage is unaffected.
+  const emptyHooks = join(root, ".empty-hooks");
+  mkdirSync(emptyHooks, { recursive: true });
+  git(root, "config", "core.hooksPath", emptyHooks);
   git(root, "remote", "add", "origin", "https://example.invalid/repo.git");
   // Migrated tree: `.dvc/config` present so the pre-push gate is active.
   // (The pre-Task-1 inert test below removes it.)
@@ -105,6 +111,29 @@ function pushLine(
   remoteSha: string,
 ): string {
   return `${localRef} ${localSha} ${localRef} ${remoteSha}\n`;
+}
+
+/** PATH shim: delegate all git calls except `ls-remote`, which prints the
+ * given lines, emulating a destination that cannot be reached over the
+ * (example.invalid) network in tests. Returns the stub bin dir. */
+function stubLsRemote(root: string, lines: string[]): string {
+  const realGit = spawnSync("which", ["git"], {
+    encoding: "utf-8",
+  }).stdout.trim();
+  const stubDir = join(root, "stub-bin");
+  mkdirSync(stubDir, { recursive: true });
+  const shim = join(stubDir, "git");
+  const printed = lines.map((l) => `printf '%s\\n' '${l}'`).join("\n");
+  writeFileSync(
+    shim,
+    `#!/bin/sh\nif [ "$1" = "ls-remote" ]; then\n${printed}\nexit 0\nfi\nexec "${realGit}" "$@"\n`,
+  );
+  chmodSync(shim, 0o755);
+  return stubDir;
+}
+
+function stubPathEnv(stubDir: string): Record<string, string> {
+  return { PATH: `${stubDir}:${process.env["PATH"] ?? ""}` };
 }
 
 describe("pre-push hook", () => {
@@ -578,10 +607,14 @@ describe("pre-push hook", () => {
     git(root, "update-ref", "refs/remotes/origin/HEAD", base);
     git(root, "update-ref", "refs/remotes/origin/feature", head);
     git(root, "update-ref", "refs/remotes/origin/main", base);
+    // The destination still advertises the tip (`ls-remote` confirms it);
+    // only then may that tracking tip exclude the commit from the scan.
+    const stubDir = stubLsRemote(root, [`${head}\trefs/heads/feature`]);
     const r = runHook(
       root,
       "pre-push",
       pushLine("refs/heads/published-copy", head, ZERO),
+      stubPathEnv(stubDir),
     );
     expect(r.status).toBe(0);
     expect(dvcCalls(root)).not.toContain("push");
@@ -596,6 +629,170 @@ describe("pre-push hook", () => {
     const r = runHook(root, "pre-push", pushLine("HEAD", head, base));
     expect(r.status).toBe(0);
     expect(dvcCalls(root)).toContain("push -j 4");
+  });
+
+  it("publishes explicitly to gdrive_storage, not a local core.remote override", () => {
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    installFakeDvc(root);
+    const head = commitFile(root, "x.dvc", "v1", "pointer");
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/main", head, base),
+    );
+    expect(r.status).toBe(0);
+    expect(dvcCalls(root)).toContain("push -j 4 --remote gdrive_storage");
+  });
+
+  it("does not let a stale cached tracking ref hide an unpublished pointer commit", () => {
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    installFakeDvc(root);
+    git(root, "checkout", "-qb", "feature");
+    const head = commitFile(root, "x.dvc", "v1", "pointer change");
+    // The cached origin/main still points at the tip, but the destination
+    // no longer advertises it (its ref was deleted server-side), so the
+    // tip must not be excluded from the outgoing scan.
+    git(root, "update-ref", "refs/remotes/origin/main", head);
+    const stubDir = stubLsRemote(root, [`${base}\trefs/heads/main`]);
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/feature", head, ZERO),
+      stubPathEnv(stubDir),
+    );
+    expect(r.status).toBe(0);
+    expect(dvcCalls(root)).toContain("push -j 4");
+  });
+
+  it("detects a pointer renamed out of .dvc (rename detection disabled)", () => {
+    const root = makeRepo();
+    const base = commitFile(root, "x.dvc", "v1", "base pointer");
+    installFakeDvc(root);
+    git(root, "mv", "x.dvc", "x.txt");
+    git(root, "commit", "-qm", "rename pointer out");
+    const head = git(root, "rev-parse", "HEAD");
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/main", head, base),
+    );
+    expect(r.status).toBe(0);
+    expect(dvcCalls(root)).toContain("push -j 4");
+  });
+
+  it("detects a non-ASCII .dvc pointer name (pathspec, not quoted output)", () => {
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    installFakeDvc(root);
+    const head = commitFile(root, "é.dvc", "v1", "non-ascii pointer");
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/main", head, base),
+    );
+    expect(r.status).toBe(0);
+    expect(dvcCalls(root)).toContain("push -j 4");
+  });
+
+  it("recognizes the current branch when a tag shares its name", () => {
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    installFakeDvc(root);
+    git(root, "checkout", "-qb", "release");
+    git(root, "tag", "release", base);
+    const head = commitFile(root, "x.dvc", "v1", "pointer");
+    // `git symbolic-ref --short HEAD` would return `heads/release` here;
+    // the full-ref comparison must still match refs/heads/release.
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/release", head, base),
+    );
+    expect(r.status).toBe(0);
+    expect(dvcCalls(root)).toContain("push -j 4");
+  });
+
+  it("refuses the workspace push when a pointer has assume-unchanged set", () => {
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    installFakeDvc(root);
+    const head = commitFile(root, "x.dvc", "v1", "pointer");
+    // assume-unchanged hides the workspace edit from `git status`, but
+    // `dvc push` reads the workspace file: the contents must be compared.
+    git(root, "update-index", "--assume-unchanged", "x.dvc");
+    writeFileSync(join(root, "x.dvc"), "uncommitted-pointer");
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/main", head, base),
+    );
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("assume-unchanged");
+    expect(dvcCalls(root)).not.toContain("push");
+  });
+
+  it("blocks the push when HEAD changes during the DVC upload", () => {
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    installFakeDvc(root);
+    const head = commitFile(root, "x.dvc", "v1", "pointer");
+    git(root, "checkout", "-qb", "other", base);
+    // Fake dvc checks out another branch mid-upload, then lingers so the
+    // hook's HEAD watch can observe the change.
+    const bin = join(root, ".venv-dvc/bin/dvc");
+    writeFileSync(
+      bin,
+      '#!/bin/sh\necho "$@" >> .dvc-calls\ngit checkout -q other\nsleep 2\n',
+    );
+    git(root, "checkout", "-q", "main");
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/main", head, base),
+    );
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("HEAD changed during");
+  });
+
+  it("fails closed in a shallow clone instead of trusting truncated walks", () => {
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    commitFile(root, "x.dvc", "v1", "pointer");
+    const shallow = join(root, "..", `lyra-shallow-${Date.now()}`);
+    tempRoots.push(shallow.replace(/\/$/, ""));
+    const clone = spawnSync(
+      "git",
+      [
+        "clone",
+        "-q",
+        "--depth",
+        "1",
+        "--branch",
+        "main",
+        `file://${root}`,
+        shallow,
+      ],
+      { encoding: "utf-8" },
+    );
+    expect(clone.status).toBe(0);
+    mkdirSync(join(shallow, ".dvc"), { recursive: true });
+    writeFileSync(
+      join(shallow, ".dvc/config"),
+      "[core]\n    autostage = true\n",
+    );
+    installFakeDvc(shallow);
+    const head = git(shallow, "rev-parse", "HEAD");
+    const r = runHook(
+      shallow,
+      "pre-push",
+      pushLine("refs/heads/main", head, base),
+    );
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("shallow");
+    expect(r.stderr).toContain("unshallow");
+    expect(dvcCalls(shallow)).not.toContain("push");
   });
 });
 
@@ -636,6 +833,39 @@ describe("pre-commit hook", () => {
     initDvc(root);
     installFakeDvc(root);
     const stubDir = stubBunx(root);
+    const r = runHook(root, "pre-commit", "", {
+      PATH: `${stubDir}:${process.env["PATH"] ?? ""}`,
+    });
+    expect(r.status).toBe(0);
+    expect(dvcCalls(root)).toContain("status -q");
+  });
+
+  it("blocks unstaged pointer differences against the index even when dvc status passes", () => {
+    const root = makeRepo();
+    commitFile(root, "x.dvc", "v1", "base pointer");
+    initDvc(root);
+    installFakeDvc(root);
+    const stubDir = stubBunx(root);
+    // The workspace pointer is removed without staging: `dvc status`
+    // discovers stages from the workspace and would pass, but the index
+    // still holds the pointer being committed.
+    rmSync(join(root, "x.dvc"));
+    const r = runHook(root, "pre-commit", "", {
+      PATH: `${stubDir}:${process.env["PATH"] ?? ""}`,
+    });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("unstaged");
+    expect(dvcCalls(root)).not.toContain("status");
+  });
+
+  it("passes when a staged dvc add pointer matches the workspace", () => {
+    const root = makeRepo();
+    commitFile(root, "code.ts", "v1", "base");
+    initDvc(root);
+    installFakeDvc(root);
+    const stubDir = stubBunx(root);
+    writeFileSync(join(root, "x.dvc"), "v1");
+    git(root, "add", "x.dvc");
     const r = runHook(root, "pre-commit", "", {
       PATH: `${stubDir}:${process.env["PATH"] ?? ""}`,
     });

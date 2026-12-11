@@ -274,6 +274,20 @@ describe("checkDvcHydration", () => {
     ).toContain("Missing DVC directory manifest");
   });
 
+  it("decodes a quoted absolute config.local cache.dir (ConfigObj quoting)", () => {
+    const root = createRoot();
+    initDvc(root);
+    // A comma forces ConfigObj to serialize the value quoted, as DVC would
+    // write it via `dvc config cache.dir "/path/with,comma"`.
+    const shared = join(root, "shared,cache");
+    hydrateAudio(root, ["bgm/a.ogg"], shared);
+    write(root, ".dvc/config.local", `[cache]\n    dir = "${shared}"\n`);
+    expect(checkDvcHydration(root, { only: [AUDIO.pointer] })).toEqual({
+      ok: true,
+      skipped: false,
+    });
+  });
+
   it("rejects a relative config.local cache.dir", () => {
     const root = createRoot();
     initDvc(root);

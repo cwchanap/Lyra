@@ -1,6 +1,6 @@
 # Lyra — DVC asset migration design
 
-Status: draft for review; no assets, CI, credentials, or history changed by this design PR.
+Status: Tasks 1/1B/2/3 implementation has landed on the migration branch (PR #145 — assets moved to DVC, CI composite and docs in place); Task 4 CI/MCP gates remain outstanding (Viewer secret, off-box Recovery Point mirror, packaged smoke/E2E Full, MCP parity) and the post-merge history rewrite has not happened. See the PR body for measured local evidence and parked prerequisites.
 
 Source: [Game Repo Slimming & DVC Migration Plan v2 (Agent Handoff)](https://docs.google.com/document/d/1MKEc9hkkty_HKuxxFdxRgTguSHZXxXJA0EsLyZBUUxI/edit?tab=t.0#heading=h.jqvxb0yc6ziv). Repository audit baseline: [main @ 3d9a751](https://github.com/cwchanap/Lyra/tree/3d9a7512832c95dbdca87db4c38fbb839a8639b6). Companion [implementation plan](../plans/2026-12-09-dvc-asset-migration-implementation-plan.md).
 
