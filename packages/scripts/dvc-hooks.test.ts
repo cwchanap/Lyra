@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -42,13 +42,19 @@ function commitFile(
   return git(root, "rev-parse", "HEAD");
 }
 
-/** Fake pinned dvc: logs argv to .dvc-calls, exits with $FAKE_DVC_EXIT. */
+/**
+ * Fake pinned dvc: logs argv to <root>/.dvc-calls (absolute path — the
+ * upload preflight/push run from a snapshot worktree, not <root>),
+ * answers `cache dir` / `config` preflight calls with success (so
+ * $FAKE_DVC_EXIT only simulates the push itself), otherwise exits with
+ * $FAKE_DVC_EXIT.
+ */
 function installFakeDvc(root: string): void {
   const bin = join(root, ".venv-dvc/bin/dvc");
   mkdirSync(join(bin, ".."), { recursive: true });
   writeFileSync(
     bin,
-    '#!/bin/sh\necho "$@" >> .dvc-calls\nexit "${FAKE_DVC_EXIT:-0}"\n',
+    `#!/bin/sh\necho "$@" >> "${root}/.dvc-calls"\nif [ "$1" = "cache" ] && [ "$2" = "dir" ]; then\nprintf '%s\\n' "${root}/.dvc/cache"\nexit 0\nfi\nif [ "$1" = "config" ]; then\nexit 0\nfi\nexit "\${FAKE_DVC_EXIT:-0}"\n`,
   );
   chmodSync(bin, 0o755);
 }
@@ -808,60 +814,94 @@ describe("pre-push hook", () => {
     expect(dvcCalls(root)).not.toContain("push");
   });
 
-  it("blocks the push when HEAD changes during the DVC upload", () => {
+  it("uploads the pushed snapshot even when the workspace is mutated via an alternate-index checkout mid-upload", () => {
     const root = makeRepo();
     const base = commitFile(root, "code.ts", "v1", "base");
-    installFakeDvc(root);
-    const head = commitFile(root, "x.dvc", "v1", "pointer");
     git(root, "checkout", "-qb", "other", base);
-    // Fake dvc moves HEAD mid-upload via plumbing (symbolic-ref bypasses
-    // the index lock the hook holds), then lingers so the hook's HEAD
-    // watch can observe the change.
-    const bin = join(root, ".venv-dvc/bin/dvc");
-    writeFileSync(
-      bin,
-      '#!/bin/sh\necho "$@" >> .dvc-calls\ngit symbolic-ref HEAD refs/heads/other\nsleep 2\n',
-    );
+    commitFile(root, "x.dvc", "vB-other", "other pointer");
     git(root, "checkout", "-q", "main");
-    const r = runHook(
-      root,
-      "pre-push",
-      pushLine("refs/heads/main", head, base),
-    );
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain("HEAD changed during");
-  });
-
-  it("prevents a concurrent checkout during the DVC upload (index lock)", () => {
-    const root = makeRepo();
-    const base = commitFile(root, "code.ts", "v1", "base");
+    const head = commitFile(root, "x.dvc", "v1-main", "pointer");
     installFakeDvc(root);
-    const head = commitFile(root, "x.dvc", "v1", "pointer");
-    git(root, "checkout", "-qb", "other", base);
-    // Fake dvc tries an A→B→A checkout mid-upload: with index.lock held
-    // by the hook, `git checkout other` must FAIL (a HEAD poll alone
-    // could miss B entirely if the round-trip fits between polls),
-    // HEAD stays at the pushed commit, and the upload is trusted.
+    // Fake dvc performs an A->B->A checkout of the MAIN workspace during
+    // the upload using an alternate index file (which bypasses any
+    // index.lock the hook could hold, and whose round-trip a HEAD poll
+    // could miss). The upload must read the pushed commit's pointers
+    // from the snapshot worktree regardless, so the push still passes.
     const bin = join(root, ".venv-dvc/bin/dvc");
     writeFileSync(
       bin,
-      '#!/bin/sh\necho "$@" >> .dvc-calls\ngit checkout -q other 2>/dev/null\necho $? > .checkout-other.exit\ngit checkout -q main 2>/dev/null\nsleep 1\n',
+      `#!/bin/sh\necho "$@" >> "${root}/.dvc-calls"\nif [ "$1" = "cache" ] && [ "$2" = "dir" ]; then\nprintf '%s\\n' "${root}/.dvc/cache"\nexit 0\nfi\nif [ "$1" = "config" ]; then\nexit 0\nfi\nGIT_INDEX_FILE="${root}/alt-index" git -C "${root}" checkout -q other\necho "checkout-other:$?" >> "${root}/.dvc-calls"\nGIT_INDEX_FILE="${root}/alt-index" git -C "${root}" checkout -q main\nexit 0\n`,
     );
     chmodSync(bin, 0o755);
-    git(root, "checkout", "-q", "main");
+    spawnSync("cp", [join(root, ".git/index"), join(root, "alt-index")]);
     const r = runHook(
       root,
       "pre-push",
       pushLine("refs/heads/main", head, base),
     );
     expect(r.status).toBe(0);
-    expect(
-      readFileSync(join(root, ".checkout-other.exit"), "utf-8").trim(),
-    ).not.toBe("0");
-    expect(git(root, "rev-parse", "HEAD")).toBe(head);
+    // The mid-upload mutation really happened (checkout succeeded)...
+    expect(dvcCalls(root)).toContain("checkout-other:0");
     expect(dvcCalls(root)).toContain("push -j 4 --remote gdrive_storage");
-    // The lock is released when the hook exits.
-    expect(existsSync(join(root, ".git/index.lock"))).toBe(false);
+    // ...and the workspace ends restored at the pushed commit.
+    expect(git(root, "rev-parse", "HEAD")).toBe(head);
+    expect(readFileSync(join(root, "x.dvc"), "utf-8")).toBe("v1-main");
+    // The snapshot worktree is removed when the hook exits.
+    expect(git(root, "worktree", "list").split("\n")).toHaveLength(1);
+  });
+
+  it("kills the background dvc push and removes the snapshot on SIGINT", async () => {
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    installFakeDvc(root);
+    const head = commitFile(root, "x.dvc", "v1", "pointer");
+    // Fake dvc records its pid and lingers; the hook must terminate it.
+    const bin = join(root, ".venv-dvc/bin/dvc");
+    writeFileSync(
+      bin,
+      `#!/bin/sh\necho "$@" >> "${root}/.dvc-calls"\nif [ "$1" = "cache" ] && [ "$2" = "dir" ]; then\nprintf '%s\\n' "${root}/.dvc/cache"\nexit 0\nfi\nif [ "$1" = "config" ]; then\nexit 0\nfi\necho $$ > "${root}/dvc.pid"\nsleep 30\n`,
+    );
+    chmodSync(bin, 0o755);
+    const hookPath = join(root, ".husky", "pre-push");
+    mkdirSync(join(root, ".husky"), { recursive: true });
+    writeFileSync(hookPath, readFileSync(join(REPO_ROOT, ".husky/pre-push")));
+    const child = spawn(
+      "sh",
+      ["-e", hookPath, "origin", "https://example.invalid/repo.git"],
+      {
+        cwd: root,
+        env: { ...process.env },
+      },
+    );
+    child.stdin.write(pushLine("refs/heads/main", head, base));
+    child.stdin.end();
+    const pidFile = join(root, "dvc.pid");
+    for (let i = 0; i < 100 && !existsSync(pidFile); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    expect(existsSync(pidFile)).toBe(true);
+    const dvcPid = Number(readFileSync(pidFile, "utf-8").trim());
+    child.kill("SIGINT");
+    const exit = await new Promise<{
+      code: number | null;
+      signal: string | null;
+    }>((resolve) =>
+      child.once("exit", (code, signal) => resolve({ code, signal })),
+    );
+    expect(exit.code).toBe(130);
+    // The background upload is terminated (not orphaned)...
+    let alive = true;
+    for (let i = 0; i < 40 && alive; i++) {
+      try {
+        process.kill(dvcPid, 0);
+      } catch {
+        alive = false;
+      }
+      if (alive) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    expect(alive).toBe(false);
+    // ...and the snapshot worktree registration is gone.
+    expect(git(root, "worktree", "list").split("\n")).toHaveLength(1);
   });
 
   it("full-scans and uploads for a proven-empty destination (initial push to a new remote)", () => {
@@ -917,6 +957,79 @@ describe("pre-push hook", () => {
       stubPathEnv(stubDir),
     );
     expect(r.status).toBe(0);
+    expect(dvcCalls(root)).not.toContain("push");
+  });
+
+  it("fails closed when git fetch fails beside a confirmed branch instead of using partial confirmed refs", () => {
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    // Local tracking: origin/main stale (unadvertised), origin/old-branch
+    // unchanged at base (still advertised, so pre-fetch confirmed_shas is
+    // already non-empty). A published pointer commit sits between base and
+    // the remote main tip; excluding only base would re-scan it.
+    const staleMain = commitFile(root, "code.ts", "v2", "tracked main tip");
+    commitFile(root, "x.dvc", "v1", "published pointer");
+    const remoteTip = commitFile(root, "code.ts", "v3", "remote advanced");
+    git(root, "checkout", "-qb", "feature");
+    const head = commitFile(root, "code.ts", "v4", "feature code only");
+    installFakeDvc(root);
+    git(root, "update-ref", "refs/remotes/origin/main", staleMain);
+    git(root, "update-ref", "refs/remotes/origin/old-branch", base);
+    const realGit = spawnSync("which", ["git"], {
+      encoding: "utf-8",
+    }).stdout.trim();
+    const stubDir = join(root, "stub-bin");
+    mkdirSync(stubDir, { recursive: true });
+    writeFileSync(
+      join(stubDir, "git"),
+      `#!/bin/sh\nif [ "$1" = "ls-remote" ]; then\nprintf '%s\\t%s\\n' '${base}' 'refs/heads/old-branch'\nprintf '%s\\t%s\\n' '${remoteTip}' 'refs/heads/main'\nexit 0\nfi\nif [ "$1" = "fetch" ]; then\nexit 1\nfi\nexec "${realGit}" "$@"\n`,
+    );
+    chmodSync(join(stubDir, "git"), 0o755);
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/feature", head, ZERO),
+      stubPathEnv(stubDir),
+    );
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("no destination ref can be confirmed");
+    expect(r.stderr).toContain("git fetch origin");
+    expect(dvcCalls(root)).not.toContain("push");
+  });
+
+  it("fails closed when the post-fetch ls-remote refresh fails instead of trusting unpruned tracking refs", () => {
+    const root = makeRepo();
+    const base = commitFile(root, "code.ts", "v1", "base");
+    git(root, "checkout", "-qb", "feature");
+    const head = commitFile(root, "x.dvc", "v1", "unpublished pointer");
+    installFakeDvc(root);
+    // origin/main advertises base; origin/deleted still points at the
+    // unpublished pointer tip locally (branch deleted server-side, and
+    // fetch runs without --prune so the stale ref remains). Confirming
+    // only main triggers a fetch; the post-fetch ls-remote refresh then
+    // fails, so trusting all post-fetch tracking refs would exclude the
+    // pointer tip and hide the unpublished pointer commit.
+    git(root, "update-ref", "refs/remotes/origin/main", base);
+    git(root, "update-ref", "refs/remotes/origin/deleted", head);
+    const realGit = spawnSync("which", ["git"], {
+      encoding: "utf-8",
+    }).stdout.trim();
+    const stubDir = join(root, "stub-bin");
+    mkdirSync(stubDir, { recursive: true });
+    writeFileSync(
+      join(stubDir, "git"),
+      `#!/bin/sh\nif [ "$1" = "ls-remote" ]; then\nn=$(cat "${join(stubDir, "count")}" 2>/dev/null || echo 0)\nn=$((n + 1))\nprintf %s "$n" > "${join(stubDir, "count")}"\nif [ "$n" = "1" ]; then\nprintf '%s\\t%s\\n' '${base}' 'refs/heads/main'\nexit 0\nfi\nexit 1\nfi\nif [ "$1" = "fetch" ]; then\nexit 0\nfi\nexec "${realGit}" "$@"\n`,
+    );
+    chmodSync(join(stubDir, "git"), 0o755);
+    const r = runHook(
+      root,
+      "pre-push",
+      pushLine("refs/heads/feature", head, ZERO),
+      stubPathEnv(stubDir),
+    );
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("no destination ref can be confirmed");
+    expect(r.stderr).toContain("git fetch origin");
     expect(dvcCalls(root)).not.toContain("push");
   });
 
