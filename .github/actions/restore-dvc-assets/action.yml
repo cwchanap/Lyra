@@ -43,11 +43,18 @@ runs:
       uses: actions/setup-python@v5
       with:
         python-version: "3.12"
-        cache: pip
+
+    # uv (pinned full-version tag: setup-uv publishes no major tags
+    # since v8) installs into the setup-python 3.12 above; its own
+    # cache persists via the action default. --system --python 3.12
+    # keeps the install on the plan-mandated interpreter instead of
+    # a uv-provisioned one the pins were never tested against.
+    - name: Set up uv
+      uses: astral-sh/setup-uv@v10.4.2
 
     - name: Install pinned DVC
       shell: bash
-      run: pip install -r requirements-dvc.txt
+      run: uv pip install --system --python 3.12 -r requirements-dvc.txt
 
     # The committed cache is <repo>/.dvc/cache: `dvc config cache.dir
     # .dvc/cache` at the repo root stores `dir = cache` in .dvc/config
