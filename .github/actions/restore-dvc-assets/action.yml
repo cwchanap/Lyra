@@ -97,20 +97,40 @@ runs:
     # Credential-free path: no secret in this step's environment. Any
     # failure (checkout error, status error, non-{} JSON) leaves
     # restored=false and hands over to the fallback below.
+    #
+    # Attempted only on an exact cache hit, under a timeout: `dvc
+    # checkout` fetches any objects missing from the cache from the
+    # Drive remote, and with no credentials configured that fetch opens
+    # an interactive OAuth browser flow that blocks forever on a
+    # headless runner (observed in run 48691613250: every asset job
+    # hung at this step until its job timeout). An exact hit holds the
+    # complete archive, so checkout stays purely local; the timeout is
+    # a backstop for a corrupt/incomplete exact archive. A miss or
+    # prefix-only hit goes straight to the fallback pull below.
     - name: Local checkout and status check (no credentials)
       id: hydrate
       shell: bash
       env:
         SCOPE: ${{ inputs.scope }}
+        CACHE_HIT_FULL: ${{ steps.cache-full.outputs.cache-hit }}
+        CACHE_HIT_OPENINGS: ${{ steps.cache-openings.outputs.cache-hit }}
       run: |
         targets=""
+        exact_hit=false
         if [ "$SCOPE" = "openings" ]; then
           targets="apps/game/src-tauri/resources/openings.dvc"
+          if [ "$CACHE_HIT_OPENINGS" = "true" ]; then
+            exact_hit=true
+          fi
+        elif [ "$CACHE_HIT_FULL" = "true" ]; then
+          exact_hit=true
         fi
         restored=false
-        if dvc checkout $targets; then
+        if [ "$exact_hit" != "true" ]; then
+          echo "No exact cache hit (scope=$SCOPE); skipping credential-free checkout (it would consult the Drive remote) and handing over to the fallback pull."
+        elif timeout 120 dvc checkout $targets; then
           # Clean iff the status command succeeded AND printed exactly {}.
-          if status_json=$(dvc status --json $targets 2>/dev/null); then
+          if status_json=$(timeout 60 dvc status --json $targets 2>/dev/null); then
             if [ "$status_json" = "{}" ]; then
               restored=true
             fi
