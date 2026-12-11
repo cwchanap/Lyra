@@ -7,16 +7,21 @@
 # - Proven code-only pushes (no .dvc pointer changes in any outgoing
 #   commit) skip DVC and Drive entirely.
 # - Pointer-changing pushes of the checked-out current branch run the
-#   pinned `dvc push -j 4` and propagate failure — only when the pushed
-#   sha is HEAD and the working-tree .dvc pointers still match HEAD, so
-#   the upload covers the committed snapshot being published (an
-#   uncommitted `dvc add` would otherwise upload the wrong snapshot).
+#   pinned `dvc push -j 4 --remote gdrive_storage` and propagate failure —
+#   only when the pushed sha is HEAD and the working-tree .dvc pointers
+#   still match HEAD (actual file contents compared, so assume-unchanged
+#   pointers cannot hide), and HEAD is watched for the whole upload so a
+#   mid-upload checkout blocks the push instead of uploading another
+#   commit's pointers. The explicit remote keeps a local `core.remote`
+#   override from redirecting publication away from `gdrive_storage`.
 # - Pointer-changing pushes of any other ref fail closed: upload the
 #   referenced revisions explicitly first; an unrelated workspace push
 #   does not cover them.
 # - New refs establish their range only from remotes that FETCH from the
-#   destination actually being pushed to ($2), excluding every commit
-#   reachable from those destination tracking refs. A remote that merely
+#   destination actually being pushed to ($2), excluding commits reachable
+#   from destination tracking tips the destination still advertises
+#   (`git ls-remote`); unconfirmed tips exclude nothing (conservative
+#   full scan). A remote that merely
 #   pushes there via a pushurl while fetching elsewhere has tracking refs
 #   for a different repository, which must never stand in for destination
 #   history. Like pre-commit, the hook is inert until `.dvc/config` exists.
@@ -34,8 +39,20 @@ dvc_root="$(git rev-parse --show-toplevel)" || exit 1
 # does not exist yet.
 [ -f "$dvc_root/.dvc/config" ] || exit 0
 
-current_branch="$(git symbolic-ref --short HEAD 2>/dev/null || true)"
+# Full symbolic ref, not --short: when a branch and a tag share a name,
+# --short returns `heads/<name>` and the ref comparison below would look
+# for `refs/heads/heads/<name>`.
+current_ref="$(git symbolic-ref HEAD 2>/dev/null || true)"
 head_sha="$(git rev-parse HEAD 2>/dev/null || true)"
+
+# A shallow clone silently truncates rev-list walks, which could hide an
+# intermediate pointer commit and misclassify the push as code-only.
+# A successful fetch/walk does not prove complete history, so fail closed.
+if [ "$(git rev-parse --is-shallow-repository 2>/dev/null || echo false)" = "true" ]; then
+  echo "pre-push: this is a shallow clone, so outgoing history may be incomplete and pointer changes cannot be ruled out." >&2
+  echo "Run \`git fetch --unshallow\` to complete the history, then push again." >&2
+  exit 1
+fi
 
 # Git passes the destination as $1 (remote name) and $2 (URL actually
 # pushed to). The push destination is identified $2-first: matched against
@@ -50,7 +67,14 @@ head_sha="$(git rev-parse HEAD 2>/dev/null || true)"
 dest_push_remote=""
 dest_remotes=""
 effective_push=""
+dest_url=""
+# Destination-advertised SHAs (`git ls-remote`), fetched lazily once: cached
+# tracking refs alone are not proof the destination still has a commit (the
+# ref may have been deleted on the server since the last fetch).
+advertised_checked=0
+advertised_shas=""
 if [ -n "${2:-}" ]; then
+  dest_url="$2"
   for r in $(git remote 2>/dev/null); do
     p="$(git remote get-url --push "$r" 2>/dev/null || true)"
     u="$(git remote get-url "$r" 2>/dev/null || true)"
@@ -71,6 +95,7 @@ elif [ -n "${1:-}" ] && git remote 2>/dev/null | grep -qx "$1"; then
   # only successful, nonempty lookups match; otherwise dest_remotes stays
   # empty and new refs fail closed below.
   effective_push="$(git remote get-url --push "$1" 2>/dev/null)" || effective_push=""
+  dest_url="$effective_push"
   for r in $(git remote 2>/dev/null); do
     u="$(git remote get-url "$r" 2>/dev/null)" || continue
     if [ -n "$effective_push" ] && [ -n "$u" ] && [ "$u" = "$effective_push" ]; then
@@ -118,11 +143,37 @@ while read -r local_ref local_sha remote_ref remote_sha; do
       echo "pre-push: cannot establish an outgoing range for $local_ref from destination fetch history ($dest_remotes); refusing to push without DVC verification." >&2
       exit 1
     fi
-    # shellcheck disable=SC2086 -- dest_shas is a word list of SHAs by construction
-    commits="$(git rev-list "$local_sha" --not $dest_shas 2>/dev/null)" || {
-      echo "pre-push: cannot list outgoing commits for $local_ref; failing closed." >&2
-      exit 1
-    }
+    # Exclude only tracking tips the destination still advertises right
+    # now: a cached tracking ref may point at a commit whose server ref
+    # was deleted since the last fetch, and excluding it would hide the
+    # unpublished pointer commits only that deleted ref carried. When
+    # confirmation is unavailable (ls-remote fails), exclude nothing and
+    # scan the full history conservatively.
+    if [ "$advertised_checked" = 0 ]; then
+      advertised_checked=1
+      if [ -n "$dest_url" ]; then
+        advertised_out="$(GIT_TERMINAL_PROMPT=0 git ls-remote "$dest_url" 2>/dev/null || true)"
+        advertised_shas="$(printf %s "$advertised_out" | cut -f1 | tr '\n' ' ')"
+      fi
+    fi
+    confirmed_shas=""
+    for candidate in $dest_shas; do
+      case " $advertised_shas " in
+        *" $candidate "*) confirmed_shas="$confirmed_shas $candidate" ;;
+      esac
+    done
+    if [ -n "$confirmed_shas" ]; then
+      # shellcheck disable=SC2086 -- confirmed_shas is a word list of SHAs by construction
+      commits="$(git rev-list "$local_sha" --not $confirmed_shas 2>/dev/null)" || {
+        echo "pre-push: cannot list outgoing commits for $local_ref; failing closed." >&2
+        exit 1
+      }
+    else
+      commits="$(git rev-list "$local_sha" 2>/dev/null)" || {
+        echo "pre-push: cannot list outgoing commits for $local_ref; failing closed." >&2
+        exit 1
+      }
+    fi
   fi
 
   # Examine every outgoing commit (not just the net diff) so intermediate
@@ -138,17 +189,22 @@ while read -r local_ref local_sha remote_ref remote_sha; do
       *" "*) first_parent="$(printf %s "$parents" | cut -d' ' -f2)" ;;
       *) first_parent="" ;;
     esac
+    # Apply the *.dvc pathspec in Git and disable rename detection:
+    # matching Git's quoted display output misses non-ASCII names (the
+    # closing quote is the last character), and rename detection would
+    # list only the new name when a pointer is renamed away, hiding the
+    # .dvc deletion. A non-empty filtered diff is a pointer change.
     if [ -z "$first_parent" ]; then
-      changed="$(git diff-tree --root --no-commit-id --name-only -r "$commit" 2>/dev/null)"
+      changed="$(git diff-tree --root --no-commit-id --name-only -r --no-renames "$commit" -- '*.dvc' 2>/dev/null)"
     else
-      changed="$(git diff --name-only "$first_parent" "$commit" 2>/dev/null)"
+      changed="$(git diff --no-renames --name-only "$first_parent" "$commit" -- '*.dvc' 2>/dev/null)"
     fi
-    if printf %s "$changed" | grep -q '\.dvc$'; then
+    if [ -n "$changed" ]; then
       pointer_change=1
       break
     fi
   done
-  if [ "$pointer_change" = 0 ] && [ -n "$base" ] && git diff --name-only "$base..$local_sha" -- '*.dvc' 2>/dev/null | grep -q .; then
+  if [ "$pointer_change" = 0 ] && [ -n "$base" ] && git diff --no-renames --name-only "$base..$local_sha" -- '*.dvc' 2>/dev/null | grep -q .; then
     pointer_change=1
   fi
   [ "$pointer_change" = 0 ] && continue
@@ -156,7 +212,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   # `git push origin HEAD:foo` reports local_ref as plain HEAD; accept it
   # as the current branch when its SHA is exactly HEAD (the workspace
   # snapshot then covers the pushed commit).
-  if { [ "$local_ref" = "refs/heads/$current_branch" ] || [ "$local_ref" = "HEAD" ]; } && [ "$local_sha" = "$head_sha" ] && [ -n "$head_sha" ] && [ -n "$current_branch" ]; then
+  if { [ "$local_ref" = "$current_ref" ] || [ "$local_ref" = "HEAD" ]; } && [ "$local_sha" = "$head_sha" ] && [ -n "$head_sha" ] && [ -n "$current_ref" ]; then
     workspace_push=1
   else
     other_ref_pointer_change="$other_ref_pointer_change $local_ref"
@@ -165,7 +221,8 @@ done
 
 if [ -n "$other_ref_pointer_change" ]; then
   echo "pre-push: pointer-changing push for non-current ref(s):$other_ref_pointer_change" >&2
-  echo "Upload the referenced revisions explicitly first (check out each revision and run \`dvc push -j 4\`); this workspace push does not cover them." >&2
+  echo "Upload the referenced revisions explicitly first (check out each revision and run \`dvc push -j 4 --remote gdrive_storage\`); this workspace push does not cover them, and retrying the same push from another branch does not change that." >&2
+  echo "Then check out the source branch and push it as the current branch. For a tag, publish its commit through a branch first, then retry the tag once the destination history includes that commit." >&2
   exit 1
 fi
 
@@ -186,6 +243,41 @@ if [ -n "$status_out" ]; then
   exit 1
 fi
 
+# Empty `git status` output is not proof the pointers match HEAD: an
+# assume-unchanged (or skip-worktree) pointer hides workspace edits from
+# status, and `dvc push` reads the workspace files. Compare the actual
+# pointer files against the pushed revision's blobs.
+tracked_list_file="$(mktemp)" || {
+  echo "pre-push: cannot verify working-tree .dvc pointers against HEAD (temp file creation failed); refusing the automatic workspace \`dvc push\`." >&2
+  exit 1
+}
+# ls-tree pathspecs are prefix matches, not globs: list every name at the
+# revision and filter *.dvc in shell below.
+if ! git -C "$dvc_root" -c core.quotePath=false ls-tree -r --name-only "$head_sha" > "$tracked_list_file" 2>/dev/null; then
+  rm -f "$tracked_list_file"
+  echo "pre-push: cannot verify working-tree .dvc pointers against HEAD (git ls-tree failed); refusing the automatic workspace \`dvc push\`." >&2
+  exit 1
+fi
+pointer_mismatch=0
+while IFS= read -r pointer_path || [ -n "$pointer_path" ]; do
+  case "$pointer_path" in
+    *.dvc) ;;
+    *) continue ;;
+  esac
+  expected_blob="$(git -C "$dvc_root" rev-parse "$head_sha:$pointer_path" 2>/dev/null || true)"
+  actual_blob="$(git -C "$dvc_root" hash-object -- "$dvc_root/$pointer_path" 2>/dev/null || true)"
+  if [ -z "$expected_blob" ] || [ "$expected_blob" != "$actual_blob" ]; then
+    pointer_mismatch=1
+    break
+  fi
+done < "$tracked_list_file"
+rm -f "$tracked_list_file"
+if [ "$pointer_mismatch" = 1 ]; then
+  echo "pre-push: working-tree .dvc pointers differ from HEAD (actual file contents compared with the pushed revision, since git status can hide assume-unchanged pointers); refusing the automatic workspace \`dvc push\`, which would upload the uncommitted snapshot instead of the committed one." >&2
+  echo "Commit the pointer changes first (or stash them; clear assume-unchanged with \`git update-index --no-assume-unchanged <pointer>\` if set), then push again; or upload the referenced revision explicitly." >&2
+  exit 1
+fi
+
 dvc_bin="$dvc_root/.venv-dvc/bin/dvc"
 [ -x "$dvc_bin" ] || dvc_bin="$dvc_root/.venv-dvc/Scripts/dvc.exe"
 if [ ! -x "$dvc_bin" ]; then
@@ -194,8 +286,32 @@ if [ ! -x "$dvc_bin" ]; then
   exit 1
 fi
 
-if ! (cd "$dvc_root" && "$dvc_bin" push -j 4); then
-  echo "pre-push: pinned \`dvc push -j 4\` failed; Git push blocked until the DVC objects are uploaded." >&2
+# Explicit remote: a local `core.remote` override (e.g. a scratch remote
+# in .dvc/config.local) must not redirect publication away from the
+# shared `gdrive_storage`. Watch HEAD for the whole upload: a checkout
+# mid-upload would make `dvc push` read another commit's workspace
+# pointers while Git still pushes the selected ref, leaving the pushed
+# commit's objects unuploaded — so any HEAD change blocks the push.
+upload_sha="$head_sha"
+(cd "$dvc_root" && "$dvc_bin" push -j 4 --remote gdrive_storage) &
+dvc_pid=$!
+while kill -0 "$dvc_pid" 2>/dev/null; do
+  if [ "$(git rev-parse HEAD 2>/dev/null || true)" != "$upload_sha" ]; then
+    echo "pre-push: HEAD changed during the DVC upload; the upload may not cover the pushed commit, so the Git push is blocked. Push again from the checked-out pushed commit." >&2
+    kill "$dvc_pid" 2>/dev/null || true
+    wait "$dvc_pid" 2>/dev/null || true
+    exit 1
+  fi
+  sleep 0.2 2>/dev/null || sleep 1
+done
+dvc_status=0
+wait "$dvc_pid" || dvc_status=$?
+if [ "$(git rev-parse HEAD 2>/dev/null || true)" != "$upload_sha" ]; then
+  echo "pre-push: HEAD changed during the DVC upload; the upload may not cover the pushed commit, so the Git push is blocked. Push again from the checked-out pushed commit." >&2
+  exit 1
+fi
+if [ "$dvc_status" != 0 ]; then
+  echo "pre-push: pinned \`dvc push -j 4 --remote gdrive_storage\` failed; Git push blocked until the DVC objects are uploaded." >&2
   exit 1
 fi
 
