@@ -10,9 +10,9 @@
 #   pinned `dvc push -j 4 --remote gdrive_storage` and propagate failure —
 #   only when the pushed sha is HEAD and the working-tree .dvc pointers
 #   still match HEAD (actual file contents compared, so assume-unchanged
-#   pointers cannot hide), and HEAD is watched for the whole upload so a
-#   mid-upload checkout blocks the push instead of uploading another
-#   commit's pointers. The explicit remote keeps a local `core.remote`
+#   pointers cannot hide), and the Git index is locked (plus HEAD watched)
+#   for the whole upload so a mid-upload checkout cannot make it upload
+#   another commit's pointers. The explicit remote keeps a local `core.remote`
 #   override from redirecting publication away from `gdrive_storage`.
 # - Pointer-changing pushes of any other ref fail closed: upload the
 #   referenced revisions explicitly first; an unrelated workspace push
@@ -20,7 +20,7 @@
 # - New refs establish their range only from remotes that FETCH from the
 #   destination actually being pushed to ($2), excluding commits reachable
 #   from destination tracking tips the destination still advertises
-#   (`git ls-remote`). When no tracking tip can be confirmed (stale
+#   (`git ls-remote`). When any tracking tip is unconfirmed (stale
 #   tracking refs, e.g. origin/main behind the remote), the hook fetches
 #   the destination remote(s) first and fails closed asking for a fetch
 #   if still unconfirmable — a full-history scan would re-detect pointer
@@ -144,17 +144,18 @@ while read -r local_ref local_sha remote_ref remote_sha; do
         dest_shas="$dest_shas $candidate"
       done
     done
-    if [ -z "$dest_shas" ]; then
-      echo "pre-push: cannot establish an outgoing range for $local_ref from destination fetch history ($dest_remotes); refusing to push without DVC verification." >&2
-      exit 1
-    fi
-    # Exclude only tracking tips the destination still advertises right
-    # now: a cached tracking ref may point at a commit whose server ref
-    # was deleted since the last fetch, and excluding it would hide the
-    # unpublished pointer commits only that deleted ref carried.
+    # Inspect the destination advertisement before rejecting a missing
+    # tracking history. Excluding only tracking tips the destination
+    # still advertises right now is required (a cached tracking ref may
+    # point at a commit whose server ref was deleted since the last
+    # fetch, and excluding it would hide unpublished pointer commits),
+    # and an advertisement proving the destination has no refs at all
+    # (a newly created empty remote) permits the one exact full scan —
+    # even though such a destination has no tracking refs to begin with.
     if [ "$advertised_checked" = 0 ]; then
       advertised_checked=1
       advertised_ok=0
+      advertised_shas=""
       if [ -n "$dest_url" ]; then
         if advertised_out="$(GIT_TERMINAL_PROMPT=0 git ls-remote "$dest_url" 2>/dev/null)"; then
           advertised_ok=1
@@ -164,20 +165,46 @@ while read -r local_ref local_sha remote_ref remote_sha; do
         advertised_shas="$(printf %s "$advertised_out" | cut -f1 | tr '\n' ' ')"
       fi
     fi
+    proven_empty=0
+    if [ "$advertised_ok" = 1 ] && [ -z "$advertised_shas" ]; then
+      proven_empty=1
+    fi
     confirmed_shas=""
     for candidate in $dest_shas; do
       case " $advertised_shas " in
         *" $candidate "*) confirmed_shas="$confirmed_shas $candidate" ;;
       esac
     done
-    # No confirmed tip usually means the tracking refs are stale (the
-    # destination moved since the last fetch): fetch the destination
-    # remote(s) and re-derive confirmed tips. Never fall back to a full
-    # scan here — it would re-detect pointer commits the destination
-    # already published (e.g. ca880c51) and demand a spurious upload
-    # (or reject a tag as a non-current ref). The one exact full scan is
-    # a destination ls-remote proves empty (no refs to exclude).
-    if [ -z "$confirmed_shas" ] && ! { [ "$advertised_ok" = 1 ] && [ -z "$advertised_shas" ]; }; then
+    # Fetch when ANY tracking tip is unconfirmed (not only when all are):
+    # with many remote branches, one stale tip (origin/main behind the
+    # remote) beside unchanged ones must not skip the fetch and shrink
+    # the exclusion set to the unchanged tips, re-scanning commits the
+    # destination already published. Also fetch when there are no
+    # tracking refs but the advertisement proves refs exist. Never fall
+    # back to a full scan on an unproven destination — it would
+    # re-detect pointer commits the destination already has (e.g.
+    # ca880c51) and demand a spurious upload (or reject a tag as a
+    # non-current ref). The one exact full scan is a proven-empty
+    # destination (proven_empty above).
+    need_fetch=0
+    if [ "$proven_empty" = 0 ]; then
+      if [ -z "$dest_shas" ]; then
+        if [ "$advertised_ok" = 1 ]; then
+          need_fetch=1
+        fi
+      else
+        for candidate in $dest_shas; do
+          case " $advertised_shas " in
+            *" $candidate "*) ;;
+            *) need_fetch=1 ;;
+          esac
+        done
+        if [ "$advertised_ok" != 1 ]; then
+          need_fetch=1
+        fi
+      fi
+    fi
+    if [ "$need_fetch" = 1 ]; then
       fetch_ok=1
       for dest in $dest_remotes; do
         GIT_TERMINAL_PROMPT=0 git fetch -q "$dest" 2>/dev/null || fetch_ok=0
@@ -189,17 +216,45 @@ while read -r local_ref local_sha remote_ref remote_sha; do
             dest_shas="$dest_shas $candidate"
           done
         done
-        for candidate in $dest_shas; do
-          case " $advertised_shas " in
-            *" $candidate "*) confirmed_shas="$confirmed_shas $candidate" ;;
-          esac
+        # Re-run ls-remote after the fetch: the pre-fetch advertisement
+        # snapshot may be stale or failed (advertised_ok=0), which would
+        # leave freshly fetched tips unconfirmable. A successful fetch
+        # already proved the destination reachable, so if the refresh
+        # itself fails, treat the freshly fetched tips as confirmed.
+        advertised_ok=0
+        advertised_shas=""
+        if [ -n "$dest_url" ] && advertised_out="$(GIT_TERMINAL_PROMPT=0 git ls-remote "$dest_url" 2>/dev/null)"; then
+          advertised_ok=1
+          advertised_shas="$(printf %s "$advertised_out" | cut -f1 | tr '\n' ' ')"
+        fi
+        if [ "$advertised_ok" = 1 ]; then
+          if [ -z "$advertised_shas" ]; then
+            proven_empty=1
+          fi
+          confirmed_shas=""
+          for candidate in $dest_shas; do
+            case " $advertised_shas " in
+              *" $candidate "*) confirmed_shas="$confirmed_shas $candidate" ;;
+            esac
+          done
+        else
+          confirmed_shas="$dest_shas"
+        fi
+      fi
+    fi
+    if [ "$proven_empty" = 0 ] && [ -z "$confirmed_shas" ]; then
+      if [ -z "$dest_shas" ]; then
+        echo "pre-push: cannot establish an outgoing range for $local_ref from destination fetch history ($dest_remotes); refusing to push without DVC verification." >&2
+      else
+        fetch_cmds=""
+        for dest in $dest_remotes; do
+          fetch_cmds="$fetch_cmds git fetch $dest &&"
         done
-      fi
-      if [ -z "$confirmed_shas" ]; then
+        fetch_cmds="$(printf %s "$fetch_cmds" | sed -e 's/^ //' -e 's/ &&$//')"
         echo "pre-push: no destination ref can be confirmed for $local_ref from $dest_remotes (local tracking refs may be stale, e.g. origin/main behind the remote), so the outgoing range cannot be established without re-scanning commits the destination already has." >&2
-        echo "Run \`git fetch$dest_remotes\` (fetch the remote that fetches the push destination), then push again." >&2
-        exit 1
+        echo "Run \`$fetch_cmds\` (fetch the remote that fetches the push destination), then push again." >&2
       fi
+      exit 1
     fi
     if [ -n "$confirmed_shas" ]; then
       # shellcheck disable=SC2086 -- confirmed_shas is a word list of SHAs by construction
@@ -327,10 +382,24 @@ fi
 
 # Explicit remote: a local `core.remote` override (e.g. a scratch remote
 # in .dvc/config.local) must not redirect publication away from the
-# shared `gdrive_storage`. Watch HEAD for the whole upload: a checkout
-# mid-upload would make `dvc push` read another commit's workspace
-# pointers while Git still pushes the selected ref, leaving the pushed
-# commit's objects unuploaded — so any HEAD change blocks the push.
+# shared `gdrive_storage`. Pin the upload to the pushed commit for the
+# whole window: a checkout mid-upload would make `dvc push` read another
+# commit's workspace pointers while Git still pushes the selected ref,
+# leaving the pushed commit's objects unuploaded. Polling HEAD alone
+# misses an A→B→A checkout between polls, so hold index.lock for the
+# upload — checkout/switch/commit then fail instead of racing it — and
+# keep the poll/post-check as a backstop for plumbing HEAD moves.
+upload_lock="$(git -C "$dvc_root" rev-parse --git-path index.lock 2>/dev/null || true)"
+case "$upload_lock" in
+  /*) ;;
+  *) upload_lock="$dvc_root/$upload_lock" ;;
+esac
+if ! ( set -C; : > "$upload_lock" ) 2>/dev/null; then
+  echo "pre-push: cannot lock the Git index for the DVC upload (index.lock already exists — another Git operation may be running, or a stale index.lock from a crashed Git remains); refusing the automatic workspace \`dvc push\`." >&2
+  echo "Finish the other Git operation (or remove the stale index.lock), then push again." >&2
+  exit 1
+fi
+trap 'rm -f "$upload_lock"' EXIT
 upload_sha="$head_sha"
 (cd "$dvc_root" && "$dvc_bin" push -j 4 --remote gdrive_storage) &
 dvc_pid=$!

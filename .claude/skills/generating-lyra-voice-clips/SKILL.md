@@ -186,6 +186,6 @@ loudness against the neighbouring lines. Fix as in step 4, then
 | "Commit the cache so the next run is free" | The cache and auditions stay gitignored. |
 | "Skip the pilot, the samples sounded right" | Samples are not our lines. Pilot one scene first. |
 | "Run it from the cloud thread" | No key there. Generation runs on the owner's Mac. |
-| "The dry-run says clips are missing, regenerate them" | Check hydration first (`git status` + `dvc status`, `dvc checkout`/`dvc pull` for `static/assets/voice.dvc`). Missing previously tracked clips are an unpulled checkout, not a regeneration queue — and the guard refuses the run until hydrated. |
+| "The dry-run says clips are missing, regenerate them" | Check hydration first (`git status` + `dvc status`, then a full `dvc checkout` / `dvc pull -j 4` across all seven targets — hydrating only `static/assets/voice.dvc` is insufficient). Missing previously tracked clips are an unpulled checkout, not a regeneration queue — and the guard refuses the run until hydrated. |
 | "Push the clips PR, CI/hooks will upload the audio" | Hooks are a backstop only and web/MCP pushes bypass them. `dvc add static/assets/voice` + `dvc push -j 4` before pushing Git pointers, every snapshot. |
 | "Commit the .ogg files so reviewers can play them" | Clip bytes are DVC media, not Git files. Reviewers need a hydrated checkout; only the pointer, scripts, and cast/glossary metadata go to Git. |

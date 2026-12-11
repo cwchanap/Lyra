@@ -438,8 +438,9 @@ stays ignored and regenerated as before.
 1. Hydrate the appropriate revision first (step above; scoped commands such
    as `dvc checkout static/assets/audio.dvc` / `dvc pull static/assets/voice.dvc`
    are fine to hydrate just the media being edited). Before
-   `scenes:compile`, `audio:generate`, or `voice:generate` (all check all
-   seven targets and fail otherwise), hydrate **all seven** targets with a
+   `scenes:compile`, `voice:sync`, `audio:generate`, or `voice:generate`
+   (all check all seven targets and fail otherwise), hydrate **all seven**
+   targets with a
    full `dvc checkout` / `dvc pull -j 4` — a scoped checkout alone can
    leave the other six unhydrated. A missing **previously tracked** file
    means an unhydrated checkout, not a work queue — see the guard below.
