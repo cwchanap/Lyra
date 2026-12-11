@@ -14,6 +14,22 @@ if [ -f "$(git rev-parse --show-toplevel)/.dvc/config" ]; then
     echo "Install it with: python3.12 -m venv .venv-dvc && .venv-dvc/bin/python -m pip install -r requirements-dvc.txt" >&2
     exit 1
   fi
+  # `dvc status` discovers stages from the workspace, so a pointer removed
+  # or edited only in the workspace (unstaged) is invisible to it while the
+  # index still holds the pointer being committed. Reject unstaged pointer
+  # differences against the commit index; a staged `dvc add` whose pointer
+  # matches the workspace still passes.
+  unstaged_pointers="$(git -C "$dvc_root" diff --name-only -- '*.dvc' 2>/dev/null)" || {
+    echo "pre-commit: cannot compare workspace .dvc pointers with the commit index (git diff failed)." >&2
+    echo "Run \`git status\` to inspect the pointer changes, then commit again." >&2
+    exit 1
+  }
+  if [ -n "$unstaged_pointers" ]; then
+    echo "pre-commit: unstaged .dvc pointer differences against the commit index:" >&2
+    printf '%s\n' "$unstaged_pointers" >&2
+    echo "Stage the pointers with \`git add\` (after \`dvc add <dir>\` for intentional media edits) or restore them with \`git checkout -- <pointer>\`, then commit again." >&2
+    exit 1
+  fi
   if ! (cd "$dvc_root" && "$dvc_bin" status -q); then
     echo "pre-commit: tracked media is modified or missing (dvc status failed)." >&2
     echo "Run \`dvc status\`, then \`dvc add <dir>\` for intentional edits or \`dvc checkout\`/\`dvc pull\` to restore, and commit again." >&2
