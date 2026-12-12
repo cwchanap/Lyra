@@ -142,9 +142,9 @@ Tauri app dev loops, not browser-only dev as a primary workflow.
   main's E2E build cache warm for PR smoke. The full job (`tauri-e2e-full`)
   lives in its own `E2E Full` workflow (`.github/workflows/e2e-full.yml`),
   whose only trigger is a manual `workflow_dispatch` (Actions tab, Run
-  workflow). A plain push to main or a tag push runs no packaged E2E. Both
-  jobs wrap their command in `xvfb-run -a` — that is headless environment
-  setup, not a different contract.
+  workflow). A push to main runs CI without packaged E2E. Tag pushes
+  do not trigger CI. Both packaged E2E jobs use `xvfb-run -a` to run
+  the same commands headlessly.
 
 - Packaged E2E runs require both the Rust `e2e` feature and `VITE_E2E=true`
   (both set by `apps/game/scripts/build-e2e.mjs`). Checkpoint IPC and its
@@ -575,7 +575,7 @@ restores independently, in parallel.
 | `tauri-e2e-pr-smoke`              | full       | packaged build bundles real media                                                                         |
 | `tauri-e2e-full` (`e2e-full.yml`) | full       | manual full E2E                                                                                           |
 | `lint-rust`, `unit-tests-rust`    | openings   | game `build.rs` bundles `resources/openings/**/*` even for check/clippy/test; the editor has no such glob |
-| `content-revision-golden`         | — (no DVC) | fixture/semantic tests; stays credential- and cache-free                                                  |
+| `content-revision-golden`         | — (no DVC) | macOS fixture tests. Ubuntu runs them in `unit-tests-frontend` via `test:scripts`.                        |
 
 Behavior: isolated `.dvc/cache` via `actions/cache/restore@v4`/`save@v4`.
 Full key `dvc-cache-full-v1-${{ hashFiles('**/*.dvc', '.dvc/config') }}` with
