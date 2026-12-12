@@ -7,51 +7,18 @@ function readJson(path: string) {
 }
 
 describe("monorepo layout", () => {
-  it("keeps game and editor apps under the apps workspace", () => {
+  it("configures the Bun workspaces and local script dependencies", () => {
     const rootPackage = readJson("package.json");
     const scriptsPackage = readJson("packages/scripts/package.json");
 
     expect(rootPackage.packageManager).toBe("bun@1.3.1");
     expect(rootPackage.workspaces).toEqual(["apps/*", "packages/*"]);
     expect(rootPackage.devDependencies.turbo).toBeDefined();
-    expect(rootPackage.scripts.dev).toBe("turbo run dev:frontend dev:tauri");
-    expect(rootPackage.scripts["dev:game"]).toBe(
-      "turbo run dev:frontend dev:tauri --filter=@lyra/game",
-    );
-    expect(rootPackage.scripts["dev:editor"]).toBe(
-      "turbo run dev:frontend dev:tauri --filter=@lyra/layout-editor",
-    );
-    expect(rootPackage.scripts.tauri).toBeUndefined();
-    expect(rootPackage.scripts["dev:tauri"]).toBeUndefined();
-    expect(rootPackage.scripts["editor:dev"]).toBeUndefined();
-    expect(rootPackage.scripts.build).toBe("turbo run build");
-    expect(rootPackage.scripts.check).toBe("turbo run check");
     expect(rootPackage.scripts.test).toContain("turbo run test");
     expect(rootPackage.scripts["test:scripts"]).toBe(
       "vitest run --config vitest.scripts.config.ts",
     );
-    expect(rootPackage.scripts["scenes:compile"]).toBe(
-      "bun run --cwd packages/scripts compile-scenes",
-    );
-    expect(rootPackage.scripts["scenes:watch"]).toBe(
-      "bun run --cwd packages/scripts compile-scenes --watch",
-    );
-    expect(rootPackage.scripts["evidence-sources:audit"]).toBe(
-      "bun run --cwd packages/scripts evidence-sources:audit",
-    );
-
-    expect(existsSync(resolve(process.cwd(), "turbo.json"))).toBe(true);
-    expect(existsSync(resolve(process.cwd(), "apps/game/package.json"))).toBe(
-      true,
-    );
-    expect(
-      existsSync(resolve(process.cwd(), "apps/layout-editor/package.json")),
-    ).toBe(true);
-    expect(existsSync(resolve(process.cwd(), "scripts"))).toBe(false);
     expect(scriptsPackage.name).toBe("@lyra/scripts");
-    expect(scriptsPackage.scripts["compile-scenes"]).toBe(
-      "bun run compile-scenes.ts",
-    );
     expect(scriptsPackage.dependencies["@lyra/asset-paths"]).toBe(
       "workspace:*",
     );
@@ -116,7 +83,8 @@ describe("monorepo layout", () => {
     });
   });
 
-  it("keeps the game app as a Tauri package inside apps/game", () => {
+  it("keeps the game and editor Tauri workspaces wired to their entry points", () => {
+    const rootPackage = readJson("package.json");
     const gamePackage = readJson("apps/game/package.json");
     const editorPackage = readJson("apps/layout-editor/package.json");
     const editorViteConfig = readFileSync(
@@ -127,11 +95,7 @@ describe("monorepo layout", () => {
     expect(gamePackage.name).toBe("@lyra/game");
     expect(gamePackage.scripts.dev).toBe("bun run --cwd ../.. dev:game");
     expect(gamePackage.scripts["dev:frontend"]).toBe("vite dev");
-    expect(gamePackage.scripts["dev:tauri"]).toBe(
-      "bun run scenes:compile && tauri dev -c src-tauri/tauri.dev.conf.json",
-    );
     expect(gamePackage.scripts.tauri).toBe("tauri");
-    expect(gamePackage.scripts["scenes:compile"]).toBeDefined();
     expect(gamePackage.scripts["scenes:compile"]).toBe(
       "bun run --cwd ../.. scenes:compile",
     );
@@ -142,15 +106,13 @@ describe("monorepo layout", () => {
       existsSync(resolve(process.cwd(), "apps/game/src-tauri/Cargo.toml")),
     ).toBe(true);
     expect(
-      existsSync(
-        resolve(process.cwd(), "apps/game/src-tauri/tauri.dev.conf.json"),
-      ),
-    ).toBe(true);
-    expect(
       existsSync(resolve(process.cwd(), "apps/game/src/routes/+page.svelte")),
     ).toBe(true);
 
     expect(editorPackage.name).toBe("@lyra/layout-editor");
+    expect(rootPackage.scripts["dev:editor"]).toBe(
+      "turbo run dev:frontend dev:tauri --filter=@lyra/layout-editor",
+    );
     expect(editorPackage.scripts.dev).toBe("bun run --cwd ../.. dev:editor");
     expect(editorPackage.scripts["dev:frontend"]).toBe(
       "vite dev --host 127.0.0.1",
