@@ -14,9 +14,13 @@ describe("monorepo layout", () => {
     expect(rootPackage.packageManager).toBe("bun@1.3.1");
     expect(rootPackage.workspaces).toEqual(["apps/*", "packages/*"]);
     expect(rootPackage.devDependencies.turbo).toBeDefined();
+    expect(rootPackage.scripts.dev).toBe("turbo run dev:frontend dev:tauri");
     expect(rootPackage.scripts.test).toContain("turbo run test");
     expect(rootPackage.scripts["test:scripts"]).toBe(
       "vitest run --config vitest.scripts.config.ts",
+    );
+    expect(rootPackage.scripts["scenes:watch"]).toBe(
+      "bun run --cwd packages/scripts compile-scenes --watch",
     );
     expect(scriptsPackage.name).toBe("@lyra/scripts");
     expect(scriptsPackage.dependencies["@lyra/asset-paths"]).toBe(
