@@ -643,12 +643,11 @@ Chinese). Narrative content has two kinds — keep them straight:
   canonical planning docs live in Notion, not in this repo (moved there on
   2026-11-07; edit them there). Read a page with the Notion connector
   (`notion-fetch`), starting from the [Story Plans index](https://app.notion.com/p/411586265aa98123bdb7f0dbaa2e302d):
-  - [Story Bible](https://app.notion.com/p/411586265aa981d6a36de66215bfd07b) - canon, old-case truth, reveal boundaries.
+  - [Story Plan V2.2](https://app.notion.com/p/430586265aa981c0b7f5e5fa1ef5ac47) - Active Canon (five-chapter multi-ending main plot, reveal boundaries, and §4 「沿用的寫作規則」; supersedes the archived V7.1 Story Bible).
   - [Chapter 1 plan](https://app.notion.com/p/411586265aa9816283caf49cbc9693c9) and [Chapter 2 plan](https://app.notion.com/p/411586265aa98183843dc16559f093b7) - per-chapter
-    construction plans (Beats, evidence order, timecodes). Chapters 3-8 have
-    no plan page yet; the Story Bible outlines them.
-  - [角色設定總表](https://app.notion.com/p/411586265aa981878f37d7fc87b564a8) - per-character 設定/性格/台詞風格/必須/禁止; the Story
-    Bible wins where they disagree.
+    construction plans (Beats, evidence order, timecodes; Story Plan V2.2 §6–§7 wins where they disagree). Chapters 3-5 have
+    no construction plan page yet; Story Plan V2.2 outlines them.
+  - [角色設定總表](https://app.notion.com/p/411586265aa981878f37d7fc87b564a8) - per-character 設定/性格/台詞風格/必須/禁止 (voice reference); Story Plan V2.2 wins where they disagree.
 
   Older docs refer to these pages by their former repo names
   (`final_story_bible.md`, `chapter_<N>_plan.md`, `characters.md`). The agent

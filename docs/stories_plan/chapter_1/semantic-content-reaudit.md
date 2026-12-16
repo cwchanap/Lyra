@@ -1,3 +1,5 @@
+> **[ARCHIVED — V7.1]:** This document records a historical V7.1 re-audit superseded by **Story Plan V2.2** (and HPA-1177). Do **not** read or enforce V7.1 motifs (`ZW_A16.lock`, `青葉`, `A-90`, `藍色透明傘`) from this file as active canon.
+
 # Chapter 1 semantic content re-audit
 
 > **Historical supersession note (HPA-265, 2026-08-13):** Findings below that cite `scene_8_5.md` and the frozen no-analysis manifest describe the pre-HPA-265 production state. HPA-265 supersedes that linear file with the manifest-listed `analysis_scene_8_5.md`; retain those findings as historical and do not treat them as current production state.

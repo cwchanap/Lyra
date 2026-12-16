@@ -44,8 +44,8 @@ load `.claude/agents/`, use a general-purpose agent with `model: "sonnet"` and
 
 1. **Read the authoritative sources and reconcile canon first.** Use the
    chapter construction plan (Notion chapter plan page), the
-   writing addendum (voice + Do/Don't), and the Notion story bible
-   (page links in `CLAUDE.md` → Project domain). Resolve any discrepancy (stale
+   writing addendum (voice + Do/Don't), and Notion Story Plan V2.2
+   (Active Canon; page links in `CLAUDE.md` → Project domain). Resolve any discrepancy (stale
    names, old examples in a `writing-*` skill) and record the correction — it
    goes in every brief.
 2. **Place the chapter's emotional beats before mapping files.** From the
@@ -99,7 +99,7 @@ Because the agent has none of your context, every brief carries all of:
 - **The beat excerpt** from the construction plan (the content spec).
 - **The matching addendum voice + Do/Don't** for the characters present.
 - **Authoritative source paths + source-located canon corrections.** Give the
-  writer the Notion URLs of the story bible, 角色設定總表 and chapter plan
+  writer the Notion URLs of Story Plan V2.2 (Active Canon), 角色設定總表 and chapter plan
   (the writer reads them with the Notion fetch tool) plus the
   `static/assets/config/characters.yaml` and addendum paths to read;
   include a concrete correction only when it is source-located (for example,
@@ -143,8 +143,7 @@ Because the agent has none of your context, every brief carries all of:
   (addendum §2.1, per-chapter not per-scene).** Tell the writer the target
   mix across the chapter's investigation scenes *in aggregate*: ~40% 破案資訊
   (directly support the three evidence packages), ~30% 角色生活資訊 (make
-  characters feel alive), ~20% 氣氛與伏筆 (blue umbrella, osmanthus, rain,
-  shop objects), ~10% 錯誤焦點 / 紅鯡魚 (let players briefly suspect the
+  characters feel alive), ~20% 氣氛與伏筆 (rain, shop objects, character motifs), ~10% 錯誤焦點 / 紅鯡魚 (let players briefly suspect the
   manager, Katase, or deeper Miyake lies). A single scene may concentrate in
   one bucket (e.g. a reversal scene can be mostly 破案); the orchestrator
   balances across scenes. Instruct the writer to label each interaction
@@ -198,7 +197,7 @@ restate the axes, verdict, or finding format in the brief, the skill owns them:
   whole chapter or a slice of an unfinished one: `reviewing-story-scenes`
   checks that the chapter has all its loud moments, fixed beats, character
   beats and its escalation row (Axis 10) only on a whole chapter.
-- The authoritative sources to check against: the Notion story bible and
+- The authoritative sources to check against: the Notion Story Plan V2.2 and
   chapter construction plan (URLs), and the writing addendum (under
   `docs/stories_plan/`).
 - "First action: invoke Skill `reviewing-story-scenes`. Edit nothing — return a

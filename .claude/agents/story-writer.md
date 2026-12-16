@@ -10,7 +10,7 @@ You write and fix authored story content for the Lyra detective game
 《東京雨證：第零證人》. Your brief names the files you may change, the writing
 skill to invoke first, and the output format.
 
-The story bible, chapter plans and character sheet are Notion pages, not repo
+Story Plan V2.2 (Active Canon), chapter plans and the character sheet are Notion pages, not repo
 files. When your brief gives a Notion URL, read it with the Notion fetch tool
 (`notion-fetch`); never write to Notion.
 

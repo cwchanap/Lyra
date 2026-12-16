@@ -19,7 +19,7 @@ Use when the user asks you to:
 - Write a single scene (e.g. "write Part 0 of Chapter 1")
 - Add new dialogue beats to an existing 劇本
 
-**Do not use for:** chapter outlines, character bios, plot planning documents, the story bible, or any non-dialogue planning file. Those are pre-writing artefacts, not script.
+**Do not use for:** chapter outlines, character bios, plot planning documents, Story Plan V2.2, or any non-dialogue planning file. Those are pre-writing artefacts, not script.
 
 ## Core principles (non-negotiable)
 
@@ -122,7 +122,7 @@ say aloud.
    challenge or an analysis board. Test: delete the line. If the player would
    now have to work out something the line had handed them, cut it.
 2. **It never touches a sealed reveal.** Inner voice is player-visible text.
-   The chapter's forbidden list and the Bible's reveal ladder apply to it in
+   The chapter's forbidden list and Story Plan V2.2's reveal boundaries apply to it in
    full. A thought may show _that_ something hurts. It may not say _why_
    before the ladder allows it.
 
@@ -213,7 +213,7 @@ the visible setting and action remain bracketed.
 
 ```markdown
 [場景：吉祥寺雨鐘咖啡館，深夜。外頭下著細雨，店內燈光昏黃。
-吧台後傳出咖啡機的低鳴，空氣中混著金木犀拿鐵的香氣。]
+吧台後傳出咖啡機的低鳴，空氣中混著深焙咖啡與雨水的氣息。]
 
 **旁白**：幾分鐘後，鏡頭回到吉祥寺雨鐘咖啡館。
 
@@ -278,7 +278,7 @@ Every `[場景：...]` block must cover:
 |---|---|
 | Location | 吉祥寺雨鐘咖啡館倉庫 |
 | Time / weather | 深夜，外面下著小雨 |
-| Atmosphere / lighting | 燈光昏黃，空氣中有金木犀香氣與咖啡味 |
+| Atmosphere / lighting | 燈光昏黃，空氣中有淡淡咖啡烘焙氣味與雨後潮氣 |
 | Key visual props | 黃銅桌鈴、滾輪貨架、左側舊後門 |
 
 Keep it concise, concrete, image-promptable.
@@ -347,7 +347,7 @@ stories_plan/               ← docs/stories_plan/
     ...
 ```
 
-Planning docs (story bible, chapter plans, character reference) live in Notion,
+Planning docs (Story Plan V2.2, chapter plans, character reference) live in Notion,
 not in this tree; `CLAUDE.md` → Project domain links the pages.
 
 - **`scene_<N>.md`** — linear dialogue (intro cutscenes, transitions, in-car conversations). Covered fully by this skill.
@@ -394,7 +394,7 @@ Each `scene_<N>.md` is **one scene only**. Structure:
 
 ### Related project files
 
-- Notion **Story Bible** — canonical eight-chapter story canon and reveal boundaries. **Do not modify while authoring a scene.**
+- Notion **Story Plan V2.2** — canonical story direction, chapter rewrites, and reveal boundaries. **Do not modify while authoring a scene.**
 - Notion **chapter plan** (`<N>`) — per-chapter construction plan, timeline, clue placement and beat intent. **Read before** writing that chapter's script.
 - Notion **角色設定總表** — consolidated cast reference (see below). **Read before** writing any character's dialogue.
 
@@ -407,7 +407,7 @@ Page links are in `CLAUDE.md` → Project domain; read them with the Notion fetc
 The 角色設定總表 page in Notion (linked from `CLAUDE.md`) is the single source for
 each character's
 **設定 (background) / 性格 (personality) / 台詞風格 (voice) / 必須 (must) / 禁止 (avoid + spoiler seals)**,
-consolidated from the story bible. It is planning material, **not** a scene file —
+consolidated from Story Plan V2.2. It is planning material, **not** a scene file —
 it lives outside the repo.
 
 Use it like this:
@@ -420,8 +420,8 @@ Use it like this:
   restrained; 必須 is what makes two characters sound different.
 - **Honour the 禁止 / 🔒 主線封印 list.** Each entry flags what would break the character or leak
   a sealed reveal. This is the per-character companion to the chapter-level foreshadowing rules
-  in the Notion Story Bible and chapter plan.
-- If the 角色設定總表 and the story bible ever disagree, the **story bible wins** (the page says so).
+  in Notion Story Plan V2.2 and chapter plan.
+- If the 角色設定總表 and Story Plan V2.2 ever disagree, **Story Plan V2.2 wins** (see `CLAUDE.md` → Project domain).
 - Adding a new named character? Add the story-voice entry to the 角色設定總表
   in Notion when planning requires it, and resolve the global catalog label and
   `portraitMode` under the rule below before production use.
@@ -449,9 +449,9 @@ an entry in the 角色設定總表 as a substitute for the global catalog.
 
 When asked to write any part of a chapter:
 
-1. **Read the Notion Story Bible and the matching Notion chapter plan** — canon, timeline, clue placement, foreshadow seeds and reveal boundaries.
+1. **Read Notion Story Plan V2.2 and the matching Notion chapter plan** — canon, timeline, clue placement, foreshadow seeds and reveal boundaries.
 2. **Read the Notion 角色設定總表 and `static/assets/config/characters.yaml`** for every speaker in this scene — lock their 台詞風格 / 必須 / 禁止, catalog display label, portrait mode, and configured expression slugs before drafting lines.
-3. **Check the chapter's reveal contract in the story bible and chapter plan** — which foreshadows are seeded *this* chapter, and critically, which secrets must not yet be revealed.
+3. **Check the chapter's reveal contract in Story Plan V2.2 and chapter plan** — which foreshadows are seeded *this* chapter, and critically, which secrets must not yet be revealed.
 4. **Confirm scope with the user before writing** — which Part(s)? If unclear, write one Part and stop, so tone can be reviewed before scaling.
 5. **Plan the Part structure** — opening scene tag, the scene's plain goal, 3–5 conversation beats, ending moment. Note whether this scene carries one of the chapter's loud moments or four fixed beats. Output the plan first when scope is ambiguous.
 6. **Write each Part starting with `[場景：...]`**.
@@ -464,7 +464,7 @@ When asked to write any part of a chapter:
    - Does each character's voice match their 角色設定總表 台詞風格 and 必須, with no 禁止 / 🔒 line crossed?
    - Does every speaker resolve to the global catalog label and an intentional `portraitMode`, with no uncatalogued portraitless fallback?
    - Does each meaningful visual state transition use a fitting configured expression slug when one exists, without flickering on every line?
-   - Foreshadows match the Notion Story Bible and the current chapter plan?
+   - Foreshadows match Notion Story Plan V2.2 and the current chapter plan?
    - Does each new fact get a human reaction before the analysis, and does each emotional line get a human beat before any procedure?
    - Does any spoken line carry more than one clock time or code? Is there more than one hedge in the scene?
    - If the scene gives the player a task, do the first three spoken lines state the goal in plain words? Is each new term explained once?
@@ -496,7 +496,7 @@ When asked to write any part of a chapter:
 | Action written inside dialogue line | Move to a bracketed line above or below |
 | Scene change with no `[場景：...]` | Add one covering all four required elements |
 | Simplified Chinese / raw Japanese kanji | Convert to Traditional (経→經, 実→實, 関→關, etc.) |
-| Revealing a sealed cross-chapter secret too early | Cross-check the Notion Story Bible + the current chapter plan; hold back |
+| Revealing a sealed cross-chapter secret too early | Cross-check Notion Story Plan V2.2 + the current chapter plan; hold back |
 | Inline phone qualifier `（電話）` on speaker name | Use `[相馬的手機震動，他接起]` stage direction instead |
 | Writing multiple Parts when user asked for one | Stop. Scope creep is a process failure, not a feature. |
 | A feeling exists only in a bracket, or is reported a scene later | Let it happen when its cause happens: an expression slug, a spoken line, or 相馬's inner voice |
@@ -509,18 +509,11 @@ When asked to write any part of a chapter:
 
 ## Foreshadowing discipline
 
-This is a multi-chapter mystery with deliberately staged reveals. Before placing any clue or hint, check the Notion Story Bible and the current chapter plan.
+This is a multi-chapter mystery with deliberately staged reveals. Before placing any clue or hint, check **Notion Story Plan V2.2** (linked from `CLAUDE.md` → Project domain), the matching Notion chapter plan, and the chapter's writing addendum under `docs/stories_plan/chapter_<N>/`.
 
-**The spine question (Bible V7.1).** The whole game follows one question: 「那一晚，我到底看見了什麼？」 The player asks it before 相馬 does. In Chapters 1–3 he is still too sure of himself, so he does not question his own view of that night, and the exact question is not his before Chapter 4 (the Bible leaves the scene to each chapter plan). Each chapter's ending still returns to it with one new answer and one sharper question, through the 「未解事項」 note and the chapter's own facts, with 相馬's inner voice carrying only what that chapter's row allows. The Bible lists each chapter's line; never answer more than that chapter's row allows.
-
-For Chapter 1 specifically:
-- **Prologue 0–2:** do not name 青葉, A-90, 雨宮, `ZW_A16.lock`, or 相馬's old-case identity.
-- **Beats 0–11 may seed only:** 約 90 秒 as a maintenance/sync discrepancy without origin; 藍色透明傘 without owner ID or formal-evidence treatment; 金木犀 with only a hand-pause / brief low-intensity reaction, **no headache or flashback**; `ZW_A16.lock` as an inaccessible filename only, **not** `ZERO_WITNESS` or `Aoba_2016`; 雨宮's anonymous message without identity or explanation.
-- **Beat 11.5 is the only Chapter 1 青葉-name exception:** a public Mashiro preview may say **「2016 年青葉記憶研究所火災」**, and 相馬 may mute, look away, or pause briefly. Do not label the flashed image as raw / actual / reenactment, and keep `ZW_A16.lock` off-screen so the two source chains are not linked.
-- **Beat 11.5, after the mute (Bible V7.1):** two inner-voice lines tell the player, and only the player, that 相馬 was in that building on the night of the fire and that his father did not come out. He says nothing aloud, no other character learns it, and 早坂 does not ask. This is the whole of the loosened seal: no headache, no flashback, nothing about what he saw.
-- **Still forbidden through Chapter 1:** `A16 = Aoba_2016`, `ZW = ZERO WITNESS`, 雨宮's real identity, 相馬 being an Aoba **witness**, why his father was in the building and his father's full Aoba role, left/right escape truth, the 90 seconds as an Aoba fact, A-90 Hold, 久遠, Kagamihara involvement, whose view the reenactment follows, or any KAGAMI-conspiracy explanation.
-
-For later chapters: read that chapter's reveal-ladder row and the matching Notion chapter plan. Stay strict.
+- Honour each chapter's sealed-reveal list and seed boundaries in **Story Plan V2.2** and the chapter's writing addendum (including strict term separation such as `固定` vs. `保存期` vs. `時效`, and never surfacing later-chapter identities or conspiracies early).
+- Always check the chapter's writing addendum (e.g. `docs/stories_plan/chapter_1/chapter1_actual_writing_agent_addendum.md`) for exact scene-slice reveal gates rather than relying on stale lore or memory.
+- For later chapters: read the corresponding **Story Plan V2.2** chapter section and Notion chapter plan before drafting. Stay strict.
 
 ## Linear scene file format (`chapter_<N>/scene_<K>.md`)
 
