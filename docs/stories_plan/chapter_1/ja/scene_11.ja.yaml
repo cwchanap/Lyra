@@ -100,6 +100,8 @@ lines:
     speaker: 相馬律
     zh: ……兩包。
     ja: ……二本。
+    voice:
+      clip: ch1_soma_ritsu_0391
   - id: L028
     speaker: 三宅蒼太
     zh: 我媽說……下次換她做飯糰，給兩位帶過去。

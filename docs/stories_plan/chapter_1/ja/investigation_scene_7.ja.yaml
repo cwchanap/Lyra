@@ -89,6 +89,8 @@ lines:
     speaker: 相馬律
     zh: （……背後涼了一下。不是因為雨。）
     ja: （……背中がひやりとした。雨のせいじゃない。）
+    voice:
+      clip: ch1_soma_ritsu_0352
   - id: L010
     speaker: 黑瀨徹
     zh: 匿名訊息，多半是鬧事。剩下的也未必幫得上忙。
@@ -123,10 +125,14 @@ lines:
     speaker: 黑瀨徹
     zh: 別碰。誰准你動的？
     ja: 触るな。誰が動かしていいと言った？
+    voice:
+      clip: ch1_kurose_toru_0046
   - id: L093
     speaker: 黑瀨徹
     zh: 截圖不是證據，墊子也還沒固定。你們要我講幾次。
     ja: スクショは証拠じゃない。マットもまだ保全してない。何度言わせる気だ。
+    voice:
+      clip: ch1_kurose_toru_0047
   - id: L016
     speaker: 黑瀨徹
     zh: 今晚的水痕不能算，雨沒停過，這一天也有人進出。要比，就比案發那晚的初勘照片。
@@ -203,6 +209,8 @@ lines:
     speaker: 相馬律
     zh: （站在這裡，才覺得真的有個人死在這。）
     ja: （ここに立ってはじめて、本当に人がここで死んだんだと感じる。）
+    voice:
+      clip: ch1_soma_ritsu_0353
   - id: L029
     speaker: 相馬律
     zh: 入口這台。店長說它走得準，就是秒針常頓一下。
@@ -279,6 +287,8 @@ lines:
     speaker: 相馬律
     zh: （看不見。換成是我站在這，也看不見。）
     ja: （見えない。ここに僕が立っても、見えない。）
+    voice:
+      clip: ch1_soma_ritsu_0354
   - id: L042
     speaker: 相馬律
     zh: 擦痕比三宅平常的動線更往裡。
