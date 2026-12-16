@@ -595,7 +595,7 @@ Do not author authorization:<id> granted as a production unlock gate in HPA-257/
 
 ## ID namespace rules
 
-- **Evidence and statement IDs are game-global.** A single ID like `evidence:blue_umbrella` may be declared in only one scene file across the entire game (one chapter, one investigation scene). Compile-time duplicate declarations are an error.
+- **Evidence and statement IDs are game-global.** A single ID like `evidence:wet_umbrella_sleeve` may be declared in only one scene file across the entire game (one chapter, one investigation scene). Compile-time duplicate declarations are an error.
 - **Hotspot, topic, and sub-location IDs are scene-local.** They may repeat across different scene files freely. Cross-scene references to these kinds are not supported.
 - **Scene-local `Reveals:` targets must resolve to a declaration in the *same scene file*** — this applies to the five local kinds (`evidence:`, `statement:`, `topic:`, `hotspot:`, `sublocation:`). A local reveal newly adds an item or unlocks a block, so its definition must be present in this scene's JSON output. The special `practice:` marker is the exception: it binds to a card on the immediately following Analysis scene, not to a declaration in this file. HPA-257 story targets instead resolve through `story_catalog.md` as documented above.
 - **Scene-local `Unlock:` predicates must resolve to a declaration in the same scene file** in v1. HPA-257 global story predicates resolve through the story catalog rather than crossing into another scene's local IDs; fully qualified analysis predicates are production-supported when their catalog references resolve. Unresolved/placeholder analysis IDs fail catalog validation.
