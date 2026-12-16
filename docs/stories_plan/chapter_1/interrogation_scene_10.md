@@ -289,7 +289,7 @@
 
 **神谷澪**：沒有動機，這條鏈還是斷的。 {#L099}
 
-- **Contradiction:** evidence:kitami_data_theft_record
+- **Contradiction:** evidence:kitami_abnormal_access_record
 - **Challenge:** **相馬律**：他有理由。增田那時在查的，就是這件事。 {#L100}
 - **On Correct:** **相馬律**：增田要檢舉北見盜賣 KAGAMI 試點資料。草稿還沒寫完，他的合約審查就在隔天。 {#L101}
 - **On Wrong Evidence:** **神谷澪**：草稿本身沒離開過草稿匣。我要看的是增田到底要檢舉什麼。 {#L102}

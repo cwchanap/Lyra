@@ -60,7 +60,7 @@
 
 ## Sub-location: 雨鐘前場 {#front}
 - **Status:** unlocked
-- **Background Prompt:** Rain Bell cafe front room at rainy night after closing, dim half-light, counter, register, umbrella stand with blue transparent umbrella, wet glass door, no readable signage. Two baked characters at perspective-correct scale and lighting. Manager Takase baked behind the counter on the right: tired long-standing posture with shoulders slightly drooped, faded rust-red apron over loose olive-brown casual wear, one hand habitually holding a rag, weathered middle-aged woman. Clerk Katase baked into the left corner: petite young woman in a clerk uniform with a low-saturation blue-green apron, colorful hair ties and small earrings, slightly hunched shoulders while tidying, rushing posture. The two characters stay visually separated and independently clickable, neither covering the umbrella stand, register, or counter evidence props.
+- **Background Prompt:** Rain Bell cafe front room at rainy night after closing, dim half-light, counter, register, umbrella stand, wet glass door, no readable signage. Two baked characters at perspective-correct scale and lighting. Manager Takase baked behind the counter on the right: tired long-standing posture with shoulders slightly drooped, faded rust-red apron over loose olive-brown casual wear, one hand habitually holding a rag, weathered middle-aged woman. Clerk Katase baked into the left corner: petite young woman in a clerk uniform with a low-saturation blue-green apron, colorful hair ties and small earrings, slightly hunched shoulders while tidying, rushing posture. The two characters stay visually separated and independently clickable, neither covering the umbrella stand, register, or counter evidence props.
 - **BGS:** bgs_cafe_closed_night
 
 [場景：吉祥寺咖啡館「雨鐘」前場，雨夜，閉店後。]
@@ -88,13 +88,6 @@
 **相馬律**：嗯。今天哪裡不對。 {#L020}
 
 [相馬律走近吧台時，空氣裡飄過一絲甜膩的花香。他的手在半空停了半拍，又若無其事地放下，沒有說話。]
-
-### Hotspot: 傘架上的藍色透明傘 {#blue_umbrella}
-- **Description:** 門邊傘架上插著一把藍色透明傘，沒人來收。
-
-[相馬律的視線在那把藍傘上停了一下。他微微傾身，指尖在傘架邊緣點了兩下，又收回來。]
-
-[他沒有碰那把傘，也沒有說什麼。]
 
 ### Hotspot: 金木犀拿鐵看板 {#osmanthus_sign}
 - **Description:** 吧台前立著一塊小看板，寫著本季的金木犀拿鐵。

@@ -378,7 +378,7 @@ const interrogationChallenges: Record<
     {
       phaseId: "p5",
       questionId: "q_p6",
-      evidenceId: "kitami_data_theft_record",
+      evidenceId: "kitami_abnormal_access_record",
     },
   ],
   interrogation_scene_19: [
