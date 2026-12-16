@@ -775,7 +775,7 @@ mod tests {
             "doorlock_summary_timetable",
             "external_maintenance_credential",
             "floor_water_drying_map",
-            "kitami_data_theft_record",
+            "kitami_abnormal_access_record",
             "kitami_external_access",
             "local_sequence_record",
             "miyake_mother_call_confirmation",

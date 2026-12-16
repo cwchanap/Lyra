@@ -200,7 +200,7 @@
 - **Description:** 監察信箱草稿匣裡，增田沒送出的檢舉草稿與未完成的異常存取整理表。
 - **Evidence Source:** visible
 - **Scene Source Prompt:** Forensic printout packet with an unsent whistleblower draft and attached abnormal-access table held in the investigator's hands with the pages angled away from the seated suspect, no readable text.
-- **Reveals:** [evidence:masuda_whistleblower_draft, evidence:kitami_data_theft_record]
+- **Reveals:** [evidence:masuda_whistleblower_draft, evidence:kitami_abnormal_access_record]
 
 [相馬律把那份草稿拿在手裡，頁面朝自己，沒讓對面的北見看見。翻到最後，結尾還空著。]
 
@@ -386,8 +386,8 @@
 
 **黑瀨徹**：這支另編，送鑑識。 {#L089}
 
-### evidence:kitami_data_theft_record {#kitami_data_theft_record}
-- **Name:** 北見資料盜賣紀錄
+### evidence:kitami_abnormal_access_record {#kitami_abnormal_access_record}
+- **Name:** 北見異常存取與匯出紀錄
 - **Description:** 檢舉草稿附件裡那張沒完成的異常存取整理表。
 - **Details:** 表上記著北見的帳號多次在排程外接觸試點資料，有一部分匯到外部傳輸載體。它還沒證到最終買家是誰，但足夠顯示北見有盜賣資料的嫌疑，構成這一晚的動機與壓力來源。
 - **Source Sublocation:** confront_kitami
