@@ -19,6 +19,7 @@ sources:
   - docs/stories_plan/chapter_1/investigation_scene_9.md
   - docs/stories_plan/chapter_1/interrogation_scene_10.md
   - docs/stories_plan/chapter_1/scene_11.md
+  - docs/stories_plan/chapter_1/scene_11_2.md
   - static/assets/config/audio.yaml
 catalogSnapshot:
   bgm:
@@ -71,7 +72,7 @@ entries:
         }
       - {
           file: docs/stories_plan/chapter_1/scene_5.md,
-          line: 143,
+          line: 153,
           note: 神谷宣布本輪審查暫停，摘要維持原判
         }
     normalizationNotes: >-
@@ -112,7 +113,7 @@ entries:
         }
       - {
           file: docs/stories_plan/chapter_1/interrogation_scene_10.md,
-          line: 305,
+          line: 327,
           note: 神谷撤回三宅主嫌方向，指認北見成立
         }
     normalizationNotes: >-
@@ -146,28 +147,28 @@ entries:
       longer bookends the opening.
     evidence:
       - {
-          file: docs/stories_plan/chapter_1/scene_11.md,
-          line: 104,
+          file: docs/stories_plan/chapter_1/scene_11_2.md,
+          line: 5,
           note: 相馬事務所夜晚，筆電與檯燈的章末尾奏入口
         }
       - {
-          file: docs/stories_plan/chapter_1/scene_11.md,
-          line: 115,
+          file: docs/stories_plan/chapter_1/scene_11_2.md,
+          line: 16,
           note: 隨身碟插入筆電，未解密檔案鉤子開始
         }
       - {
-          file: docs/stories_plan/chapter_1/scene_11.md,
-          line: 143,
+          file: docs/stories_plan/chapter_1/scene_11_2.md,
+          line: 44,
           note: 警方移交清單與匿名雨宮來源確認
         }
       - {
-          file: docs/stories_plan/chapter_1/scene_11.md,
-          line: 158,
+          file: docs/stories_plan/chapter_1/scene_11_2.md,
+          line: 59,
           note: 合法地方科技新聞與青葉預告的公開媒體橋
         }
       - {
-          file: docs/stories_plan/chapter_1/scene_11.md,
-          line: 180,
+          file: docs/stories_plan/chapter_1/scene_11_2.md,
+          line: 85,
           note: 雨鐘外深夜，店招燈滅，藍傘仍無主人
         }
     normalizationNotes: >-
@@ -204,7 +205,7 @@ entries:
     evidence:
       - {
           file: docs/stories_plan/chapter_1/scene_p0.md,
-          line: 25,
+          line: 23,
           note: 吉祥寺車站月台與城市資訊螢幕的冷雨開場
         }
       - {
@@ -421,17 +422,17 @@ entries:
     evidence:
       - {
           file: docs/stories_plan/chapter_1/scene_0.md,
-          line: 32,
+          line: 34,
           note: 警署會面室外的走廊，日光燈下，空氣安靜
         }
       - {
           file: docs/stories_plan/chapter_1/scene_2.md,
-          line: 64,
+          line: 70,
           note: 審查會入口，狹長走道，金屬門盡頭
         }
       - {
           file: docs/stories_plan/chapter_1/scene_5.md,
-          line: 145,
+          line: 155,
           note: 審查會場外走廊，日光燈泛白，鞋底水痕
         }
   - id: bgs_cafe_closed_night
@@ -478,7 +479,7 @@ entries:
         }
       - {
           file: docs/stories_plan/chapter_1/scene_p2.md,
-          line: 74,
+          line: 80,
           note: 雨鐘吧台後方，閉店流程白板，咖啡機低聲運轉
         }
       - {
@@ -506,7 +507,7 @@ entries:
         }
       - {
           file: docs/stories_plan/chapter_1/investigation_scene_8.md,
-          line: 44,
+          line: 42,
           note: 店長辦公角落，維護頁小螢幕，紙箱帳本，燈光偏暖
         }
   - id: bgs_police_station_late_night
@@ -530,7 +531,7 @@ entries:
         }
       - {
           file: docs/stories_plan/chapter_1/interrogation_scene_4.md,
-          line: 52,
+          line: 56,
           note: 警署詢問室深夜，雨聲透過窗縫滲進來
         }
   - id: bgs_review_board_room
@@ -577,12 +578,12 @@ entries:
     evidence:
       - {
           file: docs/stories_plan/chapter_1/scene_p0.md,
-          line: 25,
+          line: 23,
           note: 吉祥寺車站月台傍晚細雨，通勤人潮撐傘
         }
       - {
           file: docs/stories_plan/chapter_1/scene_p0.md,
-          line: 39,
+          line: 47,
           note: 吉祥寺商店街騎樓下，傍晚，雨勢轉小
         }
       - {
@@ -612,7 +613,7 @@ entries:
     evidence:
       - {
           file: docs/stories_plan/chapter_1/scene_p0.md,
-          line: 65,
+          line: 69,
           note: 法律扶助協會外電子看板，傍晚轉夜，雨
         }
   - id: bgs_stationery_copy_shop
@@ -633,7 +634,7 @@ entries:
     evidence:
       - {
           file: docs/stories_plan/chapter_1/investigation_scene_p1.md,
-          line: 35,
+          line: 33,
           note: 文具店店內，日光燈偏白，紙張與碳粉氣味
         }
       - {
@@ -674,12 +675,12 @@ entries:
     evidence:
       - {
           file: docs/stories_plan/chapter_1/investigation_scene_9.md,
-          line: 180,
+          line: 173,
           note: 訪談室白日，日光燈管照得毫無死角，四面白牆
         }
       - {
           file: docs/stories_plan/chapter_1/investigation_scene_9.md,
-          line: 182,
+          line: 175,
           note: 紙張滑過桌面的聲音在安靜房間裡格外清晰
         }
   - id: bgs_cafe_afternoon_after_rain
@@ -708,7 +709,7 @@ entries:
         }
       - {
           file: docs/stories_plan/chapter_1/scene_p2.md,
-          line: 94,
+          line: 100,
           note: 雨鐘主廳與店門外，傍晚，雨變大了，招牌在雨裡發亮
         }
       - {
@@ -735,13 +736,13 @@ entries:
       morning drizzle office.
     evidence:
       - {
-          file: docs/stories_plan/chapter_1/scene_11.md,
-          line: 104,
+          file: docs/stories_plan/chapter_1/scene_11_2.md,
+          line: 5,
           note: 相馬事務所夜晚，街燈昏黃，檯燈與筆電
         }
       - {
-          file: docs/stories_plan/chapter_1/scene_11.md,
-          line: 143,
+          file: docs/stories_plan/chapter_1/scene_11_2.md,
+          line: 44,
           note: 事務所同一夜稍晚，警方移交清單，昏黃燈光
         }
 
@@ -804,10 +805,10 @@ entries:
           note: 塑膠袋被攥得發出輕響，皺成一團
         }
       - { file: docs/stories_plan/chapter_1/scene_2.md, line: 12, note: 母親把飯糰袋放到桌上 }
-      - { file: docs/stories_plan/chapter_1/scene_5.md, line: 28, note: 三宅母親緊抱飯糰袋 }
+      - { file: docs/stories_plan/chapter_1/scene_5.md, line: 26, note: 三宅母親緊抱飯糰袋 }
       - {
           file: docs/stories_plan/chapter_1/interrogation_scene_10.md,
-          line: 309,
+          line: 357,
           note: 母親把飯糰袋輕輕抱緊，沒有出聲
         }
   - id: sfx_coffee_machine_backflush
@@ -830,12 +831,12 @@ entries:
         }
       - {
           file: docs/stories_plan/chapter_1/investigation_scene_7.md,
-          line: 268,
-          note: 那台洗杯機排氣的時候也常那樣
+          line: 274,
+          note: 那台咖啡機排氣的時候也常那樣
         }
       - {
           file: docs/stories_plan/chapter_1/investigation_scene_7.md,
-          line: 270,
+          line: 276,
           note: 悶響被蓋過去了
         }
   - id: sfx_usb_insert_chime
@@ -851,8 +852,8 @@ entries:
       ZW_A16.lock cliffhanger; not incidental prop handling.
     evidence:
       - {
-          file: docs/stories_plan/chapter_1/scene_11.md,
-          line: 115,
+          file: docs/stories_plan/chapter_1/scene_11_2.md,
+          line: 16,
           note: 相馬把隨身碟插上筆電，螢幕跳出一行目錄
         }
 cues:
@@ -1148,8 +1149,8 @@ cues:
       bgm: bgm_review_board_victory,
       bgs: bgs_review_board_room
     }
-  # scene_11 — ordinary cafe warmth, then the USB/Aoba/blue-umbrella tail uses
-  # the retained chapter-close track.
+  # scene_11 / scene_11_2 — ordinary cafe warmth in scene_11, then the chapter-close
+  # tail in scene_11_2 uses the retained chapter-close track.
   - {
       file: docs/stories_plan/chapter_1/scene_11.md,
       visualUnit: tag_001,
@@ -1169,75 +1170,75 @@ cues:
       bgs: bgs_cafe_afternoon_after_rain
     }
   - {
-      file: docs/stories_plan/chapter_1/scene_11.md,
-      visualUnit: tag_004,
+      file: docs/stories_plan/chapter_1/scene_11_2.md,
+      visualUnit: tag_001,
       bgm: bgm_chapter_close,
       bgs: bgs_detective_office_night
     }
   - {
-      file: docs/stories_plan/chapter_1/scene_11.md,
-      visualUnit: tag_005,
+      file: docs/stories_plan/chapter_1/scene_11_2.md,
+      visualUnit: tag_002,
       bgm: bgm_chapter_close,
       bgs: bgs_detective_office_night
     }
   - {
-      file: docs/stories_plan/chapter_1/scene_11.md,
-      visualUnit: tag_006,
+      file: docs/stories_plan/chapter_1/scene_11_2.md,
+      visualUnit: tag_003,
       bgm: bgm_chapter_close,
       bgs: none
     }
   - {
-      file: docs/stories_plan/chapter_1/scene_11.md,
-      visualUnit: tag_007,
+      file: docs/stories_plan/chapter_1/scene_11_2.md,
+      visualUnit: tag_004,
       bgm: bgm_chapter_close,
       bgs: none
     }
 rejected:
   - {
       file: docs/stories_plan/chapter_1/scene_p0.md,
-      line: 25,
+      line: 23,
       sound: 遠處電車進站的低鳴,
       reason: incidental environmental texture,
       covered by shopping-street rain BGS
     }
   - {
       file: docs/stories_plan/chapter_1/investigation_scene_p1.md,
-      line: 27,
+      line: 25,
       sound: 門鈴叮噹響了一聲,
       reason: incidental prop handling,
       not a repeated or emphasized action
     }
   - {
       file: docs/stories_plan/chapter_1/investigation_scene_p1.md,
-      line: 31,
+      line: 29,
       sound: 影印機靠牆嗡嗡作響,
       reason: machine texture covered by stationery-shop BGS,
       not an emphasized action
     }
   - {
       file: docs/stories_plan/chapter_1/investigation_scene_p1.md,
-      line: 43,
+      line: 65,
       sound: 門鈴又叮噹響了一聲,
       reason: incidental prop handling,
       not a repeated or emphasized action
     }
   - {
       file: docs/stories_plan/chapter_1/scene_p2.md,
-      line: 50,
-      sound: 增田手機螢幕亮了一下,
-      reason: incidental notification glance,
+      line: 48,
+      sound: 增田手機在桌上震了一下,
+      reason: incidental phone call pickup,
       not a plot-emphasized action
     }
   - {
       file: docs/stories_plan/chapter_1/scene_p2.md,
-      line: 68,
+      line: 74,
       sound: 片瀨美咲手機震了一下末班車提醒,
       reason: incidental notification,
       not a plot-emphasized action
     }
   - {
       file: docs/stories_plan/chapter_1/scene_p2.md,
-      line: 86,
+      line: 92,
       sound: 咖啡機悶悶地哼了一聲,
       reason: incidental machine texture,
       covered by backroom corridor BGS
@@ -1291,7 +1292,7 @@ rejected:
     }
   - {
       file: docs/stories_plan/chapter_1/investigation_scene_9.md,
-      line: 182,
+      line: 175,
       sound: 紙張滑過桌面,
       reason: texture covered by interview-room BGS,
       not an emphasized action
@@ -1304,8 +1305,8 @@ rejected:
       covered by afternoon cafe BGS
     }
   - {
-      file: docs/stories_plan/chapter_1/scene_11.md,
-      line: 127,
+      file: docs/stories_plan/chapter_1/scene_11_2.md,
+      line: 28,
       sound: 早坂來電手機亮起,
       reason: incidental communication transition,
       not a plot-emphasized action

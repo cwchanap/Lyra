@@ -114,6 +114,8 @@ lines:
     speaker: 相馬律
     zh: （……人不在了，咖啡的味道還留著。這種安靜，我不習慣。）
     ja: （……人はもういないのに、コーヒーの匂いは残ってる。この静けさには、慣れない。）
+    voice:
+      clip: ch1_soma_ritsu_0342
   - id: L016
     speaker: 店長高瀨
     expression: tired
@@ -438,10 +440,14 @@ lines:
     zh: 二十二點五十二，維護模式開啟。
     ja: 二十二時五十二分、メンテナンスモード、オン。
     note: Next row of the closing-routine checklist board.
+    voice:
+      clip: ch1_soma_ritsu_0343
   - id: L102
     speaker: 相馬律
     zh: （閉店流程，就是關門前每晚照著做的清單。維護模式，是清單上讓門鎖進入檢修的那一格。）
     ja: （閉店作業は、閉める前に毎晩その通りにやるチェックリスト。メンテナンスモードは、そのリストの中でドアロックを点検状態にする一項目だ。）
+    voice:
+      clip: ch1_soma_ritsu_0344
   - id: L077
     speaker: 相馬律
     zh: 收銀關帳，小額差額確認中，清潔回收，蛋糕盒紙杯箱整理。

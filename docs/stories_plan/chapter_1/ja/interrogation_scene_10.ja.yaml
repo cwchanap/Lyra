@@ -29,6 +29,8 @@ lines:
     speaker: 神谷澪
     zh: 長桌那一端的北見先生，是和本案有關的關係人。我請他列席，審查結束前不要離席。
     ja: 長机の向こう端にいる北見さんは、本件の関係者です。私が列席をお願いしました。審査が終わるまで、席を立たないでください。
+    voice:
+      clip: ch1_kamiya_mio_0079
   - id: L008
     speaker: 神谷澪
     zh: 先說好，我不會因為你們說「有矛盾」就調出核准片段。
@@ -63,6 +65,8 @@ lines:
     speaker: 相馬律
     zh: （……她一路抱著那個袋子。今天不能讓她空手回去。）
     ja: （……あの人は、あの袋をここまでずっと抱えてきた。今日は、手ぶらで帰らせるわけにはいかない。）
+    voice:
+      clip: ch1_soma_ritsu_0361
   - id: L085
     speaker: 神谷澪
     expression: conceding
@@ -104,11 +108,6 @@ lines:
     expression: cornered
     zh: 規則從來不是寫給我們這種人看的。
     ja: 規則が、私たちのような人間のために書かれたことは、一度もないんです。
-  - id: L110
-    speaker: 北見修一
-    expression: cornered
-    zh: 我只是想趕在被換掉之前，替自己先找好下一步。
-    ja: ただ、替えられる前に、自分の次の道を先に見つけておきたかっただけです。
   - id: L111
     speaker: 北見修一
     expression: cornered
@@ -123,15 +122,25 @@ lines:
     speaker: 相馬律
     zh: （……他怕了八年。可是增田，連一個明年都沒有了。）
     ja: （……彼は八年間、怯え続けてきた。でも増田さんには、来年すら残っていない。）
+    voice:
+      clip: ch1_soma_ritsu_0362
   - id: L114
     speaker: 神谷澪
     expression: conceding
     zh: ……這一點，我記下。
     ja: ……この点は、書き留めておきます。
+    voice:
+      clip: ch1_kamiya_mio_0080
   - id: L115
     speaker: 黑瀨徹
     zh: 北見先生，這邊請。
     ja: 北見さん、こちらへ。
+    voice:
+      clip: ch1_kurose_toru_0048
+  - id: L116
+    speaker: 北見修一
+    zh: 那一晚的每一秒，你們都排好了。……三年前那一晚，誰來排？
+    ja: あの夜の一秒一秒は、あなたたちがきれいに並べ終えたのですね。……三年前のあの夜は、誰が並べるんですか？
   - id: L088
     speaker: 神谷澪
     expression: conceding
@@ -503,10 +512,14 @@ lines:
     expression: shaken
     zh: ……撐住了。門沒有說謊，是摘要替它多補了一層意思。
     ja: ……持ちこたえた。ドアは嘘をついてなかった。サマリーが、そこに余計な意味を重ねていたんだ。
+    voice:
+      clip: ch1_soma_ritsu_0363
   - id: L105
     speaker: 早坂茜
     zh: 對上了。
     ja: 合った。
+    voice:
+      clip: ch1_hayasaka_akane_0202
   - id: L070
     speaker: 神谷澪
     zh: 最後一條。就算三宅的嫌疑降下來了，你也證不了是北見殺的人。
@@ -627,8 +640,8 @@ lines:
       clip: ch1_soma_ritsu_0335
   - id: L101
     speaker: 相馬律
-    zh: 增田要檢舉北見盜賣 KAGAMI 試點資料。草稿還沒寫完，他的合約審查就在隔天。
-    ja: 増田さんは、北見さんが KAGAMI の試験運用データを横流ししていることを告発しようとしていました。下書きはまだ書き終わっておらず、彼の契約審査は翌日でした。
+    zh: 增田的檢舉草稿把北見寫成盜賣嫌疑人。草稿一送出，他就完了。
+    ja: 増田さんの告発の下書きは、北見さんを横流しの被疑者として書いています。あの下書きが提出されれば、彼は終わりでした。
     voice:
       clip: ch1_soma_ritsu_0336
   - id: L102

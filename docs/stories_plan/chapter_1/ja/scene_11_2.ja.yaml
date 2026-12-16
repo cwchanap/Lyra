@@ -120,10 +120,14 @@ lines:
     speaker: 相馬律
     zh: （十年了。那一晚，我也在那棟樓裡。）
     ja: （もう十年になる。あの夜、僕もあの建物の中にいた。）
+    voice:
+      clip: ch1_soma_ritsu_0392
   - id: L023
     speaker: 相馬律
     zh: （……爸沒有出來。）
     ja: （……父さんは出てこなかった。）
+    voice:
+      clip: ch1_soma_ritsu_0393
   - id: L021
     speaker: 旁白
     zh: 事務所的燈熄了，雨鐘門邊的傘架還留著一點微光。
