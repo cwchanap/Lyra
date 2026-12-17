@@ -2713,6 +2713,13 @@ describe("compile (tracked production corpus compatibility)", () => {
           "background.chapter_1.analysis_scene_8_5.fixed_panel_cleared",
       },
     });
+    expect(analysis.boards[0].common.resultDialogue[2]).toMatchObject({
+      kind: "sceneTag",
+      assetCue: {
+        backgroundAssetId:
+          "background.chapter_1.analysis_scene_8_5.fixed_panel_cleared",
+      },
+    });
     expect(
       analysis.boards.map((board: { kind: string }) => board.kind),
     ).toEqual(["classify", "order", "threshold"]);
