@@ -204,23 +204,6 @@ characters:
       standard:
         prompt: quiet reserved expression, ordinary cafe-regular composure
 
-  - id: shiomi_saeko
-    displayNames: ["潮見冴子"]
-    portraitMode: portrait
-    visualPrompt: >
-      Japanese crisis public-relations consultant in her late thirties, upright
-      composed posture, tailored ivory-cream jacket over a high-neck black
-      blouse, sleek low chignon, thin gold watch, slim folded statement held
-      close, calm sharp eyes and a measured polite half-smile that reads as
-      procedure rather than warmth; expensive but quiet styling, nothing
-      flashy, the kind of person who makes privilege look like compliance.
-    referenceAssetId: null
-    expressions:
-      standard:
-        prompt: composed polite expression, practiced reassurance, cool eyes
-      strained:
-        prompt: polite expression held under pressure, eyes cooling, jaw set
-
   - id: kisaragi_mashiro
     displayNames: ["如月真白"]
     portraitMode: portrait
@@ -309,20 +292,22 @@ characters:
         prompt: worried expression, glancing at a radio that will not answer
 
   - id: pr_officer
-    displayNames: ["公關"]
+    displayNames: ["公關", "潮見冴子"]
     portraitMode: portrait
     visualPrompt: >
-      Japanese event public-relations officer in her early thirties, narrow
-      composed standing posture, cream blazer over a black blouse, neat
-      shoulder-length straight hair, smartphone held up with a drafted
-      statement, polished corporate calm; distinct from the hoodie-wearing
-      assistant director.
+      Japanese crisis public-relations consultant in her late thirties,
+      upright composed posture, tailored ivory-cream jacket over a high-neck
+      black blouse, sleek low chignon, thin gold watch, slim folded statement
+      held close, calm sharp eyes and a measured polite half-smile that reads
+      as procedure rather than warmth; expensive but quiet styling, nothing
+      flashy, the kind of person who makes privilege look like compliance;
+      distinct from the hoodie-wearing assistant director.
     referenceAssetId: null
     expressions:
       standard:
-        prompt: polished neutral expression, corporate composure
+        prompt: composed polite expression, practiced reassurance, cool eyes
       strained:
-        prompt: strained polite expression, composure under pressure
+        prompt: polite expression held under pressure, eyes cooling, jaw set
 
   - id: event_security
     displayNames: ["活動保全"]
