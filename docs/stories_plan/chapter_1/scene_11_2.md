@@ -57,7 +57,7 @@
 [相馬闔上筆電；螢幕上的檔名隨即消失。]
 
 [場景：地方科技新聞／雨鐘咖啡館後續頁面，夜晚。合法拍攝的咖啡館入口在雨後街面上，傘架邊角掠過一把藍色透明傘。]
-- **Background Prompt:** Local technology news follow-up showing a legally filmed Rain Bell cafe entrance after rain at night, a blue transparent umbrella only briefly visible at the edge of the umbrella stand, restrained public-media framing, no readable text, no USB or private file.
+- **Background Prompt:** Local technology news follow-up showing a legally filmed Rain Bell cafe entrance after rain at night, an empty umbrella stand beside the door, restrained public-media framing, no readable text, no USB or private file.
 - **Background Asset ID:** background.chapter_1.scene_11.tag_006
 - **BGM:** bgm_chapter_close
 - **BGS:** none
@@ -83,7 +83,7 @@
 **相馬律**：（……爸沒有出來。） {#L023}
 
 [場景：雨鐘咖啡館外，深夜。雨已經停了，街面仍泛著水光，店招的燈滅了。]
-- **Background Prompt:** Exterior of Rain Bell cafe late at night after rain, dark storefront, wet street reflections, umbrella stand near the door holding a blue transparent umbrella, no readable sign.
+- **Background Prompt:** Exterior of Rain Bell cafe late at night after rain, dark storefront, wet street reflections, an empty umbrella stand near the door, no readable sign.
 - **Background Asset ID:** background.chapter_1.scene_11.tag_007
 - **BGM:** bgm_chapter_close
 - **BGS:** none
