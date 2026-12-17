@@ -2710,7 +2710,7 @@ describe("compile (tracked production corpus compatibility)", () => {
       text: expect.stringContaining("雨鐘咖啡館後場的保全鏈固定區"),
       assetCue: {
         backgroundAssetId:
-          "background.chapter_1.investigation_scene_8.fixed_panel",
+          "background.chapter_1.analysis_scene_8_5.fixed_panel_cleared",
       },
     });
     expect(

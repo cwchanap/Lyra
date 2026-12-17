@@ -49,7 +49,7 @@
 
 [場景：大型十字路口，傍晚，雨。透明傘成群穿越斑馬線，頭頂巨型螢幕的字幕映在傘面上。]
 - **Background Asset ID:** background.chapter_1.scene_p0.tag_003
-- **Background Prompt:** Wide Tokyo pedestrian crossing in the rain at dusk, a stream of transparent umbrellas crossing under traffic lights, giant overhead screen captions reflected on wet umbrella surfaces, blue storefront signboard glow briefly tinting a few umbrellas pale blue, wet asphalt reflections, cinematic neo-noir visual novel background, no individual faces, no readable screen text.
+- **Background Prompt:** Wide Tokyo pedestrian crossing in the rain at dusk, a stream of plain clear and dark umbrellas crossing under traffic lights, giant overhead screen captions reflected on wet umbrella surfaces, no umbrella tinted blue, wet asphalt reflections, cinematic neo-noir visual novel background, no individual faces, no readable screen text.
 - **BGS:** bgs_shopping_street_rain_dusk
 
 **旁白**：腳步比雨聲還急。 {#L005}

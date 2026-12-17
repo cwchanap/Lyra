@@ -36,7 +36,7 @@
 
 ## Sub-location: 店長辦公角落 {#office_corner}
 - **Status:** unlocked
-- **Background Prompt:** Cafe manager office corner near the backroom, small maintenance screen on wall, stacked boxes and account books, warm practical light, no readable UI text. Manager Takase baked into the left-center of the corner: tired long-standing posture with shoulders slightly drooped, faded rust-red apron over loose olive-brown casual wear, one hand habitually holding a rag, weathered middle-aged woman waiting with her phone gripped tight, knuckles pale, perspective-correct scale and lighting under the warm lamp, not covering the maintenance screen, phone screenshot hotspot, stacked ledgers, or front doorway.
+- **Background Prompt:** Cafe manager office corner near the backroom, small maintenance screen on wall, stacked boxes and account books, warm practical light, no readable UI text. Manager Takase baked in full body standing on the open floor in front of the desk, just right of the office chair: tired long-standing posture with shoulders slightly drooped, faded rust-red apron over loose olive-brown casual wear, one hand habitually holding a rag, weathered middle-aged woman waiting with her phone gripped tight, knuckles pale, perspective-correct scale and lighting under the warm lamp, not covering the maintenance screen, phone screenshot hotspot, stacked ledgers, or front doorway.
 - **BGS:** bgs_cafe_backroom_office
 
 [場景：店長辦公角落，後場門鎖維護頁顯示在牆邊一台小螢幕上，旁邊堆著紙箱與帳本，燈光偏暖。]
