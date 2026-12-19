@@ -14,6 +14,10 @@
 
 **早坂茜**：坐下。 {#L001}
 
+**早坂茜**：這輪要把手上的紀錄整理出不同來源的獨立矛盾，才能申請有限門鎖調取、讓審查會只開出那段時間的核准片段。 {#L032}
+
+**早坂茜**：申請過不了，審查會就不會開出片段，三宅還是洗不掉 23:07:50。 {#L033}
+
 **相馬律**：我還站得住。 {#L002}
 
 **早坂茜**：你剛才把外包憑證直接叫成兇手。 {#L003}
@@ -141,7 +145,7 @@
 - **Allowed Procedural Statuses:** [unspecified, lead, reacquired, exhibit]
 - **Require Source Group:** true
 - **Reveals:** [assert_fact:two_independent_lock_contradictions_identified, complete_objective:prepare_narrow_lock_request]
-- **Incomplete Feedback:** 至少選出兩項、而且要來自兩個不同的來源群組。
+- **Incomplete Feedback:** 至少選出兩項，而且不能出自同一份紀錄，要來自兩份獨立的資料。
 - **Incorrect Feedback:** 這組紀錄仍不足以支持申請。
 - **Hint:** 一項提供先後，一項提供獨立時間；同一份門鎖紀錄不能算兩個來源。
 

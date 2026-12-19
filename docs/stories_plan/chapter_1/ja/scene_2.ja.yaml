@@ -7,10 +7,6 @@ schemaVersion: 1
 locale: ja
 source: docs/stories_plan/chapter_1/scene_2.md
 lines:
-  - id: L001
-    speaker: 旁白
-    zh: 三宅蒼太的母親，坐在相馬對面。
-    ja: 三宅蒼太の母親が、相馬の向かいに座っている。
   - id: L002
     speaker: 三宅母親
     zh: 這個……是他平常帶去店裡的。我想，總得帶點什麼來。
@@ -154,6 +150,14 @@ lines:
     ja: サマリーは、システムがまとめた公開版。先に現場を見る。抜粋は承認待ち。
     voice:
       clip: ch1_hayasaka_akane_0016
+  - id: L039
+    speaker: 相馬律
+    zh: 不能一次打開全部資料？
+    ja: ""
+  - id: L040
+    speaker: 早坂茜
+    zh: 不行，要走有限調取申請。得拿出兩項不同來源的獨立矛盾、指向同一台設備，審查會才會只開那一小段核准片段。
+    ja: ""
   - id: L026
     speaker: 書記官
     zh: 登記好了。你們先去看現場，核准片段等通知。
@@ -205,3 +209,8 @@ lines:
     ja: 分かった。
     voice:
       clip: ch1_soma_ritsu_0056
+stale:
+  - id: L001
+    speaker: 旁白
+    zh: 三宅蒼太的母親，坐在相馬對面。
+    ja: 三宅蒼太の母親が、相馬の向かいに座っている。

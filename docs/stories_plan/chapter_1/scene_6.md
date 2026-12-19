@@ -9,7 +9,7 @@
 
 **旁白**：審查會結束後，雨又下起來了。 {#L001}
 
-**旁白**：兩人沒急著走，在便利店的屋簷下停了下來。 {#L002}
+[兩人沒急著走，在便利店的屋簷下停了下來。]
 
 [早坂從店裡出來，手上拿著一罐熱咖啡，另一隻手捏著一張小小的收據。]
 
@@ -66,8 +66,6 @@
 [場景：便利店門口，傍晚，雨漸小。一名雨鐘的女店員片瀨美咲剛巧路過，認出兩人，停下腳步，神情有些趕時間。]
 - **Background Prompt:** Convenience-store entrance at late rainy dusk, rain easing, cafe employee in apron pausing near the doorway, commuter hurry in the background, no readable labels.
 - **BGS:** bgs_shopping_street_rain_dusk
-
-[一名穿著雨鐘制服外套的女店員停在門口，認出了他們。]
 
 **片瀨美咲**：啊，早坂律師。你們還沒走？我得趕車，先走了。 {#L016}
 
