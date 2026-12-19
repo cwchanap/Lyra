@@ -29,10 +29,10 @@
 
 ## Sub-location: 後場門口 {#back_door}
 - **Status:** unlocked
-- **Background Prompt:** Rain Bell cafe back door at rainy night, non-slip mat, half-dry water trace on floor, wet umbrella sleeve on wall, dark rear alley beyond. Detective Kurose Toru baked into the left-center of the threshold: stocky weathered middle-aged man standing like nailed to the ground, wrinkled brown-gray field coat, worn dark leather shoes with outer-duty mud at the edges, thick hands resting loosely, flattened onigiri wrapper peeking from one coat pocket, deep crow's-feet and night-shift weariness in his face, perspective-correct scale and lighting matching the non-slip mat and doorframe, not covering the mat, water trace, umbrella sleeve, or staff shelf.
+- **Background Prompt:** Rain Bell cafe back door at rainy night, staff shelf on the left, open exterior rear-alley door in the center with dark rainy alley beyond, non-slip mat and half-dry water trace on floor, an empty wet transparent plastic umbrella sleeve hanging on a right-side wall hook (completely empty, no umbrella inside, no handle or shaft), and a half-open interior fire door on the right wall ajar toward dark inner storage. Detective Kurose Toru baked into the left-center of the threshold: stocky weathered middle-aged man standing like nailed to the ground, wrinkled brown-gray field coat, worn dark leather shoes with outer-duty mud at the edges, thick hands resting loosely, flattened onigiri wrapper peeking from one coat pocket, deep crow's-feet and night-shift weariness in his face, perspective-correct scale and lighting matching the non-slip mat and doorframe, not covering the mat, water trace, empty umbrella sleeve, half-open interior fire door, or staff shelf.
 - **BGS:** bgs_cafe_closed_night
 
-[場景：雨鐘咖啡館後場門口，深夜，雨夜。止滑墊鋪在門檻內側，地上有半乾的水痕，牆角掛著一只透明傘套，門外是後巷入口。]
+[場景：雨鐘咖啡館後場門口，深夜，雨夜。止滑墊鋪在門檻內側，地上有半乾的水痕，牆角掛著一只空的透明傘套，一旁通往內側倉庫的防火門半掩著，門外是後巷入口。]
 
 [相馬律與早坂茜跨過門檻，走進後場門口。相馬律的視線先落在地上的止滑墊，沒有急著往裡走。早坂茜雙手插在口袋裡，安靜地掃過牆角的傘套和門外的後巷。]
 
@@ -79,14 +79,16 @@
 **黑瀨徹**：今晚的水痕不能算，雨沒停過，這一天也有人進出。要比，就比案發那晚的初勘照片。 {#L016}
 
 ### Hotspot: 傘套邊角 {#umbrella_sleeve}
-- **Description:** 牆角掛著的傘套，跟初勘照片裡掛的是同一只。
+- **Description:** 牆角掛著一只透明傘套，邊角還掛著水珠。
 - **Evidence Source:** visible
-- **Scene Source Prompt:** Wet transparent umbrella sleeve hanging from the backroom wall hook as the visible source clue.
+- **Scene Source Prompt:** Empty wet transparent plastic umbrella sleeve (completely empty, no umbrella inside, no handle or shaft) hanging from the backroom wall hook as the visible source clue.
 - **Reveals:** [evidence:wet_umbrella_sleeve]
 
 [相馬律輕碰傘套邊角，又收回手。門外雨聲敲在鐵門上。]
 
 **黑瀨徹**：雨大的夜，店裡總有人把傘套掛錯地方。明早開門，還得一個個分。 {#L017}
+
+**黑瀨徹**：案發夜 23:34 拍的初勘照片裡，牆角掛著的也是這只。 {#L096}
 
 ### Hotspot: 後巷排水口的雨聲 {#alley_drain_rain}
 - **Description:** 後巷盡頭的排水口，雨水匯成一條細流，不斷流走。
@@ -142,7 +144,7 @@
 
 [場景：雨鐘咖啡館內側倉庫，冷，金屬味，高貨架投下長影；一跨過防火門、入口內側牆上的舊掛鐘指針卡住，地上一道貨架撞痕。]
 
-[感應燈延遲了兩秒才亮，光線偏白偏硬，把高貨架的影子拉成一道道斜長的柵欄。空氣裡混著潮濕的水泥味和陳年咖啡豆的酸氣，隱約還有一股金屬鏽味。]
+[感應燈延遲了兩秒才亮。空氣裡混著潮濕的水泥味和陳年咖啡豆的酸氣，隱約還有一股金屬鏽味。]
 
 [走進去之後，才發現空間比門口看起來小得多——貨架把每一寸都吃掉了，站三個人就覺得擠。那種冷不是溫度的冷，是一個房間裡剛發生過什麼、還沒散乾淨的那種涼。]
 
@@ -158,7 +160,7 @@
 - **Scene Source Prompt:** Stopped old wall clock mounted on the inner wall of the inner-storage entrance as the visible source object, with clock face readable only as a vague late-night position.
 - **Reveals:** [evidence:old_clock_photo]
 
-[相馬律停在剛跨過防火門就能看見的入口內側牆下。這正是店長先前提過的那台舊掛鐘，鐘面玻璃一道斜裂，像是貨架被撞的那一下震停了它，指針仍卡在接近 22:59；高貨架後方才是被陰影吞住的倉庫深處。]
+[相馬律在入口內側牆下的舊掛鐘前停步，仰頭看了一眼鐘面。]
 
 **相馬律**：入口這台。店長說它走得準，就是秒針常頓一下。 {#L029}
 
@@ -174,7 +176,7 @@
 
 **相馬律**：手機掉在這。最後一則通知，大概 22:58。 {#L031}
 
-**早坂茜**：跟掛鐘的 22:59 幾乎貼在一起。 {#L032}
+**早坂茜**：比摘要寫的二十三點零七分早了將近十分鐘。 {#L032}
 
 ### Hotspot: 金屬咖啡豆罐 {#bean_can}
 - **Description:** 不鏽鋼備品罐／金屬咖啡豆罐，罐身有新的擦拭痕，罐口有一處小凹。
@@ -264,7 +266,7 @@
 
 **相馬律**：範圍。不是某一分鐘。 {#L049}
 
-**黑瀨徹**：對。但那段範圍，跟 22:58 那個衝突點，不衝突。我只能給你這些。 {#L050}
+**黑瀨徹**：對。但那段範圍，落在十一點前也說得通，不衝突。我只能給你這些。 {#L050}
 
 #### Topic: 聲音遮蔽 {#sound_masking}
 - **Status:** unlocked
@@ -343,8 +345,8 @@
 
 ### evidence:wet_umbrella_sleeve {#wet_umbrella_sleeve}
 - **Name:** 濕傘套
-- **Description:** 初勘照片裡，掛在牆角、邊角還在滴水的濕傘套。
-- **Details:** 同一組初勘照片裡，傘套在 23:34 還在滴水。塑膠和地面乾得不一樣快，它排不出先後，只說明有人帶著雨傘走過後巷這條路。實物還掛在原處。
+- **Description:** 案發夜初勘照片裡，掛在牆角、邊角還在滴水的濕傘套。
+- **Details:** 案發夜的初勘照片裡，這只傘套在 23:34 還在滴水。塑膠和地面乾得不一樣快，它排不出先後，只說明有人帶著雨傘走過後巷這條路。實物還掛在原處。
 - **Source Sublocation:** back_door
 - **Image Prompt:** Wet transparent umbrella sleeve hanging from a cafe backroom wall hook, visible droplets, isolated evidence icon, no readable text.
 

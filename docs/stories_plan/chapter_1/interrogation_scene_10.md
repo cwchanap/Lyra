@@ -79,7 +79,7 @@
 
 - **Contradiction:** evidence:miyake_mother_call_confirmation
 - **Challenge:** **相馬律**：他那兩個謊，我能一個一個對上去。 {#L024}
-- **On Correct:** **相馬律**：打給母親、藏蛋糕盒，都是為了家裡的小事。兩個謊都不是在掩蓋殺人。 {#L025}
+- **On Correct:** **相馬律**：電信方的通聯核實回覆已經對上了他和母親的通話，加上要丟的蛋糕盒，兩個謊都是為了家裡的小事，不是掩蓋殺人。 {#L025}
 - **On Wrong Evidence:** **神谷澪**：他確實說了謊。謊是為了什麼，這份東西沒說。要我改口，得先看到那兩個謊的用意。 {#L026}
 
 ### Question: 二十二點五十八分 {#q_p2}
@@ -89,21 +89,21 @@
 
 #### Testimony
 
-- **On Loop:** **神谷澪**：你說三宅進場前後場就有動靜，再指一次。 {#L027}
-- **Loop Prompt:** **相馬律**：那個更早的動靜，我再看一次。 {#L028}
+- **On Loop:** **神谷澪**：這條時間線哪裡站不住，你指出來。 {#L027}
+- **Loop Prompt:** **相馬律**：這一段的時間排序，我再看一次。 {#L028}
 - **Default Challenge:** **相馬律**：這句，我想再確認一下。 {#L029}
 - **Default Wrong:** **神谷澪**：這對不上那一分鐘，換一個。 {#L030}
 - **Wrong Reply:** **相馬律**：這換不到二十二點五十八分那一刻，我再找別的。 {#L031}
 
 ##### Line: 死亡在三宅進後場後 {#summary_death_after_miyake}
 
-**神谷澪**：摘要把衝突排在三宅進後場之後，並以他的動線作主錨。 {#L032}
+**神谷澪**：就算先撇開那兩個小謊，摘要還是把衝突排在三宅進後場之後，並以他的動線作主錨。 {#L032}
 
-**神谷澪**：要說三宅進場前就有動靜，必須有更硬的時間紀錄。 {#L033}
+**神谷澪**：想動搖這個時間錨，必須拿出更硬的時間紀錄。 {#L033}
 
 - **Contradiction:** evidence:victim_phone_notification
-- **Challenge:** **相馬律**：三宅進場前，後場就有過動靜。看死者手機最後點開的那則停在幾分。 {#L034}
-- **On Correct:** **相馬律**：看這裡！手機最後一次操作，還在三宅進場之前，連掛鐘都早早被撞停了。主時間線不能只靠他的動線。 {#L035}
+- **Challenge:** **相馬律**：三宅進場前，後場就有過動靜。我有比記憶更硬的時間紀錄。 {#L034}
+- **On Correct:** **相馬律**：看這裡！死者手機通知最後點開在二十二點五十八分，還在三宅進場之前，連掛鐘都早早被撞停了。主時間線不能只靠他的動線。 {#L035}
 - **On Wrong Evidence:** **神谷澪**：這釘不住那一分鐘。換一份紀錄，要一筆不靠人記憶的時間。 {#L036}
 
 ### Question: 更早進場的人 {#q_p3}
@@ -172,7 +172,7 @@
 
 - **Contradiction:** evidence:doorlock_summary_timetable
 - **Challenge:** **相馬律**：本機順序固定；請只核對摘要主時間線與它的來源。 {#L055}
-- **On Correct:** **神谷澪**：三條矛盾加上本機順序，足以核准限定片段；範圍外不給。 {#L056}
+- **On Correct:** **神谷澪**：這份門鎖摘要合併時間表上的來源確實未明；加上三條矛盾與本機順序，足以核准限定片段——範圍外不給。 {#L056}
   - **Reveals:** [grant_authorization:narrow_lock_export, evidence:approved_clip]
 - **On Wrong Evidence:** **神谷澪**：這份對不上那行秒數的來路。我要的，是把門鎖那一行排進主時間線的表。 {#L057}
 
@@ -220,14 +220,14 @@
 - **Contradiction:** evidence:approved_clip
 - **Challenge:** **相馬律**：把本機順序和摘要的時間排在一起看。 {#L067}
 - **On Correct:** **相馬律**[determined]：神谷主審，核准的紀錄在這裡。外包憑證早於三宅憑證，摘要是在其後才合併。二十三點零七分五十秒，是合併的時間，不是誰進門的時間。 {#L068}
-- **On Wrong Evidence:** **神谷澪**：本機順序沒被動過手腳，但單看這一份，看不出它跟摘要差在哪。把核准的片段和摘要並排，才看得出讀法哪裡錯。 {#L069}
+- **On Wrong Evidence:** **神谷澪**：這還說明不了，摘要裡二十三點零七分五十秒那一筆為什麼對不上三宅進門的時間。 {#L069}
 
 ## Phase: 空格填誰 {#p5}
 - **Kind:** inquiry
 - **Required:** true
 - **Status:** locked
 - **Unlock:** phase:p4 completed
-- **Background Prompt:** Final review hearing table with work order, credential card, memo, draft, and umbrella-sleeve comparison arranged as an evidence chain, no readable text.
+- **Background Prompt:** Final review hearing table with work order, credential card, memo, draft, and umbrella-sleeve comparison arranged as an evidence chain—an empty wet transparent plastic umbrella sleeve (completely empty, no umbrella inside, no handle or shaft) laid beside a printed specification comparison sheet—no readable text.
 - **BGM:** bgm_breakthrough_pursuit
 - **BGS:** bgs_review_board_room
 
@@ -268,7 +268,7 @@
 - **Contradiction:** evidence:kitami_external_access
 - **Challenge:** **相馬律**：那一格能填。那晚誰能用那組外包憑證，查得出來。 {#L079}
 - **On Correct:** **相馬律**：第 42 筆的外包憑證，那晚只有北見能用。增田備忘裡的 K，和第二杯咖啡的 K.，都是他。 {#L080}
-- **On Wrong Evidence:** **神谷澪**：這和工單、憑證、傘套都沾邊，但沒有把任何一個人放進那個空位。 {#L081}
+- **On Wrong Evidence:** **神谷澪**：不管這說明了什麼，它還是沒辦法把某一個具體的人，放進當晚那個空位。 {#L081}
 
 ### Question: 為何動手 {#q_p6}
 - **Status:** locked
@@ -291,8 +291,8 @@
 
 - **Contradiction:** evidence:kitami_abnormal_access_record
 - **Challenge:** **相馬律**：他有理由。增田那時在查的，就是這件事。 {#L100}
-- **On Correct:** **相馬律**：增田的檢舉草稿把北見寫成盜賣嫌疑人。草稿一送出，他就完了。 {#L101}
-- **On Wrong Evidence:** **神谷澪**：草稿本身沒離開過草稿匣。我要看的是增田到底要檢舉什麼。 {#L102}
+- **On Correct:** **相馬律**：這份異常存取與匯出紀錄正是增田在查的內容；他在檢舉草稿裡把這批紀錄寫成盜賣嫌疑，草稿一送出，北見就完了。 {#L101}
+- **On Wrong Evidence:** **神谷澪**：這還是看不出增田當時在查什麼，也構不成北見必須動手的具體動機。 {#L102}
 
 ## Evidence Manifest
 
@@ -304,16 +304,16 @@
 
 #### On Collect
 
-**相馬律**：核准片段裡，本機順序和摘要擺在一起，前後卻對不上。 {#L082}
+**相馬律**：核准片段已經簽發了，內容嚴格限定在申請的六個欄位。 {#L082}
 
-**相馬律**：二十三點零七分五十秒，是摘要排上的時間；不是三宅進門那一刻。 {#L083}
+**相馬律**：本機順序和摘要時間兩欄都列在裡面，可以開始對照。 {#L083}
 
-**早坂茜**：這段的來路對得上，可以拿上桌。 {#L084}
+**早坂茜**：授權範圍與來路都對得上，這份可以正式上桌。 {#L084}
 
 ## Outro
 
 [場景：KAGAMI 證據摘要審查會，白日；正式裁定後，長桌上的材料仍按證據鏈排列。]
-- **Background Prompt:** Final review hearing table with work order, credential card, memo, draft, and umbrella-sleeve comparison arranged as an evidence chain, no readable text.
+- **Background Prompt:** Final review hearing table with work order, credential card, memo, draft, and umbrella-sleeve comparison arranged as an evidence chain—an empty wet transparent plastic umbrella sleeve (completely empty, no umbrella inside, no handle or shaft) laid beside a printed specification comparison sheet—no readable text.
 - **Background Asset ID:** background.chapter_1.interrogation_scene_10.p5
 - **BGM:** bgm_review_board_victory
 - **BGS:** bgs_review_board_room
