@@ -13,6 +13,12 @@ lines:
     ja: 座って。
     voice:
       clip: ch1_hayasaka_akane_0112
+  - id: L002
+    speaker: 相馬律
+    zh: 我還站得住。
+    ja: まだ立ってられる。
+    voice:
+      clip: ch1_soma_ritsu_0209
   - id: L032
     speaker: 早坂茜
     zh: 這輪要把手上的紀錄整理出不同來源的獨立矛盾，才能申請有限門鎖調取、讓審查會只開出那段時間的核准片段。
@@ -25,12 +31,6 @@ lines:
     ja: 申請が通らなければ審査会は抜粋を出さない。三宅さんの23:07:50は拭えないまま。
     voice:
       clip: ch1_hayasaka_akane_0211
-  - id: L002
-    speaker: 相馬律
-    zh: 我還站得住。
-    ja: まだ立ってられる。
-    voice:
-      clip: ch1_soma_ritsu_0209
   - id: L003
     speaker: 早坂茜
     zh: 你剛才把外包憑證直接叫成兇手。
