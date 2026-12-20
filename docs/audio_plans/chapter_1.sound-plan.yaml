@@ -339,7 +339,7 @@ entries:
         }
       - {
           file: docs/stories_plan/chapter_1/analysis_scene_8_5.md,
-          line: 91,
+          line: 93,
           note: 雨鐘後場固定區，紀錄桌與維護面板的 BGM 邊界
         }
       - {
@@ -382,11 +382,6 @@ entries:
           file: docs/stories_plan/chapter_1/investigation_scene_1.md,
           line: 7,
           note: 相馬事務所外，清晨，細雨
-        }
-      - {
-          file: docs/stories_plan/chapter_1/investigation_scene_1.md,
-          line: 12,
-          note: 清晨的雨打在窗上，細而均勻
         }
   - id: bgs_law_office_quiet
     channel: bgs
@@ -456,8 +451,8 @@ entries:
         }
       - {
           file: docs/stories_plan/chapter_1/investigation_scene_3.md,
-          line: 72,
-          note: 雨夜前場的咖啡渣味、洗杯機排氣與後巷雨氣
+          line: 76,
+          note: 雨夜前場的咖啡渣味、咖啡機排氣與後巷雨氣
         }
   - id: bgs_cafe_backroom_corridor
     channel: bgs
@@ -484,8 +479,8 @@ entries:
         }
       - {
           file: docs/stories_plan/chapter_1/investigation_scene_3.md,
-          line: 287,
-          note: 腳步聲在窄牆間彈回，日光燈管嗡嗡作響，盡頭一盞閃了一下
+          line: 300,
+          note: 雨鐘後場 L 型走廊，狹窄，紙箱與清潔用品堆疊
         }
   - id: bgs_cafe_backroom_office
     channel: bgs
@@ -531,7 +526,7 @@ entries:
         }
       - {
           file: docs/stories_plan/chapter_1/interrogation_scene_4.md,
-          line: 56,
+          line: 64,
           note: 警署詢問室深夜，雨聲透過窗縫滲進來
         }
   - id: bgs_review_board_room
@@ -583,7 +578,7 @@ entries:
         }
       - {
           file: docs/stories_plan/chapter_1/scene_p0.md,
-          line: 47,
+          line: 49,
           note: 吉祥寺商店街騎樓下，傍晚，雨勢轉小
         }
       - {
@@ -613,7 +608,7 @@ entries:
     evidence:
       - {
           file: docs/stories_plan/chapter_1/scene_p0.md,
-          line: 69,
+          line: 71,
           note: 法律扶助協會外電子看板，傍晚轉夜，雨
         }
   - id: bgs_stationery_copy_shop
@@ -826,17 +821,17 @@ entries:
     evidence:
       - {
           file: docs/stories_plan/chapter_1/investigation_scene_3.md,
-          line: 72,
-          note: 洗杯機偶爾排一口氣
-        }
-      - {
-          file: docs/stories_plan/chapter_1/investigation_scene_7.md,
-          line: 274,
-          note: 那台咖啡機排氣的時候也常那樣
+          line: 76,
+          note: 咖啡機偶爾排一口氣
         }
       - {
           file: docs/stories_plan/chapter_1/investigation_scene_7.md,
           line: 276,
+          note: 那台咖啡機排氣的時候也常那樣
+        }
+      - {
+          file: docs/stories_plan/chapter_1/investigation_scene_7.md,
+          line: 278,
           note: 悶響被蓋過去了
         }
   - id: sfx_usb_insert_chime
@@ -1245,28 +1240,21 @@ rejected:
     }
   - {
       file: docs/stories_plan/chapter_1/investigation_scene_3.md,
-      line: 72,
+      line: 76,
       sound: 收銀抽屜硬幣盤輕響,
       reason: incidental prop handling,
       covered by cafe BGS texture
     }
   - {
-      file: docs/stories_plan/chapter_1/investigation_scene_3.md,
-      line: 287,
-      sound: 腳步聲在窄牆間彈回,
-      reason: incidental movement,
-      covered by backroom corridor BGS
-    }
-  - {
       file: docs/stories_plan/chapter_1/investigation_scene_7.md,
-      line: 141,
+      line: 147,
       sound: 感應燈延遲亮起,
       reason: incidental environmental transition,
       not an emphasized action
     }
   - {
       file: docs/stories_plan/chapter_1/investigation_scene_7.md,
-      line: 139,
+      line: 145,
       sound: 舊掛鐘撞停,
       reason: clock is already stopped; no in-scene audible event to generate
     }
@@ -1285,7 +1273,7 @@ rejected:
     }
   - {
       file: docs/stories_plan/chapter_1/scene_5.md,
-      line: 10,
+      line: 5,
       sound: 紙張翻動聲音,
       reason: texture covered by review-board BGS,
       not an emphasized action

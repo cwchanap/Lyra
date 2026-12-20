@@ -2877,7 +2877,7 @@ describe("compile (tracked production corpus compatibility)", () => {
         (line: { id: string }) => line.id === "summary_death_after_miyake",
       );
     expect(p1CorrectLine.onCorrect[0].text).toBe(
-      "看這裡！手機最後一次操作，還在三宅進場之前，連掛鐘都早早被撞停了。主時間線不能只靠他的動線。",
+      "看這裡！死者手機通知最後點開在二十二點五十八分，還在三宅進場之前，連掛鐘都早早被撞停了。主時間線不能只靠他的動線。",
     );
     expect(gate).toMatchObject({
       id: "gate",
