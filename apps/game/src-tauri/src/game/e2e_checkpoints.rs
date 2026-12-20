@@ -823,7 +823,7 @@ mod tests {
             Some(DialogueIdentity {
                 kind: DialogueKind::Line,
                 speaker: Some("相馬律".into()),
-                text: "事務所的印表機又沒碳粉了。意見書只好來這裡印。".into(),
+                text: "合作的早坂律師早上那件小案剛收到程序駁回通知，事務所印表機偏偏又沒碳粉，只好跑來這裡印——她六點要來拿。".into(),
                 portrait_character_id: Some("soma_ritsu".into()),
                 portrait_expression: Some("standard".into()),
                 portrait_asset_id: Some("portrait.soma_ritsu.standard".into()),
@@ -936,7 +936,7 @@ mod tests {
                 "dialogue": {
                     "kind": "line",
                     "speaker": "相馬律",
-                    "text": "事務所的印表機又沒碳粉了。意見書只好來這裡印。",
+                    "text": "合作的早坂律師早上那件小案剛收到程序駁回通知，事務所印表機偏偏又沒碳粉，只好跑來這裡印——她六點要來拿。",
                     "portraitCharacterId": "soma_ritsu",
                     "portraitExpression": "standard",
                     "portraitAssetId": "portrait.soma_ritsu.standard"
