@@ -124,7 +124,7 @@ say aloud.
 2. **It never touches a sealed reveal.** Inner voice is player-visible text.
    The chapter's forbidden list and Story Plan V2.2's reveal boundaries apply to it in
    full. A thought may show _that_ something hurts. It may not say _why_
-   before the ladder allows it.
+   before the canon allows it.
 
 **How much.** Key moments only: a new fact landing, a choice, a hard term,
 something he cannot say to the person in front of him. As a guide, a

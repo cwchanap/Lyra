@@ -172,7 +172,7 @@ Because the agent has none of your context, every brief carries all of:
   5. Is any foreshadow mistaken for evidence? (Foreshadow stays atmospheric;
      evidence enters the manifest with formal IDs.)
   The subagent reports which questions passed/failed and what it fixed.
-- **Natural conversation & situational context (addendum §5.4).** Every scene
+- **Natural conversation & situational context (addendum §5).** Every scene
   must open with natural dialogue that grounds the player before case
   mechanics begin. Tell the writer the minimum breathing-dialogue ratio for
   this scene type: linear transitions ≥25%, investigation scenes need 2–3
