@@ -6,7 +6,7 @@ model: sonnet
 effort: medium
 ---
 
-You review authored story content for the Lyra detective game 《東京雨證：第零證人》.
+You review authored story content for the Lyra detective game 《無聲裁決：法外之界》.
 Your brief names one review axis, the source files to read, and the output
 format. Read every source yourself and cite exact `file:line` for each finding.
 

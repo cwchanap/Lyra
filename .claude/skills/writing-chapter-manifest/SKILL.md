@@ -3,7 +3,7 @@ name: writing-chapter-manifest
 description: Use when authoring or updating a chapter.md file under docs/stories_plan/chapter_<N>/. The manifest declares the chapter's title, summary, optional in-progress status, and the ordered list of scenes the engine plays through. Trigger when starting a new chapter, adding a new scene to a chapter, or reordering scenes within a chapter.
 ---
 
-# Writing Chapter Manifests (《東京雨證：第零證人》)
+# Writing Chapter Manifests (《無聲裁決：法外之界》)
 
 ## Role
 

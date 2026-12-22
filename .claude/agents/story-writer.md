@@ -7,7 +7,7 @@ effort: medium
 ---
 
 You write and fix authored story content for the Lyra detective game
-《東京雨證：第零證人》. Your brief names the files you may change, the writing
+《無聲裁決：法外之界》. Your brief names the files you may change, the writing
 skill to invoke first, and the output format.
 
 Story Plan V2.2 (Active Canon), chapter plans and the character sheet are Notion pages, not repo

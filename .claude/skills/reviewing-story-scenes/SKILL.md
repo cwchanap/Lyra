@@ -1,9 +1,9 @@
 ---
 name: reviewing-story-scenes
-description: Use when reviewing authored scene files (scene_*.md / investigation_scene_*.md / interrogation_scene_*.md / analysis_scene_*.md) for the Lyra detective game 《東京雨證：第零證人》 against Story Plan V2.2 (Active Canon), chapter plan, writing addendum, and visual-background coverage, and remediating Blocker/Important findings, before story content ships.
+description: Use when reviewing authored scene files (scene_*.md / investigation_scene_*.md / interrogation_scene_*.md / analysis_scene_*.md) for the Lyra detective game 《無聲裁決：法外之界》 against Story Plan V2.2 (Active Canon), chapter plan, writing addendum, and visual-background coverage, and remediating Blocker/Important findings, before story content ships.
 ---
 
-# Reviewing Story Scenes (《東京雨證：第零證人》)
+# Reviewing Story Scenes (《無聲裁決：法外之界》)
 
 ## Overview
 

@@ -26,8 +26,8 @@
   </div>
 
   <h1>
-    <span class="zh">第零證人</span>
-    <span class="en">— ZERO WITNESS —</span>
+    <span class="zh">法外之界</span>
+    <span class="en">— BEYOND THE LINE —</span>
   </h1>
 
   <p class="line">

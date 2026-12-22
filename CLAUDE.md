@@ -636,7 +636,7 @@ attributes like `onsubmit={...}` rather than legacy `on:submit` /
 
 ## Project domain
 
-This repo is a detective/mystery game (《東京雨證：第零證人》, Traditional
+This repo is a detective/mystery game (《無聲裁決：法外之界》, Traditional
 Chinese). Narrative content has two kinds — keep them straight:
 
 - **Planning/design** is reference for writers, not playable input. The

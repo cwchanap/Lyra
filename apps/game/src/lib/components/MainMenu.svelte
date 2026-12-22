@@ -266,8 +266,8 @@
     <div class="slash top"></div>
     <div class="slash bottom"></div>
     <div class="slash diag"></div>
-    <div class="glyph-zero shadow">零</div>
-    <div class="glyph-zero">零</div>
+    <div class="glyph-title shadow">裁</div>
+    <div class="glyph-title">裁</div>
     <div class="glyph-ame">雨</div>
     <div class="grain"></div>
     <div class="scan"></div>
@@ -280,7 +280,7 @@
           ><span class="diamond"
           ></span>EP.&nbsp;ZERO&nbsp;·&nbsp;CASE&nbsp;OPEN</span
         >
-        <span class="kana-strip">トウキョウ・アメ・ショウ</span>
+        <span class="kana-strip">サイレント・ヴァーディクト</span>
       </div>
       <div class="titlebar-right">
         <span><span class="dot"></span>KAGAMI 連線中</span>
@@ -460,9 +460,8 @@
       </div>
 
       <div class="title-block">
-        <div class="row-jp">トウキョウ・レイン・テスティモニー</div>
-        <div class="row-zh">東京雨證<br /><em>第零</em>證人</div>
-        <div class="row-en">— Tokyo Rain Testimony</div>
+        <div class="row-en">Silent Verdict: Beyond the Line</div>
+        <div class="row-zh">無聲裁決<br /><em>法外</em>之界</div>
       </div>
     </section>
 
@@ -810,7 +809,7 @@
     opacity: 0.55;
   }
 
-  .glyph-zero {
+  .glyph-title {
     position: absolute;
     z-index: 6;
     left: -6vw;
@@ -825,7 +824,7 @@
     opacity: 0.85;
     animation: lyra-zero-pop 1.1s cubic-bezier(0.2, 0.9, 0.2, 1) 0.1s both;
   }
-  .glyph-zero.shadow {
+  .glyph-title.shadow {
     color: var(--bg-blood);
     -webkit-text-stroke: 0;
     z-index: 5;
@@ -1019,18 +1018,10 @@
 
   .title-block {
     position: absolute;
-    right: -8%;
+    right: 0;
     top: 0;
     text-align: right;
     animation: lyra-hero-in 1.2s cubic-bezier(0.2, 0.9, 0.2, 1) 0.65s both;
-  }
-  .title-block .row-jp {
-    font-family: var(--serif-jp);
-    font-weight: 500;
-    font-size: 12px;
-    letter-spacing: 0.48em;
-    color: var(--crimson);
-    margin-bottom: 8px;
   }
   .title-block .row-zh {
     font-family: var(--display-jp);
@@ -1049,9 +1040,9 @@
     font-style: italic;
     font-weight: 500;
     font-size: 14px;
-    letter-spacing: 0.36em;
+    letter-spacing: 0.16em;
     color: var(--bone-dim);
-    margin-top: 12px;
+    margin-bottom: 8px;
     text-transform: uppercase;
   }
 
@@ -1393,7 +1384,7 @@
       right: 4%;
       top: 12px;
     }
-    .glyph-zero {
+    .glyph-title {
       top: 24vh;
       font-size: 60vw;
     }
