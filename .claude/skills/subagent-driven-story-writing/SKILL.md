@@ -1,9 +1,9 @@
 ---
 name: subagent-driven-story-writing
-description: Use when an orchestrating agent is asked to author one or more chapter beats/scenes for the Lyra detective game 《東京雨證：第零證人》 — e.g. "work on beat N", "write the next scenes", "use a subagent per beat/scene with the proper writing skill". Trigger when turning a construction plan (施工圖/詳細計劃) into playable scene files under stories_plan, not when editing a single file yourself.
+description: Use when an orchestrating agent is asked to author one or more chapter beats/scenes for the Lyra detective game 《無聲裁決：法外之界》 — e.g. "work on beat N", "write the next scenes", "use a subagent per beat/scene with the proper writing skill". Trigger when turning a construction plan (施工圖/詳細計劃) into playable scene files under stories_plan, not when editing a single file yourself.
 ---
 
-# Subagent-Driven Story Writing (《東京雨證：第零證人》)
+# Subagent-Driven Story Writing (《無聲裁決：法外之界》)
 
 ## Overview
 

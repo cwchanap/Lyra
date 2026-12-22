@@ -1,9 +1,9 @@
 ---
 name: writing-detective-game-dialogue
-description: Use when writing or expanding chapter scripts for the Lyra detective game project 《東京雨證：第零證人》 under docs/stories_plan/. Output must be Traditional Chinese game-style dialogue with scene tags, bracketed stage directions, per-line bold character labels, and short (≤100 Chinese char) dialogue lines — not prose. Trigger when given a chapter detail plan (詳細計劃) and asked to produce a playable script (劇本), or to extend an existing 劇本.
+description: Use when writing or expanding chapter scripts for the Lyra detective game project 《無聲裁決：法外之界》 under docs/stories_plan/. Output must be Traditional Chinese game-style dialogue with scene tags, bracketed stage directions, per-line bold character labels, and short (≤100 Chinese char) dialogue lines — not prose. Trigger when given a chapter detail plan (詳細計劃) and asked to produce a playable script (劇本), or to extend an existing 劇本.
 ---
 
-# Writing Detective Game Dialogue (《東京雨證：第零證人》)
+# Writing Detective Game Dialogue (《無聲裁決：法外之界》)
 
 ## Role
 
