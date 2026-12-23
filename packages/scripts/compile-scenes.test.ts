@@ -2602,7 +2602,7 @@ describe("compile (tracked production corpus compatibility)", () => {
     }
   });
 
-  it("keeps the three reply-packet targets adjacent inside the visible packet", () => {
+  it("keeps the three reply-packet targets separate on the service counter", () => {
     const investigation = JSON.parse(
       readFileSync(
         resolve(liveOutRoot, "chapter_1/investigation_scene_9.json"),
@@ -2621,14 +2621,19 @@ describe("compile (tracked production corpus compatibility)", () => {
         desk.hotspots.find((entry: { id: string }) => entry.id === id).layout,
     );
     expect(boxes.map(({ x }: { x: number }) => x)).toEqual([
-      0.62, 0.648, 0.675,
+      0.62, 0.475, 0.715,
     ]);
     expect(boxes.map(({ w }: { w: number }) => w)).toEqual([
-      0.028, 0.027, 0.028,
+      0.08, 0.075, 0.075,
     ]);
-    expect(boxes[0].x + boxes[0].w).toBeCloseTo(boxes[1].x);
-    expect(boxes[1].x + boxes[1].w).toBeCloseTo(boxes[2].x);
-    expect(boxes[2].x + boxes[2].w).toBeCloseTo(0.703);
+    // Each target is at least 44px in the 800x450 scene and none overlap.
+    const byX = [...boxes].sort((left, right) => left.x - right.x);
+    for (const { w, h } of byX) {
+      expect(w * 800).toBeGreaterThanOrEqual(44);
+      expect(h * 450).toBeGreaterThanOrEqual(44);
+    }
+    expect(byX[0].x + byX[0].w).toBeLessThan(byX[1].x);
+    expect(byX[1].x + byX[1].w).toBeLessThan(byX[2].x);
   });
 
   it("compiles the canonical HPA-265 Analysis scene with only the requested outputs", () => {

@@ -159,8 +159,8 @@ lines:
       clip: ch1_soma_ritsu_0324
   - id: L028
     speaker: 早坂茜
-    zh: 那就由你當面跟她母親說。
-    ja: そのときは、相馬がお母さんに直接伝えて。
+    zh: 那就由你當面跟他母親說。
+    ja: そのときは、相馬が彼のお母さんに直接伝えて。
     voice:
       clip: ch1_hayasaka_akane_0191
   - id: L029
@@ -193,3 +193,9 @@ lines:
     ja: 正式なサマリーだ。ちゃんとしまっておこう。この事件の入口だから。
     voice:
       clip: ch1_soma_ritsu_0042
+  - id: L032
+    speaker: 早坂茜
+    zh: 最下面還有一行外包維護的排程備註，憑證沒核過。摘要沒拿它算。
+    ja: 一番下にもう一行、外注メンテナンスの予定メモがある。認証は未確認で、サマリーは判断に入れてない。
+    voice:
+      clip: ch1_hayasaka_akane_0214

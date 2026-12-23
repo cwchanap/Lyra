@@ -1,4 +1,4 @@
-# Scene 8: 本機順序與第三者進入
+# Scene 8: 雨鐘後場 — 維護面板
 
 - **Summary:** 店長拿出當夜拍下的維護頁後，鑑識正式固定門鎖事件的先後；相馬因此確認有人用外包憑證先於三宅打開後門，卻還不知道那個人是誰。
 
@@ -219,7 +219,7 @@
 
 **黑瀨徹**：電信方的回覆也到了。三宅那通電話，手機履歷和通信紀錄都對上。 {#L056}
 
-**早坂茜**：原本的待確認項留著。這張是正式核實後的新紀錄。 {#L057}
+**早坂茜**：之前記的那筆先別刪。這張才是電信方核實過的。 {#L057}
 
 ### Character: 黑瀨徹 {#kurose}
 - **Role:** 現場刑警
@@ -276,7 +276,7 @@
 ### evidence:miyake_mother_call_confirmation {#miyake_mother_call_confirmation}
 - **Name:** 三宅母親通話核實回覆
 - **Description:** 電信方正式回覆，核實三宅在二十二點五十六分前後撥給母親的私人電話。
-- **Details:** 電信方回覆已將手機履歷與通信紀錄核對完成，確認三宅在員工休息區所述通話確實存在；原本的待確認項保留不改，本紀錄作為正式核實後的後繼證物。
+- **Details:** 電信方回覆已將手機履歷與通信紀錄核對完成，確認三宅說的那通電話確實存在。先前只有他口述、待確認的那一筆，現在有電信方的回覆可以對照。
 - **Source Sublocation:** fixed_panel
 - **Image Prompt:** Formal telecom provider call verification response sheet paired with a mobile call-history summary, all names and numbers unreadable, isolated evidence icon.
 - **Source Kind:** digital
@@ -290,7 +290,7 @@
 
 #### On Collect
 
-**相馬律**：舊的待確認項不改，正式核實另留一筆。 {#L068}
+**相馬律**：三宅那通電話，這下不用只聽他自己說了。 {#L068}
 
 **黑瀨徹**：對。誰確認、什麼時候確認，都在這張。 {#L069}
 

@@ -52,6 +52,8 @@
 
 **店長高瀨**[tired]：出了這種事，哪還有人敢喝咖啡。 {#L014}
 
+**店長高瀨**[tired]：那晚二十三點二十分，是我發現增田先生的。 {#L113}
+
 [一陣沉默。高瀨看著他們，又看了一眼店裡。然後她伸手到門邊，把鎖轉開。]
 
 [門推開一半，她停下來，像是要說什麼又猶豫了一下。]
@@ -343,7 +345,7 @@
 
 [他繼續往下看。]
 
-**相馬律**：收銀關帳，小額差額確認中，清潔回收，蛋糕盒紙杯箱整理。 {#L077}
+**相馬律**：收銀關帳，二十二點五十六，旁邊寫著小額差額確認中。下面是清潔回收、蛋糕盒紙杯箱整理。 {#L077}
 
 [最後兩行沒有勾。]
 
@@ -453,7 +455,7 @@
 
 ### evidence:closing_routine {#closing_routine}
 - **Name:** 閉店維護例行紀錄
-- **Description:** 後場告示板上的閉店維護流程：22:50 閉店開始、22:52 維護模式開啟，部分項目未完成。
+- **Description:** 後場告示板上的閉店維護流程：22:50 閉店開始、22:52 維護模式開啟、22:56 收銀關帳（差額確認中），部分項目未完成。
 - **Details:** 維護紀錄冊未蓋章、維護模式未關，流程未走完即中斷。
 - **Source Sublocation:** corridor
 - **Image Prompt:** Cafe closing-routine notice board checklist with several unreadable tick marks and two blank lines, isolated evidence icon.
