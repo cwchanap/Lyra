@@ -322,10 +322,16 @@ async function stopAtNextLeg(
  * Authored cross-examination routes: the correct contradicting evidence for
  * every required question on the normal Chapter 1 and 2 routes (content coupling
  * points, like the anchors tables; wrapper IDs stay in anchors.mapGates).
+ * `lineId` names the line to challenge when the testimony opens on another one.
  */
 const interrogationChallenges: Record<
   string,
-  Array<{ phaseId: string; questionId: string; evidenceId: string }>
+  Array<{
+    phaseId: string;
+    questionId: string;
+    evidenceId: string;
+    lineId?: string;
+  }>
 > = {
   interrogation_scene_4: [
     {
@@ -373,8 +379,18 @@ const interrogationChallenges: Record<
       questionId: "q_request_clip",
       evidenceId: "doorlock_summary_timetable",
     },
-    { phaseId: "p4", questionId: "q_p4", evidenceId: "approved_clip" },
-    { phaseId: "p5", questionId: "q_p5", evidenceId: "kitami_external_access" },
+    {
+      phaseId: "p4",
+      questionId: "q_p4",
+      evidenceId: "approved_clip",
+      lineId: "summary_doorlock_authentic",
+    },
+    {
+      phaseId: "p5",
+      questionId: "q_p5",
+      evidenceId: "kitami_external_access",
+      lineId: "summary_cannot_prove_kitami",
+    },
     {
       phaseId: "p5",
       questionId: "q_p6",
@@ -2319,6 +2335,16 @@ async function presentChallengeEvidence(
   await clickRecordTile(evidence.name);
 }
 
+/** The authored line to challenge in the testimony on stage, if it names one. */
+function onStageTargetLineId(state: GameStateView): string | undefined {
+  if (state.scene.kind !== "interrogation") return undefined;
+  const questionId = state.scene.visiblePhases.find((phase) => phase.crossExam)
+    ?.crossExam?.questionId;
+  return interrogationChallenges[state.scene.id]?.find(
+    (entry) => entry.questionId === questionId,
+  )?.lineId;
+}
+
 /** One interrogation interaction: challenge, present, or complete. */
 async function interrogationStep(state: GameStateView): Promise<void> {
   const { scene, mode } = state;
@@ -3354,7 +3380,20 @@ async function drainOrganicRoute(
             }
           }
           if (state.mode.crossExamLineId !== null) {
-            // Unbroken testimony is on stage: the inline 反駁 control is the
+            const lineId = state.mode.crossExamLineId;
+            const targetLineId = onStageTargetLineId(state);
+            if (targetLineId !== undefined && targetLineId !== lineId) {
+              // Evidence cannot break this line: advance to the next one.
+              await advanceDialogueUntil(async () => {
+                const next = await getPackagedGameState();
+                return (
+                  next.mode.type !== "dialogue" ||
+                  next.mode.crossExamLineId !== lineId
+                );
+              });
+              break;
+            }
+            // The line to challenge is on stage: the inline 反駁 control is the
             // only way forward; plain advancing would loop the testimony.
             await waitForButton("反駁", 90000);
             await clickButton("反駁");

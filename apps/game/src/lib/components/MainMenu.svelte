@@ -474,7 +474,7 @@
         </svg>
 
         <div class="hero-caption" class:recap-shown={continueSummary !== null}>
-          「門沒有說謊。<br />是人，把它說成了另一個故事。」
+          「那扇門，<br />究竟記下了什麼？」
         </div>
       </div>
 

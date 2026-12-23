@@ -874,6 +874,13 @@
     outline: none;
   }
 
+  /* Leaves room for a whole first row of records. */
+  @media (max-height: 780px) {
+    .record-detail {
+      height: 96px;
+    }
+  }
+
   @media (max-height: 650px) {
     .interrogation-evidence-tray {
       padding: 14px;
@@ -919,7 +926,6 @@
     .record-detail {
       max-height: 112px;
       min-height: 64px;
-      height: 96px;
     }
   }
 
