@@ -601,6 +601,52 @@ describe("MainMenu", () => {
     expect(document.activeElement).toBe(continueButton);
   });
 
+  it("lets a focused recap scroll with the arrow keys, then hands them back to the cards", () => {
+    stubWeatherCanvasContext();
+    const discovery = titleDiscovery();
+    discovery.browser.slots[0] = {
+      reference: { type: "auto", slot: 1 },
+      modifiedAt: "2026-07-27T12:34:00Z",
+      status: validStatus(),
+    };
+    discovery.continueCandidate = { type: "auto", slot: 1 };
+    render(MainMenu, {
+      onNewGame: vi.fn(),
+      onContinue: vi.fn(),
+      onLoad: vi.fn(),
+      discovery,
+    });
+
+    const recap = screen.getByRole("region", { name: "繼續遊戲摘要" });
+    expect(recap).toHaveAttribute("tabindex", "0");
+    Object.defineProperty(recap, "clientHeight", { value: 100 });
+    Object.defineProperty(recap, "scrollHeight", { value: 300 });
+    const press = (key: string) => {
+      recap.focus();
+      const event = new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+      });
+      recap.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    // Text left in that direction: the browser scrolls and focus stays put.
+    recap.scrollTop = 100;
+    expect(press("ArrowDown")).toBe(false);
+    expect(press("ArrowUp")).toBe(false);
+    expect(recap).toHaveFocus();
+
+    // Nothing left: focus moves to the card on that side of the recap.
+    recap.scrollTop = 200;
+    expect(press("ArrowDown")).toBe(true);
+    expect(screen.getByRole("button", { name: "載入遊戲" })).toHaveFocus();
+    recap.scrollTop = 0;
+    expect(press("ArrowUp")).toBe(true);
+    expect(screen.getByRole("button", { name: "繼續遊戲" })).toHaveFocus();
+  });
+
   it("cancels the 1.5s auto-focus timer when the menu becomes inert and returns within 1.5s", async () => {
     vi.useFakeTimers();
     stubWeatherCanvasContext();

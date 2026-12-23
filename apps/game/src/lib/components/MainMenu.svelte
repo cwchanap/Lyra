@@ -216,6 +216,22 @@
         return;
       }
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        const down = e.key === "ArrowDown";
+        const recap =
+          target instanceof HTMLElement
+            ? target.closest<HTMLElement>(".continue-recap")
+            : null;
+        // A focused recap scrolls while it has more to show in that direction.
+        // Past its end the arrows rejoin the cards, since they are the only
+        // way out of it when native button Tab traversal is off (macOS).
+        if (
+          recap &&
+          (down
+            ? recap.scrollTop + recap.clientHeight < recap.scrollHeight - 1
+            : recap.scrollTop > 0)
+        ) {
+          return;
+        }
         e.preventDefault();
         cancelAutoFocus();
         const currentCards = cards();
@@ -223,8 +239,13 @@
           document.activeElement instanceof HTMLButtonElement
             ? currentCards.indexOf(document.activeElement)
             : -1;
+        if (recap) {
+          // The recap sits between the first card (Continue) and the second.
+          focusCard(down ? 1 : 0);
+          return;
+        }
         const baseIndex = activeIndex >= 0 ? activeIndex : focusIndex;
-        focusCard(baseIndex + (e.key === "ArrowDown" ? 1 : -1));
+        focusCard(baseIndex + (down ? 1 : -1));
       }
     };
     window.addEventListener("keydown", onKey);
@@ -482,7 +503,13 @@
         </button>
 
         {#if continueSlot && continueMetadata && continueSummary}
-          <section class="continue-recap" aria-label="繼續遊戲摘要">
+          <!-- A long recap scrolls, so it needs its own keyboard focus stop. -->
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+          <section
+            class="continue-recap"
+            aria-label="繼續遊戲摘要"
+            tabindex="0"
+          >
             <SaveRecapDetails
               slotType={continueSlot.reference.type}
               savedAt={continueMetadata.savedAt}
@@ -1076,6 +1103,10 @@
     border-left: 2px solid var(--crimson);
     background: rgb(8 11 14 / 88%);
     box-shadow: 0 14px 36px rgb(0 0 0 / 42%);
+  }
+  .continue-recap:focus-visible {
+    outline: 2px solid var(--crimson);
+    outline-offset: 2px;
   }
 
   .card {
