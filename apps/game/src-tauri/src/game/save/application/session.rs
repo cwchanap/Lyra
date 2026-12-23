@@ -72,6 +72,9 @@ pub(crate) struct SessionPersistence {
     pub(crate) flush_baseline_revision: u64,
     pub(crate) written_revision: Option<u64>,
     pub(crate) autosave_target: Option<SaveSlotRef>,
+    /// `(chapter_id, scene_id)` of the last autosave screenshot requested in
+    /// this session.
+    pub(crate) screenshot_scene: Option<(String, String)>,
     pub(crate) exit_flush_requested: bool,
 }
 
@@ -86,6 +89,7 @@ impl SessionPersistence {
             flush_baseline_revision: installed_revision,
             written_revision: None,
             autosave_target,
+            screenshot_scene: None,
             exit_flush_requested: false,
         }
     }
