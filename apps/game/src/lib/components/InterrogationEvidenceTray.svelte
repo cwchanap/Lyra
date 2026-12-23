@@ -77,15 +77,14 @@
   let hoveredRecordKey = $state<PresentableRecordKey | null>(null);
   let focusedRecordKey = $state<PresentableRecordKey | null>(null);
   let inspectedRecordKey = $state<PresentableRecordKey | null>(null);
-  let activeRecord = $derived.by(() => {
-    const activeRecordKey =
-      hoveredRecordKey ?? focusedRecordKey ?? inspectedRecordKey;
-    return (
-      visibleRecords.find(
-        (record) => presentableRecordKey(record) === activeRecordKey,
-      ) ?? null
-    );
-  });
+  let activeRecordKey = $derived(
+    hoveredRecordKey ?? focusedRecordKey ?? inspectedRecordKey,
+  );
+  let activeRecord = $derived(
+    visibleRecords.find(
+      (record) => presentableRecordKey(record) === activeRecordKey,
+    ) ?? null,
+  );
   let recordMetaText = $derived(
     /* v8 ignore next -- template concatenation artifact: only rendered inside {#if activeRecord} */
     activeRecord ? `${activeRecord.typeLabel} · ${activeRecord.sourceTag}` : "",
@@ -125,6 +124,12 @@
     return () => {
       cancelled = true;
     };
+  });
+
+  // Each record's detail opens at its title, not at the last one's scroll.
+  $effect(() => {
+    void activeRecordKey;
+    if (detailPanel) detailPanel.scrollTop = 0;
   });
 
   function showHoveredRecordDetail(record: PresentableRecord): void {

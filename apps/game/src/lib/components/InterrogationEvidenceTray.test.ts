@@ -8,6 +8,7 @@ import {
   waitFor,
 } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
+import { tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   closeTopmostEscapeClaim,
@@ -142,6 +143,30 @@ describe("InterrogationEvidenceTray", () => {
     evidenceTile.focus();
     expect(detail).toHaveTextContent("物證 / EVIDENCE");
     expect(detail).toHaveTextContent("店內收銀匯出");
+  });
+
+  it("opens each record's detail at the top and keeps the scroll within one record", async () => {
+    const { container } = render(InterrogationEvidenceTray, props());
+    const detail = container.querySelector<HTMLElement>(
+      "[data-interrogation-evidence-detail]",
+    )!;
+    const receipt = screen.getByRole("button", { name: /咖啡收據/ });
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "ESC" })).toHaveFocus(),
+    );
+    receipt.focus();
+    await waitFor(() => expect(detail).toHaveTextContent("咖啡收據"));
+    detail.scrollTop = 40;
+    detail.focus();
+    await tick();
+    receipt.focus();
+    await tick();
+    expect(detail.scrollTop).toBe(40);
+
+    screen.getByRole("button", { name: /目擊者/ }).focus();
+    await waitFor(() => expect(detail).toHaveTextContent("目擊者"));
+    expect(detail.scrollTop).toBe(0);
   });
 
   it("keeps the focused detail after the pointer leaves another tile", async () => {
