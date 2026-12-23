@@ -345,7 +345,13 @@
   .case-file-panel :global(button:focus-visible) {
     border-color: var(--crimson);
     background: var(--crimson-soft);
-    outline: none;
+  }
+
+  /* Its own ring, because the fill above is also the selected look. Inset, so
+     the scrolling columns cannot clip it. */
+  .case-file-panel :global(button:focus-visible) {
+    outline: 2px solid var(--cyan);
+    outline-offset: -2px;
   }
 
   .case-file-panel :global(button[role="tab"][aria-selected="true"]),
