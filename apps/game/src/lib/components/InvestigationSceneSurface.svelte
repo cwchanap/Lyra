@@ -175,6 +175,10 @@
   // Only active targets join the collision set: inert boxes cannot steal clicks.
   const MIN_TARGET_PX = { w: 72, h: 44 };
   const MIN_VIEWPORT_PX = { w: 800, h: 450 };
+  // A character box whose top is above this fraction of the plane may have no
+  // room for its name over it in a 600px-high window (about 48px of a 472px
+  // stage), so the name goes inside.
+  const NAME_INSIDE_BELOW_Y = 0.12;
 
   type CompactAxis = "x" | "y";
   type CompactClass = "compact" | "compact-x" | "compact-y";
@@ -714,6 +718,7 @@
         {#each placedCharacters as character (character.id)}
           <button
             class="character-target"
+            class:name-inside={character.layout.y < NAME_INSIDE_BELOW_Y}
             type="button"
             aria-label={`詢問：${character.name}`}
             aria-expanded={activeCharacterId === character.id}
@@ -1422,6 +1427,14 @@
     color: var(--bone);
     opacity: 1;
     transform: translateY(0);
+  }
+
+  /* The stage clips a name above a box this close to its top. z-index keeps
+     the name over the pending dot. */
+  .name-inside .character-name {
+    top: 8px;
+    bottom: auto;
+    z-index: 4;
   }
 
   button:disabled {

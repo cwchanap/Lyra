@@ -703,6 +703,37 @@ describe("InvestigationSceneSurface", () => {
     );
   });
 
+  it("moves the name inside a box too near the top of the stage", () => {
+    const [witness] = sublocation.characters;
+    render(InvestigationSceneSurface, {
+      sublocation: {
+        ...sublocation,
+        characters: [
+          {
+            ...witness,
+            id: "high",
+            name: "黑瀨徹",
+            layout: { kind: "baked", x: 0.472, y: 0.068, w: 0.195, h: 0.7 },
+          },
+          // The next-highest authored box keeps its name above.
+          { ...witness, layout: { ...witness.layout, y: 0.139 } },
+        ],
+      } satisfies SublocationView,
+      onInspect: vi.fn(),
+      onInterview: vi.fn(),
+    });
+
+    expect(screen.getByRole("button", { name: "詢問：黑瀨徹" })).toHaveClass(
+      "name-inside",
+    );
+    expect(
+      screen.getByRole("button", { name: "詢問：目擊者" }),
+    ).not.toHaveClass("name-inside");
+    const insideRule = cssRule(surfaceSource(), ".name-inside .character-name");
+    expect(insideRule).toContain("bottom: auto");
+    expect(insideRule).toContain("top: 8px");
+  });
+
   it("renders a scene-local HUD slot for investigation controls", () => {
     const source = surfaceSource();
     expect(source).toContain('class="scene-hud"');

@@ -185,7 +185,7 @@
 ### Hotspot: 金屬咖啡豆罐 {#bean_can}
 - **Description:** 鑑識標記旁照原位擺著一只同款的金屬咖啡豆罐，原物已裝袋送鑑識。
 - **Evidence Source:** visible
-- **Scene Source Prompt:** Stainless steel cafe bean can on the storage-room shelf as the visible source object, with wipe marks and dent visible.
+- **Scene Source Prompt:** Same-model stand-in stainless steel cafe bean can lying on the storage-room floor beside the dropped phone, set there by the forensic marker as the visible source object, with no wipe marks or dent (the original's marks appear only in the photo).
 - **Reveals:** [evidence:murder_weapon_candidate]
 
 [黑瀨徹遞來原物裝袋前的照片。罐身有新的擦拭痕，罐口凹了一小處；罐底黏著一角褪色的補貨貼紙，字跡只剩幾筆。]
