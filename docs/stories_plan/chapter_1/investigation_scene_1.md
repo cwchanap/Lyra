@@ -1,4 +1,4 @@
-# Scene 1: 相馬事務所日常 — 年輕偵探的入口
+# Scene 1: 相馬事務所 — 清晨
 
 - **Summary:** 相馬在事務所收到三宅案的委託資料，深知這套排得整齊的摘要對沒背景的人有多難打穿，仍決定親自走過現場後再下判斷。
 
@@ -103,7 +103,7 @@
 
 **相馬律**：如果全都站得住呢？ {#L027}
 
-**早坂茜**：那就由你當面跟她母親說。 {#L028}
+**早坂茜**：那就由你當面跟他母親說。 {#L028}
 
 [相馬律看著摘要上那一行名字，過了一會兒才開口。]
 
@@ -123,7 +123,7 @@
 ### evidence:kagami_summary {#kagami_summary}
 - **Name:** KAGAMI 摘要副本
 - **Description:** KAGAMI 系統輸出的官方摘要副本，列為三宅蒼太相關的正式紀錄。
-- **Details:** 摘要將三宅蒼太列為主要嫌疑人，附時間、門禁與鏡頭三項紀錄，字面上彼此相符。
+- **Details:** 摘要將三宅蒼太列為主要嫌疑人，附時間、門禁與鏡頭三項紀錄，字面上彼此相符。末尾另列一筆當晚的外包維護排程備註，憑證未核，沒有納入判斷。
 - **Source Sublocation:** office
 - **Image Prompt:** Official KAGAMI case-summary document printout in a folder, clean grid-like layout implied with unreadable marks, isolated evidence icon.
 
@@ -132,6 +132,8 @@
 [相馬律把摘要副本收進卷宗夾，動作謹慎，像在歸檔一件正式證物。]
 
 **相馬律**：正式的摘要，先收好。這是這件案子的入口。 {#L018}
+
+**早坂茜**：最下面還有一行外包維護的排程備註，憑證沒核過。摘要沒拿它算。 {#L032}
 
 ## Outro
 - **Unlock:** evidence:kagami_summary collected and topic:hayasaka@commission discussed

@@ -1,4 +1,4 @@
-# Scene 8.5: 短暫誤判整理點
+# Scene 8.5: 雨鐘後場 — 紀錄整理
 
 - **Summary:** 相馬與早坂把三宅的小謊、較早的第三者與門鎖時序分開，確認可以準備有限門鎖調取申請，但外部憑證的身分仍未明。
 
@@ -56,13 +56,13 @@
 - **Prompt:** 把每張卡放進它真正支持的命題。
 - **Reveals:** [assert_fact:miyake_known_lies_are_unrelated_to_murder, assert_fact:earlier_external_entry_exists]
 - **Incomplete Feedback:** 每張卡都必須放進一個證據包。
-- **Incorrect Feedback:** 有卡放錯了。先問每張卡真正證到什麼：視線重現只證明三宅看不見裡面，不能單獨說成有人先進場。
+- **Incorrect Feedback:** 有卡放錯了。先問每張卡真正證到什麼，別讓它多說一步。
 - **Hint:** 通話紀錄只解釋三宅的私事。視線遮擋和先出現的外部憑證，證的是三宅之外的事，但僅止於此。
 
 ### Card: 三宅母親通話紀錄 {#miyake_call}
 
 - **Source:** evidence:miyake_mother_call_confirmation
-- **Summary:** 電信方核實後的正式後繼紀錄，解釋三宅為何隱瞞那通電話。
+- **Summary:** 電信方核實過的通話紀錄，解釋三宅為何隱瞞那通電話。
 
 ### Card: 三宅視角重現 {#miyake_pov_replay}
 
@@ -110,22 +110,22 @@
 ### Card: 員工憑證開門 {#event_1843}
 
 - **Source:** evidence:local_sequence_record
-- **Summary:** 第 43 筆，員工憑證開啟後走廊。
+- **Summary:** 員工憑證開啟後走廊。
 
 ### Card: 維護模式開啟 {#event_1841}
 
 - **Source:** evidence:local_sequence_record
-- **Summary:** 第 41 筆，維護模式開啟。
+- **Summary:** 維護模式開啟。
 
 ### Card: 維護同步完成 {#event_1844}
 
 - **Source:** evidence:local_sequence_record
-- **Summary:** 第 44 筆，維護同步完成。
+- **Summary:** 維護同步完成。
 
 ### Card: 外包憑證開門 {#event_1842}
 
 - **Source:** evidence:local_sequence_record
-- **Summary:** 第 42 筆，外部維護憑證開啟後門。
+- **Summary:** 外部維護憑證開啟後門。
 
 ### Result Dialogue
 
@@ -181,7 +181,7 @@
 
 ## Outro
 
-**早坂茜**：工單那條線，黑瀨刑警在幫我們談。 {#L024}
+**早坂茜**：外包要進場，得有維護工單。黑瀨刑警在幫我們向承包商要。 {#L024}
 
 **相馬律**：那就等他的消息。 {#L030}
 

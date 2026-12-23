@@ -1,4 +1,4 @@
-# Scene 9: 北見修一調查 — 外包鏈入口
+# Scene 9: 外包資料審查辦公室
 
 - **Summary:** 相馬沿著增田本人核准的臨時工單與未送出備忘追到北見修一，確認他持有當夜的外包憑證，也正因異常存取紀錄被草稿列為盜賣嫌疑而承受壓力。
 
@@ -33,7 +33,7 @@
 
 [場景：KAGAMI 外包資料審查辦公室／承包商聯絡窗口，白日，玻璃隔板後一排檔案櫃，桌上攤著一份限定範圍的調閱回函。]
 
-[承包商主管把回函推到桌面中央。]
+[承包商主管把回函裡的三份文件，沿著櫃台一一攤開。]
 
 **承包商主管**：就這些。超出範圍的我不能給。 {#L011}
 
@@ -212,7 +212,7 @@
 - **Scene Source Prompt:** Forensic printout packet with an unsent whistleblower draft and attached abnormal-access table held in the investigator's hands with the pages angled away from the seated suspect, no readable text.
 - **Reveals:** [evidence:masuda_whistleblower_draft, evidence:kitami_abnormal_access_record]
 
-[相馬律把那份草稿拿在手裡，頁面朝自己，沒讓對面的北見看見。翻到最後，結尾還空著。]
+[黑瀨徹把另一只文件夾交給相馬律。相馬律和早坂茜走到走廊上，帶上門才翻開。翻到最後，結尾還空著。]
 
 **相馬律**：是檢舉草稿。沒送出，只躺在監察信箱的草稿匣。 {#L050}
 
@@ -232,14 +232,14 @@
 
 **早坂茜**：但增田那份檢舉草稿，直接把這批異常存取寫成了盜賣資料的嫌疑。 {#L056}
 
-[北見聽到這裡，在椅子上微微換了個姿勢，肩膀往內縮了一點，手指又把那張名片的摺痕抹平了一次。]
+[兩人回到訪談室，相馬律把文件夾合上，夾在腋下。北見的視線跟著那只文件夾，肩膀往內縮了一點，手指又把名片的摺痕抹平了一次。]
 
 **北見修一**：他連結尾都還沒寫完，就說要送出去。 {#L057}
 
 ### Character: 北見修一 {#kitami}
 - **Role:** KAGAMI 外包維護人員
 - **Bio:** 受合約審查壓力的外包系統維護工。那晚的臨時工單與外包憑證指向他的帳號。
-- **Wrong Present:** [北見瞥了一眼那份紀錄，又低頭去抹掌心的名片。]
+- **Wrong Present:** [北見只瞥了一眼，神色沒變。能讓他接不上話的，是他不該看過的東西。]
 
 #### Topic: 名片與否認 {#card_denial}
 - **Status:** unlocked
@@ -404,6 +404,8 @@
 - **Image Prompt:** Incomplete abnormal-access spreadsheet printout with external-transfer arrow shapes and highlighted rows, all entries unreadable, isolated evidence icon.
 
 #### On Collect
+
+[早坂茜壓低聲音，只讓相馬聽見。]
 
 **早坂茜**：這些存取紀錄能說明他為何怕被查；是否動手，還得看現場證據。 {#L091}
 

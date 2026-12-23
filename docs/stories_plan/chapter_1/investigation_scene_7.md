@@ -1,4 +1,4 @@
-# Scene 7: 逆轉的時間線 — 雨鐘咖啡館後場
+# Scene 7: 雨鐘後場 — 雨夜重訪
 
 - **Summary:** 相馬回到雨鐘重查水痕與更早衝突的跡象，三宅視角證明他看不見屍體，店長重走的路線則解開了延至 23:20 才發現的原因。
 
@@ -154,6 +154,10 @@
 
 **相馬律**：（站在這裡，才覺得真的有個人死在這。） {#L094}
 
+[地上貼著鑑識標記，標記旁擺著一支手機和一只金屬罐。]
+
+**黑瀨徹**：那兩樣只是擺位置用的。原物當晚就裝袋送鑑識了。 {#L097}
+
 ### Hotspot: 舊掛鐘 {#old_clock}
 - **Description:** 剛跨過防火門就能看見、掛在內側倉庫入口內側牆上的舊掛鐘，指針卡在接近 22:59。
 - **Evidence Source:** visible
@@ -167,24 +171,24 @@
 **黑瀨徹**：開店的人記得這種東西。客人不會走到這。 {#L030}
 
 ### Hotspot: 死者手機掉落位置 {#phone_drop}
-- **Description:** 貨架旁的撞痕，旁邊是死者手機掉落的位置。
+- **Description:** 貨架旁的撞痕，旁邊是鑑識標出的手機掉落位置。
 - **Evidence Source:** visible
 - **Scene Source Prompt:** Shelf impact mark and victim phone drop position on the storage-room floor as the visible source clue, with phone screen unreadable.
 - **Reveals:** [evidence:victim_phone_notification]
 
-[相馬律看著地上的撞痕，再看手機落點。]
+[相馬律看著地上的撞痕，再看手機落點。黑瀨徹把鑑識調出的通知紀錄遞過來。]
 
 **相馬律**：手機掉在這。最後一則通知，大概 22:58。 {#L031}
 
 **早坂茜**：比摘要寫的二十三點零七分早了將近十分鐘。 {#L032}
 
 ### Hotspot: 金屬咖啡豆罐 {#bean_can}
-- **Description:** 不鏽鋼備品罐／金屬咖啡豆罐，罐身有新的擦拭痕，罐口有一處小凹。
+- **Description:** 鑑識標記旁照原位擺著一只同款的金屬咖啡豆罐，原物已裝袋送鑑識。
 - **Evidence Source:** visible
 - **Scene Source Prompt:** Stainless steel cafe bean can on the storage-room shelf as the visible source object, with wipe marks and dent visible.
 - **Reveals:** [evidence:murder_weapon_candidate]
 
-[相馬律戴上手套，拿起那只金屬罐。罐底還黏著一小角褪色的補貨貼紙，字跡被擦得只剩幾筆。]
+[黑瀨徹遞來原物裝袋前的照片。罐身有新的擦拭痕，罐口凹了一小處；罐底黏著一角褪色的補貨貼紙，字跡只剩幾筆。]
 
 **黑瀨徹**：這種罐，店裡用到字都磨掉。明天還要補豆，誰也不會特地換。 {#L033}
 
@@ -398,7 +402,7 @@
 ### evidence:murder_weapon_candidate {#murder_weapon_candidate}
 - **Name:** 金屬咖啡豆罐（兇器候補）
 - **Description:** 不鏽鋼備品罐，罐身有新的擦拭痕，罐口有一處小凹。
-- **Details:** 擦拭痕與罐口的凹陷支持一場普通的物理性兇殺，並把衝突時間往前推；它不是複雜的謎題，只是順手的鈍器。
+- **Details:** 原物已裝袋送鑑識，這裡依裝袋前的照片記錄。擦拭痕與罐口的凹陷支持一場普通的物理性兇殺，並把衝突時間往前推；它不是複雜的謎題，只是順手的鈍器。
 - **Source Sublocation:** inner
 - **Image Prompt:** Stainless steel cafe bean can with fresh wipe marks and a small dent on the rim, isolated evidence icon, no readable branding.
 

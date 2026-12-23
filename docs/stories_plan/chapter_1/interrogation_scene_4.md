@@ -1,4 +1,4 @@
-# Scene 4: 第一次詢問三宅 — 可疑但不像兇手
+# Scene 4: 警署詢問室 — 深夜
 
 - **Summary:** 相馬拆開三宅對母親電話與蛋糕盒的小謊，確認他的隱瞞不能證明殺人，但也還不足以推翻摘要。
 
@@ -107,9 +107,9 @@
 
 ##### Line: 後場只拿清潔用品 {#miyake_backroom_reason}
 
-**三宅蒼太**：我去後場只是拿清潔用品。擦桌、倒垃圾那些，東西都放在那裡。 {#L027}
+**三宅蒼太**：二十三點零六分左右，我去後場只是拿清潔用品。去之前我看了一眼手機。 {#L027}
 
-**三宅蒼太**：那趟大概二十三點零六分，去後場前我看了一眼手機。 {#L028}
+**三宅蒼太**：擦桌、倒垃圾那些，東西都放在那裡。 {#L028}
 
 - **Contradiction:** evidence:cctv_screenshot
 - **Challenge:** **相馬律**：只拿清潔用品？再想一次。 {#L029}
@@ -155,7 +155,7 @@
 
 ### evidence:miyake_mother_call_log {#miyake_mother_call_log}
 - **Name:** 三宅母親通話紀錄
-- **Description:** 三宅在二十二點五十六分前後，於員工休息區撥給母親的一通私人電話。
+- **Description:** 三宅在二十二點五十六分前後，於員工休息區撥給母親的一通私人電話。這是三宅的口述，尚未核實。
 - **Details:** 目前僅為三宅口述，屬待確認項目，需日後向電信方正式調閱核實。
 - **Image Prompt:** Smartphone call-log screen mockup with one highlighted outgoing call row, all marks unreadable, isolated evidence icon.
 

@@ -95,6 +95,11 @@ lines:
     expression: tired
     zh: 出了這種事，哪還有人敢喝咖啡。
     ja: こんなことがあって、コーヒーを飲みに来る人なんていませんよ。
+  - id: L113
+    speaker: 店長高瀨
+    expression: tired
+    zh: 那晚二十三點二十分，是我發現增田先生的。
+    ja: あの晩の二十三時二十分、増田さんを見つけたのは私です。
   - id: L015
     speaker: 店長高瀨
     expression: tired
@@ -500,8 +505,8 @@ lines:
       clip: ch1_soma_ritsu_0344
   - id: L077
     speaker: 相馬律
-    zh: 收銀關帳，小額差額確認中，清潔回收，蛋糕盒紙杯箱整理。
-    ja: レジ締め、少額の差額を確認中、清掃と回収、ケーキの箱と紙コップの箱の整理。
+    zh: 收銀關帳，二十二點五十六，旁邊寫著小額差額確認中。下面是清潔回收、蛋糕盒紙杯箱整理。
+    ja: レジ締め、二十二時五十六分。横に「少額の差額を確認中」。その下は、清掃と回収、ケーキの箱と紙コップの箱の整理。
     note: Still reading the checklist items off the board.
     voice:
       clip: ch1_soma_ritsu_0089
