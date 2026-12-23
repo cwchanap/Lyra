@@ -331,7 +331,17 @@ fn run_gameplay_mutation_selecting_policy(
     };
 
     if after_revision > before_revision {
-        let notification = match select_policy(&committed) {
+        let mut policy = select_policy(&committed);
+        // A thumbnail-less commit replaces the pending autosave, so it would
+        // drop a screenshot that is still unwritten.
+        if matches!(
+            policy,
+            MutationPersistencePolicy::AutosaveIfAdvancedWithoutThumbnail
+        ) && state.persistence.capture_unwritten()
+        {
+            policy = MutationPersistencePolicy::AutosaveIfAdvanced;
+        }
+        let notification = match policy {
             MutationPersistencePolicy::AutosaveIfAdvanced => {
                 state
                     .persistence
@@ -347,6 +357,15 @@ fn run_gameplay_mutation_selecting_policy(
                 });
             }
         };
+        if notification.thumbnail_capture.is_some() {
+            let (chapter_id, scene_id) = scene_identity(&notification.committed);
+            if let Ok(mut session) = state.session.lock() {
+                if session.persistence.generation == session_generation {
+                    session.persistence.screenshot_scene =
+                        Some((chapter_id.into(), scene_id.into()));
+                }
+            }
+        }
         return Ok(GameplayCommandResultView {
             state: notification.committed,
             thumbnail_capture: notification.thumbnail_capture,
@@ -804,19 +823,25 @@ fn get_dialogue_locale(
     load_dialogue_locale(&assets_dir, &locale)
 }
 
-/// A dialogue step that stays in its scene autosaves without a new screenshot
-/// (capturing one costs over half a second per line); the autosave keeps the
-/// scene's image. Entering another scene captures one.
-fn dialogue_persistence_policy(
-    source_chapter_id: &str,
-    source_scene_id: &str,
-    committed: &GameStateView,
-) -> MutationPersistencePolicy {
+/// Scene IDs are chapter-scoped (see `StoryLocationIndex`), so a scene's
+/// identity is its `(chapter_id, scene_id)` pair.
+fn scene_identity(view: &GameStateView) -> (&str, &str) {
     let (SceneView::Linear { id, .. }
     | SceneView::Investigation { id, .. }
     | SceneView::Interrogation { id, .. }
-    | SceneView::Analysis { id, .. }) = &committed.scene;
-    if committed.chapter.id == source_chapter_id && id == source_scene_id {
+    | SceneView::Analysis { id, .. }) = &view.scene;
+    (&view.chapter.id, id)
+}
+
+/// A dialogue step asks for a screenshot unless this session already requested
+/// one for the committed scene (capturing costs over half a second per line);
+/// the autosave then keeps the scene's image.
+fn dialogue_persistence_policy(
+    shot_chapter_id: &str,
+    shot_scene_id: &str,
+    committed: &GameStateView,
+) -> MutationPersistencePolicy {
+    if scene_identity(committed) == (shot_chapter_id, shot_scene_id) {
         MutationPersistencePolicy::AutosaveIfAdvancedWithoutThumbnail
     } else {
         MutationPersistencePolicy::AutosaveIfAdvanced
@@ -846,38 +871,18 @@ fn dialogue_step_core(
     state: &AppState,
     step: impl FnOnce(&mut GameEngine) -> Result<GameStateView, GameError>,
 ) -> Result<GameplayCommandResultView, GameError> {
-    // Scene IDs are chapter-scoped (see `StoryLocationIndex`), so the
-    // "same scene" check must compare the full (chapter_id, scene_id)
-    // identity. A dialogue step can exhaust a queue and call
-    // `advance_scene`, which may move into the next chapter within this same
-    // mutation; if the next scene reuses the source `scene_id`, comparing only
-    // the scene ID would wrongly suppress the entry/exit thumbnail milestone.
-    // The source identity is captured from the engine before the mutation runs
-    // and threaded to the policy selector via a shared cell.
-    use std::cell::Cell;
-    let source_identity: Cell<Option<(String, String)>> = Cell::new(None);
     run_gameplay_mutation_selecting_policy(
         state,
-        {
-            let cell = &source_identity;
-            move |committed| {
-                let (chapter_id, scene_id) = cell.take().unwrap_or_default();
-                // Clicking past a scene's first line before its screenshot is
-                // written must not leave the scene without one.
-                if state.persistence.capture_unwritten() {
-                    return MutationPersistencePolicy::AutosaveIfAdvanced;
-                }
-                dialogue_persistence_policy(&chapter_id, &scene_id, committed)
-            }
+        |committed| {
+            let (chapter_id, scene_id) = state
+                .session
+                .lock()
+                .ok()
+                .and_then(|session| session.persistence.screenshot_scene.clone())
+                .unwrap_or_default();
+            dialogue_persistence_policy(&chapter_id, &scene_id, committed)
         },
-        {
-            let cell = &source_identity;
-            move |engine| {
-                let identity = engine.current_scene_identity();
-                cell.set(Some(identity));
-                step(engine)
-            }
-        },
+        step,
     )
 }
 
@@ -1627,6 +1632,7 @@ mod tests {
     mod application_command_contract {
         use super::*;
         use crate::game::save::application::{AutosaveWriteJob, FlushOutcome};
+        use crate::game::save::schema::ThumbnailDescriptorV1;
         use crate::game::save::schema::{
             SaveBrowserView, SaveDiscoveryStatusView, SaveSlotStatusView, SaveSlotView,
         };
@@ -3725,15 +3731,24 @@ mod tests {
             assert_eq!(app.session.lock().unwrap().durable_revision(), Some(1));
         }
 
-        #[test]
-        fn interrogation_dialogue_advance_autosaves_without_thumbnail() {
-            let mut engine = empty_engine_with_interrogation_scene(two_line_question_scene(), 1);
-            engine.ask_interrogation_question("alibi").unwrap();
-            let app = mutation_app_with_engine(engine);
-            let expected = live_queue_token(&app);
+        #[tokio::test]
+        async fn interrogation_dialogue_advance_autosaves_without_thumbnail() {
+            let (_fixture, _saves, app) = writable_fixture_app();
+            let mut engine = GameEngine::new_started(app.resources_dir.clone()).unwrap();
+            engine
+                .jump_to_scene("chapter_1", "interrogation_scene_2")
+                .unwrap();
+            while let ModeView::Dialogue { queue_token, .. } = engine.view().unwrap().mode {
+                engine.advance_dialogue(queue_token).unwrap();
+            }
+            engine.ask_interrogation_question("q1").unwrap();
+            start_game_core(&app, engine).await.unwrap();
+            // The first line of a session takes the scene's screenshot.
+            let first = advance_dialogue_core(&app, live_queue_token(&app)).unwrap();
+            write_autosave_with_screenshot(&app, first).await;
             let before = app.session.lock().unwrap().durable_revision().unwrap();
 
-            let result = advance_dialogue_core(&app, expected).unwrap();
+            let result = advance_dialogue_core(&app, live_queue_token(&app)).unwrap();
 
             assert!(result.thumbnail_capture.is_none());
             assert!(app.session.lock().unwrap().durable_revision().unwrap() > before);
@@ -3761,21 +3776,20 @@ mod tests {
             );
         }
 
-        #[test]
-        fn ordinary_dialogue_advance_within_a_scene_autosaves_without_thumbnail() {
-            let mut scene = investigation_scene_with_intro("scene", vec![]);
-            scene.sublocations[0].transition_dialogue = vec![DialogueItem::Line {
-                speaker: "narrator".into(),
-                text: "ordinary dialogue".into(),
-                portrait: None,
-            }];
-            let mut engine = empty_engine_with_scene(scene, 1);
-            engine.enter_sublocation("room").unwrap();
-            let app = mutation_app_with_engine(engine);
-            let expected = live_queue_token(&app);
+        #[tokio::test]
+        async fn ordinary_dialogue_advance_within_a_scene_autosaves_without_thumbnail() {
+            let (_fixture, _saves, app) = writable_fixture_app();
+            let mut engine = GameEngine::new_started(app.resources_dir.clone()).unwrap();
+            engine
+                .jump_to_scene("chapter_1", "investigation_scene_1")
+                .unwrap();
+            start_game_core(&app, engine).await.unwrap();
+            // The first line of a session takes the scene's screenshot.
+            let first = advance_dialogue_core(&app, live_queue_token(&app)).unwrap();
+            write_autosave_with_screenshot(&app, first).await;
             let before = app.session.lock().unwrap().durable_revision().unwrap();
 
-            let result = advance_dialogue_core(&app, expected).unwrap();
+            let result = advance_dialogue_core(&app, live_queue_token(&app)).unwrap();
 
             assert!(result.thumbnail_capture.is_none());
             assert!(app.session.lock().unwrap().durable_revision().unwrap() > before);
@@ -3808,6 +3822,173 @@ mod tests {
             let result = advance_dialogue_core(&app, live_queue_token(&app)).unwrap();
 
             assert!(result.thumbnail_capture.is_some());
+        }
+
+        /// Writes the requested autosave with its screenshot, as a player
+        /// pausing on a line would, and returns the stored thumbnail.
+        async fn write_autosave_with_screenshot(
+            app: &AppState,
+            result: GameplayCommandResultView,
+        ) -> ThumbnailDescriptorV1 {
+            let request = result.thumbnail_capture.expect("a screenshot request");
+            app.persistence
+                .submit_thumbnail(&request.ticket, &png(320, 180))
+                .unwrap();
+            written_autosave_thumbnail(app).await
+        }
+
+        async fn written_autosave_thumbnail(app: &AppState) -> ThumbnailDescriptorV1 {
+            app.persistence
+                .flush_session(FlushOperation::ManualSave)
+                .await
+                .unwrap();
+            let receipt = app.persistence.last_successful_write().unwrap();
+            read_save_envelope(
+                app.persistence.fs.as_ref(),
+                &app.persistence.root,
+                receipt.slot,
+                &receipt.save_id,
+            )
+            .unwrap()
+            .thumbnail
+        }
+
+        /// An app over the save-capture fixture with a real save directory, so
+        /// autosaves get written. New Game opens on a four-line scene.
+        fn writable_fixture_app() -> (tempfile::TempDir, tempfile::TempDir, AppState) {
+            let (fixture, resources) = save_capture_fixture_resources();
+            std::fs::write(
+                resources.join("chapter_1/scene_0.json"),
+                r#"{
+  "type": "linear",
+  "id": "scene_0",
+  "title": "Opening",
+  "summary": "Fixture scene summary.",
+  "queue": [
+    {"kind":"line","speaker":"A","text":"one"},
+    {"kind":"line","speaker":"A","text":"two"},
+    {"kind":"line","speaker":"A","text":"three"},
+    {"kind":"line","speaker":"A","text":"four"}
+  ]
+}"#,
+            )
+            .unwrap();
+            let saves = tempfile::tempdir().unwrap();
+            let app = build_app_state_with_storage(
+                resources,
+                saves.path().join("saves"),
+                Arc::new(ProductionSaveFilesystem),
+            )
+            .unwrap();
+            (fixture, saves, app)
+        }
+
+        #[tokio::test]
+        async fn first_line_after_new_game_requests_the_scene_screenshot_once() {
+            let (_fixture, _saves, app) = writable_fixture_app();
+            let started = start_game_with_persistence_core(&app).await.unwrap();
+            assert!(started.thumbnail_capture.is_none());
+
+            let first = advance_dialogue_core(&app, live_queue_token(&app)).unwrap();
+            write_autosave_with_screenshot(&app, first).await;
+            let second = advance_dialogue_core(&app, live_queue_token(&app)).unwrap();
+
+            assert!(second.thumbnail_capture.is_none());
+            assert!(matches!(
+                written_autosave_thumbnail(&app).await,
+                ThumbnailDescriptorV1::Available { .. }
+            ));
+            let third = advance_dialogue_core(&app, live_queue_token(&app)).unwrap();
+            assert!(third.thumbnail_capture.is_none());
+            let next_scene = advance_dialogue_core(&app, live_queue_token(&app)).unwrap();
+            assert!(next_scene.thumbnail_capture.is_some());
+        }
+
+        #[tokio::test]
+        async fn a_failed_scene_screenshot_is_not_retried_on_the_next_line() {
+            let (_fixture, _saves, app) = writable_fixture_app();
+            start_game_with_persistence_core(&app).await.unwrap();
+
+            let first = advance_dialogue_core(&app, live_queue_token(&app)).unwrap();
+            app.persistence
+                .report_thumbnail_failure(&first.thumbnail_capture.unwrap().ticket)
+                .unwrap();
+            written_autosave_thumbnail(&app).await;
+            let second = advance_dialogue_core(&app, live_queue_token(&app)).unwrap();
+
+            assert!(second.thumbnail_capture.is_none());
+        }
+
+        #[tokio::test]
+        async fn first_line_after_a_load_requests_the_scene_screenshot_once() {
+            let (_fixture, _saves, app) = writable_fixture_app();
+            start_game_with_persistence_core(&app).await.unwrap();
+            // The session being replaced already has this scene's screenshot.
+            let before_load = advance_dialogue_core(&app, live_queue_token(&app)).unwrap();
+            write_autosave_with_screenshot(&app, before_load).await;
+            let manual = seed_manual(&app, 1, "Opening").await;
+            let loaded = load_save_core(
+                &app,
+                SaveSlotRef::Manual { slot: 1 },
+                valid_save_id(&manual.saved_slot),
+            )
+            .await
+            .unwrap();
+            assert!(loaded.thumbnail_capture.is_none());
+
+            let first = advance_dialogue_core(&app, live_queue_token(&app)).unwrap();
+            write_autosave_with_screenshot(&app, first).await;
+            let second = advance_dialogue_core(&app, live_queue_token(&app)).unwrap();
+
+            assert!(second.thumbnail_capture.is_none());
+        }
+
+        #[tokio::test]
+        async fn a_capturing_action_counts_as_its_scene_screenshot() {
+            let (_fixture, _saves, app) = writable_fixture_app();
+            start_game_with_persistence_core(&app).await.unwrap();
+            let entry = run_gameplay_mutation(
+                &app,
+                MutationPersistencePolicy::AutosaveIfAdvanced,
+                |engine| engine.jump_to_scene("chapter_1", "investigation_scene_1"),
+            )
+            .unwrap();
+            write_autosave_with_screenshot(&app, entry).await;
+
+            let result = advance_dialogue_core(&app, live_queue_token(&app)).unwrap();
+
+            assert!(result.thumbnail_capture.is_none());
+        }
+
+        #[tokio::test]
+        async fn a_question_keeps_an_unwritten_scene_screenshot() {
+            for written in [false, true] {
+                let (_fixture, _saves, app) = writable_fixture_app();
+                let mut engine = GameEngine::new_started(app.resources_dir.clone()).unwrap();
+                engine
+                    .jump_to_scene("chapter_1", "interrogation_scene_2")
+                    .unwrap();
+                start_game_core(&app, engine).await.unwrap();
+                let mut last = None;
+                while matches!(
+                    read_game_state(&app).unwrap().mode,
+                    ModeView::Dialogue { .. }
+                ) {
+                    last = Some(advance_dialogue_core(&app, live_queue_token(&app)).unwrap());
+                }
+                if written {
+                    write_autosave_with_screenshot(&app, last.unwrap()).await;
+                }
+
+                let asked = run_gameplay_mutation(
+                    &app,
+                    MutationPersistencePolicy::AutosaveIfAdvancedWithoutThumbnail,
+                    |engine| engine.ask_interrogation_question("q1"),
+                )
+                .unwrap();
+
+                assert_eq!(asked.thumbnail_capture.is_some(), !written);
+            }
         }
 
         #[test]
@@ -3941,6 +4122,10 @@ mod tests {
             let engine = GameEngine::new_started(d.clone()).unwrap();
             let app = mutation_app_with_engine(engine);
             let expected = live_queue_token(&app);
+            // The source scene already has its screenshot, so only the chapter
+            // change can ask for one.
+            app.session.lock().unwrap().persistence.screenshot_scene =
+                Some(("chapter_1".into(), "scene_1".into()));
 
             let result = advance_dialogue_core(&app, expected).unwrap();
 
