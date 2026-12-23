@@ -1021,9 +1021,9 @@
   }
 
   async function requestNewGame(): Promise<void> {
-    // While the save list is still loading there may be saves, so ask.
+    // Until the save list has loaded there may be saves, so ask.
     const mayHaveSave =
-      titleDiscovery === null ||
+      titleDiscovery?.browser.discovery.type !== "available" ||
       titleDiscovery.browser.slots.some((slot) => slot.status.type !== "empty");
     if (!mayHaveSave) {
       // Still inside the click stack, which the opening video needs.

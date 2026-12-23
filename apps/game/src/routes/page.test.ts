@@ -645,6 +645,30 @@ describe("+page title persistence flows", () => {
     ).toBe(false);
   });
 
+  it("asks before New Game when the save list could not be loaded", async () => {
+    const user = userEvent.setup();
+    mocks.invoke.mockImplementation(async (command: string) => {
+      if (command === "list_saves") {
+        throw { code: "saveDiscoveryUnavailable", message: "無法讀取存檔" };
+      }
+      if (command === "get_persistence_status") return { type: "healthy" };
+      if (command === "get_thumbnail_activity") return { type: "idle" };
+      if (command === "get_exit_status") return { type: "idle" };
+      return {};
+    });
+
+    render(Page);
+    await screen.findByText("無法讀取存檔");
+    await user.click(screen.getByRole("button", { name: "開始新遊戲" }));
+
+    expect(
+      screen.getByRole("dialog", { name: "開始新遊戲" }),
+    ).toBeInTheDocument();
+    expect(
+      mocks.invoke.mock.calls.some(([command]) => command === "start_game"),
+    ).toBe(false);
+  });
+
   it("discovers saves on title and disables Continue and Load for eight empty slots", async () => {
     mocks.invoke.mockImplementation(async (command: string) => {
       if (command === "list_saves") return titleDiscovery();
@@ -724,10 +748,9 @@ describe("+page title persistence flows", () => {
     );
 
     render(Page);
-    const newGame = await screen.findByRole("button", {
-      name: "開始新遊戲",
-    });
-    await user.click(newGame);
+    await screen.findByText("無法建立存檔目錄");
+    await user.click(screen.getByRole("button", { name: "開始新遊戲" }));
+    await user.click(screen.getByRole("button", { name: "確認開始" }));
 
     const firstWarning = await screen.findByRole("dialog", {
       name: "無法儲存新遊戲",
