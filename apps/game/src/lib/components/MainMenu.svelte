@@ -453,10 +453,13 @@
           </g>
         </svg>
 
-        <div class="hero-caption">
-          <b>九十秒</b>。咖啡的香氣、雨聲、心跳——<br />
-          這段空白裡，誰偷走了真相？」
-        </div>
+        <!-- The continue recap takes this spot when a save exists. -->
+        {#if !continueSummary}
+          <div class="hero-caption">
+            <b>九十秒</b>。咖啡的香氣、雨聲、心跳——<br />
+            這段空白裡，誰偷走了真相？」
+          </div>
+        {/if}
       </div>
 
       <div class="title-block">
@@ -1067,7 +1070,7 @@
   .continue-recap {
     position: absolute;
     z-index: 2;
-    top: 0;
+    top: 160px; /* clears .title-block, which sits at the top of the hero */
     right: calc(100% + clamp(24px, 4vw, 64px));
     box-sizing: border-box;
     width: min(38vw, 440px);
