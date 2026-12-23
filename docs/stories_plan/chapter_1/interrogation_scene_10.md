@@ -174,7 +174,7 @@
 - **Challenge:** **相馬律**：那行秒數怎麼來的，摘要沒有交代。我們只查這一件，範圍不擴大。 {#L055}
 - **On Correct:** **神谷澪**：這份門鎖摘要合併時間表上的來源確實未明；加上三條矛盾與本機順序，足以核准限定片段——範圍外不給。 {#L056}
   - **Reveals:** [grant_authorization:narrow_lock_export, evidence:approved_clip]
-- **On Wrong Evidence:** **神谷澪**：這份說不出那行秒數是怎麼來的。交代不了這一點，我不能開。 {#L057}
+- **On Wrong Evidence:** **神谷澪**：光看這份，看不出那行秒數哪裡有問題。先把來源不明的那一行指給我看。 {#L057}
 
 ## Phase: 門鎖時間不是事件時間 {#p4}
 - **Kind:** inquiry
@@ -304,7 +304,7 @@
 - **Contradiction:** evidence:kitami_abnormal_access_record
 - **Challenge:** **相馬律**：他有理由。只是摘要從來沒看過那一邊。 {#L100}
 - **On Correct:** **相馬律**：這份異常存取與匯出紀錄正是增田在查的內容；他在檢舉草稿裡把這批紀錄寫成盜賣嫌疑，草稿一送出，北見就完了。 {#L101}
-- **On Wrong Evidence:** **神谷澪**：這份說不出他為什麼非動手不可。他怕被翻出來的，到底是什麼？ {#L102}
+- **On Wrong Evidence:** **神谷澪**：光憑這份，動機還不成立。他怕被翻出來的，到底是什麼？ {#L102}
 
 ##### Line: 草稿沒有送出 {#summary_draft_unsent}
 

@@ -92,13 +92,11 @@
     };
   }
 
-  function newestAutosave(slots: SaveSlotView[]): SaveSlotView | null {
+  /** Newest save of either type: only manual saves capture within a scene. */
+  function newestSave(slots: SaveSlotView[]): SaveSlotView | null {
     return (
       slots
-        .filter(
-          (slot) =>
-            slot.reference.type === "auto" && slot.status.type === "valid",
-        )
+        .filter((slot) => slot.status.type === "valid")
         .sort((left, right) => {
           const leftSavedAt =
             left.status.type === "valid" ? left.status.metadata.savedAt : "";
@@ -126,8 +124,8 @@
     try {
       const opened =
         await invokePersistenceCommand<SaveBrowserOpenResultView>("list_saves");
-      stage = "selectAutosave";
-      const slot = newestAutosave(opened.browser.slots);
+      stage = "selectSave";
+      const slot = newestSave(opened.browser.slots);
       if (!slot || slot.status.type !== "valid") {
         replaceImageUrl(null);
         observedSaveId = null;
@@ -215,7 +213,7 @@
     <img
       data-capture-proof-thumbnail=""
       src={imageUrl}
-      alt="Newest autosave capture proof"
+      alt="Newest save capture proof"
       onload={handleImageLoad}
     />
   {/if}

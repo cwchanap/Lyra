@@ -3,7 +3,7 @@
 exports[`compile (tracked production corpus compatibility) > keeps the Chapter 1 warning and save-content manifest baseline 1`] = `
 {
   "manifest": {
-    "contentRevision": "sha256:7a7da74df09f1ad1a09a20aafc23d24d5d008700c31091a58097742f7f05a958",
+    "contentRevision": "sha256:21e05d354c547be6cda2f0fd9f6c91c169fdd898a256fa4f906f144a2fb1ab12",
     "manifestVersion": 1,
   },
   "warnings": [

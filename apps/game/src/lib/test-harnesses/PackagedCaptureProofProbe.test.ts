@@ -105,7 +105,7 @@ afterEach(() => {
 });
 
 describe("PackagedCaptureProofProbe", () => {
-  it("reads the newest autosave through typed commands and revokes Blob URLs on replace/unmount", async () => {
+  it("reads the newest save through typed commands and revokes Blob URLs on replace/unmount", async () => {
     mocks.invokePersistenceCommand
       .mockResolvedValueOnce(openResult("2026-01-03T00:00:00Z", "auto-save-1"))
       .mockResolvedValueOnce(openResult("2026-01-04T00:00:00Z", "auto-save-2"));
@@ -141,6 +141,27 @@ describe("PackagedCaptureProofProbe", () => {
 
     rendered.unmount();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:proof-2");
+  });
+
+  it("reads a manual save when it is newer than every autosave", async () => {
+    mocks.invokePersistenceCommand.mockResolvedValueOnce(
+      openResult("2026-01-01T00:00:00Z"),
+    );
+    mocks.readSaveThumbnail.mockResolvedValueOnce(new Uint8Array([1]));
+    const rendered = render(PackagedCaptureProofProbe, {
+      onForceNextCaptureUnavailable: vi.fn(),
+    });
+
+    await fireEvent.click(
+      rendered.getByRole("button", { name: "Refresh capture proof" }),
+    );
+
+    await waitFor(() =>
+      expect(mocks.readSaveThumbnail).toHaveBeenCalledWith(
+        { type: "manual", slot: 1 },
+        "manual-save",
+      ),
+    );
   });
 
   it("exposes one closed force-next control without a generic command bridge", async () => {

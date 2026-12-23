@@ -624,6 +624,27 @@ describe("+page title persistence flows", () => {
     await waitFor(() => expect(startCalls()).toBe(1));
   });
 
+  it("asks before New Game while the save list is still loading", async () => {
+    const user = userEvent.setup();
+    mocks.invoke.mockImplementation(async (command: string) => {
+      if (command === "list_saves") return new Promise(() => {});
+      if (command === "get_persistence_status") return { type: "healthy" };
+      if (command === "get_thumbnail_activity") return { type: "idle" };
+      if (command === "get_exit_status") return { type: "idle" };
+      return {};
+    });
+
+    render(Page);
+    await user.click(screen.getByRole("button", { name: "開始新遊戲" }));
+
+    expect(
+      screen.getByRole("dialog", { name: "開始新遊戲" }),
+    ).toBeInTheDocument();
+    expect(
+      mocks.invoke.mock.calls.some(([command]) => command === "start_game"),
+    ).toBe(false);
+  });
+
   it("discovers saves on title and disables Continue and Load for eight empty slots", async () => {
     mocks.invoke.mockImplementation(async (command: string) => {
       if (command === "list_saves") return titleDiscovery();
