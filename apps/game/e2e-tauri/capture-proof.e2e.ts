@@ -22,7 +22,9 @@ import {
 import {
   autosaveSlots,
   newestAutosaveSlot,
+  readSaveE2eOwnershipSnapshot,
   waitForSaveE2eEnvelope,
+  type SaveE2eOwnershipSlot,
 } from "./save-fixtures";
 import { anchors } from "./production-anchors";
 import {
@@ -65,7 +67,7 @@ type CaptureWrapperStatus = {
   } | null;
 };
 
-type FreshNativeAutosave = {
+type NativeSave = {
   fixedSlotName: string;
   saveId: string;
   savedAt: string;
@@ -80,8 +82,7 @@ function autosaveSaveIds(): string[] {
   );
 }
 
-function newestNativeAutosave(): FreshNativeAutosave | null {
-  const slot = newestAutosaveSlot();
+function nativeSave(slot: SaveE2eOwnershipSlot | undefined): NativeSave | null {
   const envelope = slot?.envelope;
   if (!slot || !envelope) return null;
   return {
@@ -97,13 +98,13 @@ function newestNativeAutosave(): FreshNativeAutosave | null {
 async function waitForFreshNativeAutosave(
   priorSaveIds: readonly string[],
   context: string,
-): Promise<FreshNativeAutosave> {
+): Promise<NativeSave> {
   const deadline = Date.now() + 30000;
-  let observed: FreshNativeAutosave | null = null;
+  let observed: NativeSave | null = null;
   let readError: string | null = null;
   while (Date.now() < deadline) {
     try {
-      const newest = newestNativeAutosave();
+      const newest = nativeSave(newestAutosaveSlot());
       if (newest !== null) {
         observed = newest;
         if (!priorSaveIds.includes(newest.saveId)) return newest;
@@ -116,6 +117,34 @@ async function waitForFreshNativeAutosave(
   throw new Error(
     `${context} did not commit a fresh native autosave envelope; priorSaveIds=${JSON.stringify(priorSaveIds)} observed=${JSON.stringify(observed)} readError=${JSON.stringify(readError)}`,
   );
+}
+
+/**
+ * Saves through the game menu, which captures even when the player has not left
+ * the scene, and returns to gameplay.
+ */
+async function saveManualAndReturn(
+  slot: 1 | 2,
+  displayName: string,
+  overwrite: boolean,
+): Promise<{
+  captureBefore: CaptureWrapperStatus;
+  captureAfter: CaptureWrapperStatus;
+  save: NativeSave;
+}> {
+  await waitForCaptureProofDialogueTextStable();
+  await waitForPersistenceIdle();
+  const captureBefore = await captureWrapperStatus();
+  await saveManualSlot(slot, displayName, overwrite);
+  await closePersistenceBrowserToGameplay();
+  const captureAfter = await captureWrapperStatus();
+  const save = nativeSave(
+    readSaveE2eOwnershipSnapshot().slots.find(
+      (candidate) => candidate.fixedSlotName === `manual-${slot}`,
+    ),
+  );
+  if (!save) throw new Error(`manual slot ${slot} has no save envelope`);
+  return { captureBefore, captureAfter, save };
 }
 
 async function captureWrapperStatus(): Promise<CaptureWrapperStatus> {
@@ -799,12 +828,11 @@ async function recordPortraitGeometry(name: string): Promise<void> {
 describe("packaged gameplay thumbnail proof", () => {
   it("captures the real gameplay root and keeps failure injection one-shot", async () => {
     let rootAspect: number | null = null;
-    const unavailableInitialCaptures: Array<{
-      nativeAutosave: FreshNativeAutosave;
-      captureBeforeSwap: CaptureWrapperStatus;
-      captureAfterSwap: CaptureWrapperStatus;
+    const unavailableCaptures: Array<{
+      manualSave: NativeSave;
+      captureBeforeSave: CaptureWrapperStatus;
+      captureAfterSave: CaptureWrapperStatus;
     }> = [];
-    const crossfadeFailures: number[] = [];
     let proofSaveId = "";
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       if (attempt > 1) {
@@ -836,72 +864,77 @@ describe("packaged gameplay thumbnail proof", () => {
         return rect.width / rect.height;
       }, anchors.captureProof.root);
 
+      // A same-scene advance autosaves without a new screenshot; the fresh
+      // autosave keeps the scene's image.
       await waitForPersistenceIdle();
       const captureBeforeSwap = await captureWrapperStatus();
       const autosaveIdsBeforeSwap = autosaveSaveIds();
       await advanceCaptureProofDialogueOnce();
-      const captureAfterSwap = await captureWrapperStatus();
-      if (captureAfterSwap.calls !== captureBeforeSwap.calls + 1) {
-        throw new Error(
-          `capture proof expected exactly one capture request before list_saves; baseline=${JSON.stringify(captureBeforeSwap)} current=${JSON.stringify(captureAfterSwap)}`,
-        );
-      }
-      if (captureAfterSwap.available !== captureBeforeSwap.available + 1) {
-        throw new Error(
-          `capture proof expected exactly one available capture before list_saves; baseline=${JSON.stringify(captureBeforeSwap)} current=${JSON.stringify(captureAfterSwap)}`,
-        );
-      }
-      if (captureAfterSwap.lastClosedReason !== "") {
-        throw new Error(
-          `capture proof wrapper closed unavailable before list_saves; baseline=${JSON.stringify(captureBeforeSwap)} current=${JSON.stringify(captureAfterSwap)}`,
-        );
-      }
-      if (
-        captureAfterSwap.embeddedZhHantCodePointCount < 1 ||
-        captureAfterSwap.embeddedFontChunkCount < 1 ||
-        captureAfterSwap.embeddedFontCssBytes < 1 ||
-        captureAfterSwap.embeddedFontCssBytes > 2_000_000
-      ) {
-        throw new Error(
-          `capture proof did not use a bounded embedded zh-Hant font subset: ${JSON.stringify(captureAfterSwap)}`,
-        );
-      }
-
-      const nativeAutosave = await waitForFreshNativeAutosave(
+      const progressAutosave = await waitForFreshNativeAutosave(
         autosaveIdsBeforeSwap,
         `capture proof attempt ${attempt}`,
       );
-      if (
+      expect((await captureWrapperStatus()).calls).toBe(
+        captureBeforeSwap.calls,
+      );
+      expect(
         captureProofNativeAutosaveIsReady({
           priorSaveIds: autosaveIdsBeforeSwap,
-          currentSaveId: nativeAutosave.saveId,
-          currentThumbnailType: nativeAutosave.thumbnailType,
-        })
+          currentSaveId: progressAutosave.saveId,
+          currentThumbnailType: progressAutosave.thumbnailType,
+        }),
+      ).toBe(true);
+
+      const {
+        captureBefore: captureBeforeSave,
+        captureAfter: captureAfterSave,
+        save: manualSave,
+      } = await saveManualAndReturn(1, "捕捉正向控制", attempt > 1);
+      if (captureAfterSave.calls !== captureBeforeSave.calls + 1) {
+        throw new Error(
+          `capture proof expected exactly one capture request for the manual save; baseline=${JSON.stringify(captureBeforeSave)} current=${JSON.stringify(captureAfterSave)}`,
+        );
+      }
+      if (captureAfterSave.available !== captureBeforeSave.available + 1) {
+        throw new Error(
+          `capture proof expected exactly one available capture for the manual save; baseline=${JSON.stringify(captureBeforeSave)} current=${JSON.stringify(captureAfterSave)}`,
+        );
+      }
+      if (captureAfterSave.lastClosedReason !== "") {
+        throw new Error(
+          `capture proof wrapper closed unavailable during the manual save; baseline=${JSON.stringify(captureBeforeSave)} current=${JSON.stringify(captureAfterSave)}`,
+        );
+      }
+      if (
+        captureAfterSave.embeddedZhHantCodePointCount < 1 ||
+        captureAfterSave.embeddedFontChunkCount < 1 ||
+        captureAfterSave.embeddedFontCssBytes < 1 ||
+        captureAfterSave.embeddedFontCssBytes > 2_000_000
       ) {
-        const selection = captureAfterSwap.crossfadeEvidence;
+        throw new Error(
+          `capture proof did not use a bounded embedded zh-Hant font subset: ${JSON.stringify(captureAfterSave)}`,
+        );
+      }
+
+      if (manualSave.thumbnailType === "available") {
+        const selection = captureAfterSave.crossfadeEvidence;
         if (
           !selection?.ticket ||
-          !selection.portraits.some(
-            (portrait) =>
-              portrait.winner.includes(anchors.captureProof.newestPortrait) &&
-              portrait.leaving.some((src) =>
-                src.includes(anchors.captureProof.leavingPortrait),
-              ),
+          !selection.portraits.some((portrait) =>
+            portrait.winner.includes(anchors.captureProof.newestPortrait),
           )
         ) {
-          crossfadeFailures.push(attempt);
-          console.warn(
-            `[capture proof] attempt ${attempt} lacked portrait coexistence at winner selection: ${JSON.stringify(selection)}`,
+          throw new Error(
+            `capture proof did not select the newest portrait: ${JSON.stringify(selection)}`,
           );
-          continue;
         }
-        expect(nativeAutosave.sidecarSha256).toBe(`sha256:${selection.sha256}`);
-        proofSaveId = nativeAutosave.saveId;
+        expect(manualSave.sidecarSha256).toBe(`sha256:${selection.sha256}`);
+        proofSaveId = manualSave.saveId;
         const evidence = {
           selection,
-          nativeAutosave,
-          captureBeforeSwap,
-          captureAfterSwap,
+          manualSave,
+          captureBeforeSave,
+          captureAfterSave,
         };
         console.log(
           "[capture proof winner selection]",
@@ -917,18 +950,18 @@ describe("packaged gameplay thumbnail proof", () => {
         rootAspect = attemptRootAspect;
         break;
       }
-      unavailableInitialCaptures.push({
-        nativeAutosave,
-        captureBeforeSwap,
-        captureAfterSwap,
+      unavailableCaptures.push({
+        manualSave,
+        captureBeforeSave,
+        captureAfterSave,
       });
       console.warn(
-        `[capture proof] attempt ${attempt} committed an unavailable thumbnail; replaying the same capture transition once: ${JSON.stringify({ nativeAutosave, captureBeforeSwap, captureAfterSwap })}`,
+        `[capture proof] attempt ${attempt} committed an unavailable thumbnail; replaying the same capture once: ${JSON.stringify({ manualSave, captureBeforeSave, captureAfterSave })}`,
       );
     }
     if (rootAspect === null) {
       throw new Error(
-        `capture proof exhausted its bounded fresh-capture retry; unavailable=${JSON.stringify(unavailableInitialCaptures)} crossfadeFailures=${JSON.stringify(crossfadeFailures)}`,
+        `capture proof exhausted its bounded fresh-capture retry; unavailable=${JSON.stringify(unavailableCaptures)}`,
       );
     }
 
@@ -1001,7 +1034,10 @@ describe("packaged gameplay thumbnail proof", () => {
     await browser.execute((selector: string) => {
       (document.querySelector(selector) as HTMLButtonElement | null)?.click();
     }, anchors.captureProof.forceUnavailable);
-    await advanceCaptureProofDialogueOnce();
+    // Slot 3 stays empty for the interrogation test below.
+    const forced = await saveManualAndReturn(2, "捕捉失敗注入", false);
+    expect(forced.captureAfter.calls).toBe(forced.captureBefore.calls + 1);
+    expect(forced.captureAfter.available).toBe(forced.captureBefore.available);
     await refreshProof();
     expect(
       await browser.execute(
@@ -1016,6 +1052,10 @@ describe("packaged gameplay thumbnail proof", () => {
     await waitForDialoguePortraitAndText(
       anchors.captureProof.recoveryPortraitDialogue,
       anchors.captureProof.leavingPortrait,
+    );
+    const recovered = await saveManualAndReturn(2, "捕捉恢復", true);
+    expect(recovered.captureAfter.available).toBe(
+      recovered.captureBefore.available + 1,
     );
     await refreshProof();
     expect(
