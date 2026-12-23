@@ -2443,8 +2443,8 @@ describe("+page in-game persistence browser", () => {
     {
       caseName: "no active primary objective",
       objectives: [],
-      expectedLabel: "沒有進行中的主要目標",
-      unexpectedLabel: "追查雨夜目擊者",
+      expectedLabel: "序章",
+      unexpectedLabel: "沒有進行中的主要目標",
     },
   ])(
     "shows the $caseName in an occupied manual overwrite summary",
@@ -4106,7 +4106,25 @@ describe("+page Analysis dialogue menu", () => {
     );
   });
 
-  it("opens and restores focus from a same-scene Analysis intro dialogue", async () => {
+  it("hands focus to the advance button when RESUME is pressed by keyboard during dialogue", async () => {
+    const user = userEvent.setup();
+    render(Page);
+
+    await user.click(screen.getByRole("button", { name: "遊戲選單" }));
+    const menu = await screen.findByRole("dialog", { name: "遊戲選單" });
+    await waitFor(() =>
+      expect(
+        within(menu).getByRole("button", { name: /繼續調查/ }),
+      ).toHaveFocus(),
+    );
+    await user.keyboard(" ");
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "推進對話" })).toHaveFocus(),
+    );
+  });
+
+  it("opens from a same-scene Analysis intro dialogue and hands focus to the advance button", async () => {
     const state = currentState();
     state.scene = {
       kind: "analysis",
@@ -4141,14 +4159,16 @@ describe("+page Analysis dialogue menu", () => {
     await user.click(trigger);
     const menu = await screen.findByRole("dialog", { name: "遊戲選單" });
     await user.click(within(menu).getByRole("button", { name: /繼續調查/ }));
-    await waitFor(() => expect(trigger).toHaveFocus());
+    const advance = screen.getByRole("button", { name: "推進對話" });
+    await waitFor(() => expect(advance).toHaveFocus());
     for (const key of ["{Enter}", " "]) {
+      trigger.focus();
       await user.keyboard(key);
       const reopened = await screen.findByRole("dialog", { name: "遊戲選單" });
       await user.click(
         within(reopened).getByRole("button", { name: /繼續調查/ }),
       );
-      await waitFor(() => expect(trigger).toHaveFocus());
+      await waitFor(() => expect(advance).toHaveFocus());
     }
     expect(
       mocks.invoke.mock.calls.some(

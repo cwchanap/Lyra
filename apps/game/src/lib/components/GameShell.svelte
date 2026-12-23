@@ -211,10 +211,10 @@
     void openGameMenu(focusOrigin);
   }
 
-  // Escape is the keyboard way out: during dialogue it hands focus to the
-  // advance button, because a refocused 遊戲選單 trigger would make the next
-  // Space reopen the menu instead of advancing.
-  function closeGameMenu({ byEscape = false } = {}) {
+  // During dialogue, closing the menu hands focus to the advance button,
+  // because a refocused 遊戲選單 trigger would make the next Space reopen the
+  // menu instead of advancing.
+  function closeGameMenu() {
     if (!open) {
       return;
     }
@@ -227,7 +227,7 @@
 
     void tick().then(() => {
       const advanceButton =
-        byEscape && gameState.mode.type === "dialogue"
+        gameState.mode.type === "dialogue"
           ? mainElement?.querySelector<HTMLButtonElement>(".advance-button")
           : null;
       if (advanceButton) {
@@ -414,7 +414,7 @@
           closeMenuPanel();
           return;
         }
-        closeGameMenu({ byEscape: true });
+        closeGameMenu();
         return;
       }
 

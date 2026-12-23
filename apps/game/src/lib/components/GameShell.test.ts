@@ -1921,6 +1921,25 @@ describe("GameShell", () => {
     await vi.waitFor(() => expect(trigger).toHaveFocus());
   });
 
+  it("focuses the advance button after Resume while a command is in flight", async () => {
+    const user = userEvent.setup();
+    render(GameShell, {
+      gameState: state(),
+      onCloseCase: vi.fn(),
+      children: createRawSnippet(() => ({
+        render: () =>
+          '<button class="advance-button" aria-disabled="true">推進對話</button>',
+      })),
+    });
+    const trigger = screen.getByRole("button", { name: "遊戲選單" });
+    await user.click(trigger);
+    const dialog = await screen.findByRole("dialog", { name: "遊戲選單" });
+    await user.click(within(dialog).getByRole("button", { name: /繼續調查/ }));
+    await vi.waitFor(() =>
+      expect(screen.getByRole("button", { name: "推進對話" })).toHaveFocus(),
+    );
+  });
+
   it("offers the same header trigger after game completion", () => {
     render(GameShellHarness, {
       gameState: state({ type: "gameComplete", storyCleared: true }),

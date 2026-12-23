@@ -182,10 +182,9 @@
             {/if}
             <span>{currentSummary.chapterTitle}</span>
             <span>{currentSummary.sceneTitle}</span>
-            <span
-              >{currentSummary.activePrimaryObjectiveLabel ??
-                "沒有進行中的主要目標"}</span
-            >
+            {#if currentSummary.activePrimaryObjectiveLabel}
+              <span>{currentSummary.activePrimaryObjectiveLabel}</span>
+            {/if}
           </section>
         {/if}
       </div>
