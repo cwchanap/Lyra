@@ -277,8 +277,7 @@
     <div class="titlebar">
       <div class="titlebar-left">
         <span class="case-marker"
-          ><span class="diamond"
-          ></span>EP.&nbsp;ZERO&nbsp;·&nbsp;CASE&nbsp;OPEN</span
+          ><span class="diamond"></span>CASE&nbsp;OPEN</span
         >
         <span class="kana-strip">サイレント・ヴァーディクト</span>
       </div>
@@ -453,13 +452,10 @@
           </g>
         </svg>
 
-        <!-- The continue recap takes this spot when a save exists. -->
-        {#if !continueSummary}
-          <div class="hero-caption">
-            <b>九十秒</b>。咖啡的香氣、雨聲、心跳——<br />
-            這段空白裡，誰偷走了真相？」
-          </div>
-        {/if}
+        <div class="hero-caption" class:recap-shown={continueSummary !== null}>
+          <b>九十秒</b>。咖啡的香氣、雨聲、心跳——<br />
+          這段空白裡，誰偷走了真相？」
+        </div>
       </div>
 
       <div class="title-block">
@@ -603,7 +599,7 @@
               <span class="replay-sub">OPENING</span>
             </button>
           {:else}
-            — Episode Zero · Continue? —
+            — Continue? —
           {/if}
         </div>
         <div class="keys">
@@ -1050,6 +1046,9 @@
   }
 
   .deck {
+    /* Containing block for .continue-recap: the deck fills the same grid row
+       as the hero, so the recap's offsets are measured from the hero's top. */
+    position: relative;
     grid-column: 2;
     grid-row: 2;
     display: flex;
@@ -1059,10 +1058,6 @@
     padding-right: 8px;
   }
 
-  .continue-entry {
-    position: relative;
-  }
-
   .continue-entry > .card {
     width: 100%;
   }
@@ -1070,7 +1065,9 @@
   .continue-recap {
     position: absolute;
     z-index: 2;
-    top: 160px; /* clears .title-block, which sits at the top of the hero */
+    top: 160px; /* clears .title-block */
+    max-height: calc(100% - 160px);
+    overflow-y: auto;
     right: calc(100% + clamp(24px, 4vw, 64px));
     box-sizing: border-box;
     width: min(38vw, 440px);
@@ -1355,6 +1352,13 @@
     margin-right: 4px;
   }
 
+  /* The desktop recap takes the caption's spot; when stacked it does not. */
+  @media (min-width: 981px) {
+    .hero-caption.recap-shown {
+      display: none;
+    }
+  }
+
   @media (max-width: 980px) {
     .menu {
       grid-template-columns: 1fr;
@@ -1381,6 +1385,7 @@
     .continue-recap {
       position: static;
       width: 100%;
+      max-height: none;
       margin-top: 12px;
     }
     .title-block {
