@@ -1,5 +1,6 @@
 <script lang="ts">
   import { readSaveThumbnail } from "$lib/persistence/commands";
+  import { suggestManualDisplayName } from "$lib/persistence/manual-name";
   import type { SaveBrowserMode } from "$lib/persistence/save-browser-controller.svelte";
   import type { SaveSlotView } from "$lib/persistence/types";
   import SaveRecapDetails from "./SaveRecapDetails.svelte";
@@ -41,6 +42,12 @@
   );
   const summary = $derived(metadata?.summary ?? null);
   const displayName = $derived(metadata?.displayName ?? null);
+  // Autosaves are named "chapter · scene", which the recap already lists.
+  const repeatsRecap = $derived(
+    summary !== null &&
+      displayName ===
+        suggestManualDisplayName(summary.chapterTitle, summary.sceneTitle),
+  );
   const isValid = $derived(slot.status.type === "valid");
   const isEmpty = $derived(slot.status.type === "empty");
   const slotLabel = $derived(
@@ -145,25 +152,8 @@
     {/if}
   </div>
 
-  <div class="details">
-    {#if isEmpty}
-      <strong>空白存檔</strong>
-    {:else}
-      <strong>{displayName ?? "無法讀取存檔名稱"}</strong>
-      {#if summary}
-        <SaveRecapDetails
-          slotType={slot.reference.type}
-          savedAt={metadata?.savedAt ?? null}
-          {summary}
-          density="compact"
-        />
-      {/if}
-      {#if slot.status.type === "invalid"}
-        <p class="diagnostic" role="alert">{slot.status.diagnostic.message}</p>
-      {/if}
-    {/if}
-  </div>
-
+  <!-- Above the recap, so Load is reachable without scrolling in the
+  smallest window. -->
   {#if interactive}
     <div class="actions">
       <button
@@ -200,6 +190,27 @@
       {/if}
     </div>
   {/if}
+
+  <div class="details">
+    {#if isEmpty}
+      <strong>空白存檔</strong>
+    {:else}
+      {#if !repeatsRecap}
+        <strong>{displayName ?? "無法讀取存檔名稱"}</strong>
+      {/if}
+      {#if summary}
+        <SaveRecapDetails
+          slotType={slot.reference.type}
+          savedAt={metadata?.savedAt ?? null}
+          {summary}
+          density="compact"
+        />
+      {/if}
+      {#if slot.status.type === "invalid"}
+        <p class="diagnostic" role="alert">{slot.status.diagnostic.message}</p>
+      {/if}
+    {/if}
+  </div>
 </article>
 
 <style>
@@ -275,7 +286,7 @@
 
   .actions {
     justify-content: flex-start;
-    margin-top: 10px;
+    margin-bottom: 10px;
   }
 
   button {

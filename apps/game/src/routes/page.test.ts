@@ -586,6 +586,44 @@ describe("+page title persistence flows", () => {
     );
   });
 
+  it("asks before New Game when a save exists and starts only on confirm", async () => {
+    const user = userEvent.setup();
+    mocks.invoke.mockImplementation(async (command: string) => {
+      if (command === "list_saves") {
+        return titleDiscovery(validSlotStatus("save-1"));
+      }
+      if (command === "get_persistence_status") return { type: "healthy" };
+      if (command === "get_thumbnail_activity") return { type: "idle" };
+      if (command === "get_exit_status") return { type: "idle" };
+      if (command === "start_game") {
+        return { state: currentState(), thumbnailCapture: null };
+      }
+      return {};
+    });
+    const startCalls = () =>
+      mocks.invoke.mock.calls.filter(([command]) => command === "start_game")
+        .length;
+
+    render(Page);
+    const newGame = await screen.findByRole("button", { name: "開始新遊戲" });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "繼續遊戲" })).toBeEnabled(),
+    );
+
+    await user.click(newGame);
+    let dialog = screen.getByRole("dialog", { name: "開始新遊戲" });
+    expect(dialog).toHaveTextContent("手動存檔會保留");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(newGame).toHaveFocus());
+    expect(screen.queryByRole("dialog", { name: "開始新遊戲" })).toBeNull();
+    expect(startCalls()).toBe(0);
+
+    await user.click(newGame);
+    dialog = screen.getByRole("dialog", { name: "開始新遊戲" });
+    await user.click(within(dialog).getByRole("button", { name: "確認開始" }));
+    await waitFor(() => expect(startCalls()).toBe(1));
+  });
+
   it("discovers saves on title and disables Continue and Load for eight empty slots", async () => {
     mocks.invoke.mockImplementation(async (command: string) => {
       if (command === "list_saves") return titleDiscovery();
@@ -3252,6 +3290,9 @@ describe("+page in-game persistence browser", () => {
       expect(active).toBeInstanceOf(HTMLElement);
       expect(active).toHaveAttribute("data-gameplay-root");
     });
+    expect(screen.getByRole("status", { name: "儲存結果" })).toHaveTextContent(
+      "已儲存",
+    );
   });
 });
 
@@ -4006,6 +4047,19 @@ describe("+page Analysis dialogue menu", () => {
     gameState.error = null;
     gameState.loading = false;
     gameState.inFlight = false;
+  });
+
+  it("hands focus to the advance button when Escape closes the menu during dialogue", async () => {
+    const user = userEvent.setup();
+    render(Page);
+
+    await user.click(screen.getByRole("button", { name: "遊戲選單" }));
+    await screen.findByRole("dialog", { name: "遊戲選單" });
+    await user.keyboard("{Escape}");
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "推進對話" })).toHaveFocus(),
+    );
   });
 
   it("opens and restores focus from a same-scene Analysis intro dialogue", async () => {

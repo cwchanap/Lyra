@@ -1355,11 +1355,16 @@ describe("packaged Analysis Beat 8.5 journey", () => {
         next.scene.kind === "analysis" &&
         next.mode.type === "dialogue" &&
         next.mode.current.kind === "line" &&
-        next.mode.current.text === "工單那條線，黑瀨刑警在幫我們談。"
+        next.mode.current.text ===
+          "外包要進場，得有維護工單。黑瀨刑警在幫我們向承包商要。"
       );
     }, 160);
     state = await getPackagedGameState();
-    expectDialogueLine(state, "早坂茜", "工單那條線，黑瀨刑警在幫我們談。");
+    expectDialogueLine(
+      state,
+      "早坂茜",
+      "外包要進場，得有維護工單。黑瀨刑警在幫我們向承包商要。",
+    );
     await advanceDialogueUntil(
       async () => (await getPackagedGameState()).scene.id !== ANALYSIS_SCENE_ID,
       160,

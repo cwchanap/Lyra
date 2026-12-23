@@ -305,7 +305,7 @@
       <div class="titlebar-right">
         <span><span class="dot"></span>KAGAMI 連線中</span>
         <span class="vline"></span>
-        <span>FILE&nbsp;00&nbsp;/&nbsp;08</span>
+        <span>FILE&nbsp;00&nbsp;/&nbsp;05</span>
         <span class="vline"></span>
         <span>{clock}</span>
       </div>
@@ -474,8 +474,7 @@
         </svg>
 
         <div class="hero-caption" class:recap-shown={continueSummary !== null}>
-          <b>九十秒</b>。咖啡的香氣、雨聲、心跳——<br />
-          這段空白裡，誰偷走了真相？」
+          「門沒有說謊。<br />是人，把它說成了另一個故事。」
         </div>
       </div>
 
@@ -1026,21 +1025,6 @@
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
     max-width: 380px;
   }
-  .hero-caption b {
-    font-weight: 700;
-    color: var(--crimson);
-    border-bottom: 1px solid var(--crimson);
-    padding-bottom: 1px;
-  }
-  .hero-caption::before {
-    content: "「";
-    position: absolute;
-    top: -2px;
-    left: 8px;
-    font-family: var(--display-jp);
-    font-size: 22px;
-    color: var(--crimson);
-  }
 
   .title-block {
     position: absolute;
@@ -1189,9 +1173,19 @@
   .card:active:not(:disabled) {
     transform: translateX(0);
   }
+  /* Dim the contents, not the card: the entrance animation's fill pins the
+     card's own opacity at 1. */
   .card:disabled {
-    opacity: 0.4;
+    background: transparent;
+    border-style: dashed;
     cursor: not-allowed;
+  }
+  .card:disabled > * {
+    opacity: 0.32;
+    filter: grayscale(1);
+  }
+  .card:disabled .chip {
+    visibility: hidden;
   }
 
   .card .num {
@@ -1352,7 +1346,7 @@
     font-size: 11px;
   }
   .footer-center .replay-zh {
-    font-family: var(--display-jp);
+    font-family: var(--serif-jp);
     font-size: 13px;
     letter-spacing: 0.14em;
   }
@@ -1384,13 +1378,63 @@
   }
 
   /* The desktop recap takes the caption's spot; when stacked it does not. */
-  @media (min-width: 981px) {
+  @media (min-width: 761px) {
     .hero-caption.recap-shown {
       display: none;
     }
   }
 
   @media (max-width: 980px) {
+    .kana-strip {
+      display: none;
+    }
+    .titlebar-right {
+      gap: 12px;
+      white-space: nowrap;
+    }
+  }
+
+  /* Short windows (down to the 800x600 minimum): keep the two columns and
+     tighten them, so all six entries are on screen at launch. */
+  @media (min-width: 761px) and (max-height: 700px) {
+    .menu {
+      padding-block: 16px;
+      gap: 12px;
+    }
+    .eye-wrap {
+      width: min(420px, 74%);
+      margin-top: 48px;
+    }
+    .deck {
+      gap: 8px;
+    }
+    .card {
+      grid-template-columns: 44px 1fr auto;
+      gap: 12px;
+      padding: 9px 16px 9px 18px;
+    }
+    .card .num {
+      font-size: 28px;
+    }
+    .card .label .zh {
+      font-size: 20px;
+    }
+    .card .label .sub {
+      margin-top: 4px;
+      font-size: 10px;
+    }
+    .footer {
+      padding-top: 10px;
+    }
+    .footer-row {
+      grid-template-columns: 1fr auto;
+    }
+    .narration {
+      display: none;
+    }
+  }
+
+  @media (max-width: 760px) {
     .menu {
       grid-template-columns: 1fr;
       grid-template-rows: auto auto auto auto;

@@ -367,7 +367,15 @@ pub(crate) fn discover_saves(
     }
 }
 
-pub(crate) fn select_autosave_target(slots: &[SaveSlotView]) -> Result<SaveSlotRef, GameError> {
+/// Picks the autosave slot for a write made in `chapter_id`/`scene_id`: the
+/// slot that already holds that scene, else the lowest empty slot, else the
+/// oldest. The autosave slots therefore keep the last scenes played rather
+/// than the last few lines.
+pub(crate) fn select_autosave_target(
+    slots: &[SaveSlotView],
+    chapter_id: &str,
+    scene_id: &str,
+) -> Result<SaveSlotRef, GameError> {
     let mut autos = slots
         .iter()
         .filter(|slot| matches!(slot.reference, SaveSlotRef::Auto { .. }))
@@ -376,6 +384,13 @@ pub(crate) fn select_autosave_target(slots: &[SaveSlotView]) -> Result<SaveSlotR
         SaveSlotRef::Auto { slot } => slot,
         SaveSlotRef::Manual { .. } => unreachable!("filtered autosaves"),
     });
+    if let Some(same_scene) = autos
+        .iter()
+        .filter(|slot| scene_metadata(slot, chapter_id, scene_id).is_some())
+        .max_by_key(|slot| slot.observed_modified_at)
+    {
+        return Ok(same_scene.reference);
+    }
     if let Some(empty) = autos
         .iter()
         .find(|slot| matches!(slot.status, SaveSlotStatusView::Empty))
@@ -394,6 +409,40 @@ pub(crate) fn select_autosave_target(slots: &[SaveSlotView]) -> Result<SaveSlotR
         .min_by_key(|(modified_at, number, _)| (*modified_at, *number))
         .map(|(_, _, reference)| reference)
         .ok_or_else(GameError::save_discovery_unavailable)
+}
+
+/// Metadata of a loadable slot that holds `chapter_id`/`scene_id`.
+fn scene_metadata<'a>(
+    slot: &'a SaveSlotView,
+    chapter_id: &str,
+    scene_id: &str,
+) -> Option<&'a SaveMetadataView> {
+    match &slot.status {
+        SaveSlotStatusView::Valid { metadata }
+            if metadata.summary.chapter_id == chapter_id
+                && metadata.summary.scene_id == scene_id =>
+        {
+            Some(metadata)
+        }
+        _ => None,
+    }
+}
+
+/// The screenshot `target` already stores for `chapter_id`/`scene_id`, so a
+/// write without a new capture can keep the save card's image.
+pub(crate) fn read_scene_thumbnail(
+    fs: &dyn SaveFilesystem,
+    root: &Path,
+    slots: &[SaveSlotView],
+    target: SaveSlotRef,
+    chapter_id: &str,
+    scene_id: &str,
+) -> Option<Vec<u8>> {
+    let metadata = slots
+        .iter()
+        .find(|slot| slot.reference == target)
+        .and_then(|slot| scene_metadata(slot, chapter_id, scene_id))?;
+    read_save_thumbnail(fs, root, target, &metadata.save_id).ok()
 }
 
 pub(crate) fn select_continue_candidate(slots: &[SaveSlotView]) -> Option<SaveSlotRef> {
@@ -2962,7 +3011,7 @@ mod tests {
             selection_slot(SaveSlotRef::Auto { slot: 5 }, Some(third), None, true),
         ];
         assert_eq!(
-            select_autosave_target(&slots).unwrap(),
+            select_autosave_target(&slots, "chapter_1", "unsaved_scene").unwrap(),
             SaveSlotRef::Auto { slot: 2 }
         );
 
@@ -2973,7 +3022,7 @@ mod tests {
             true,
         );
         assert_eq!(
-            select_autosave_target(&slots).unwrap(),
+            select_autosave_target(&slots, "chapter_1", "unsaved_scene").unwrap(),
             SaveSlotRef::Auto { slot: 2 },
             "invalid/corrupt entries are occupied and savedAt cannot override mtime"
         );
@@ -2985,14 +3034,52 @@ mod tests {
             true,
         );
         assert_eq!(
-            select_autosave_target(&slots).unwrap(),
+            select_autosave_target(&slots, "chapter_1", "unsaved_scene").unwrap(),
             SaveSlotRef::Auto { slot: 3 }
         );
         slots[2] = selection_slot(SaveSlotRef::Auto { slot: 3 }, Some(third), None, false);
         assert_eq!(
-            select_autosave_target(&slots).unwrap(),
+            select_autosave_target(&slots, "chapter_1", "unsaved_scene").unwrap(),
             SaveSlotRef::Auto { slot: 1 },
             "equal mtimes use ascending autosave slot"
+        );
+    }
+
+    #[test]
+    fn autosave_rotation_overwrites_the_slot_already_holding_the_same_scene() {
+        let at = |seconds| Some(UNIX_EPOCH + Duration::from_secs(seconds));
+        let in_scene = |number, modified_at, scene_id: &str, valid| {
+            let mut slot =
+                selection_slot(SaveSlotRef::Auto { slot: number }, modified_at, None, valid);
+            if let SaveSlotStatusView::Valid { metadata } = &mut slot.status {
+                metadata.summary.chapter_id = "chapter_1".into();
+                metadata.summary.scene_id = scene_id.into();
+            }
+            slot
+        };
+        let slots = vec![
+            in_scene(1, at(2), "scene_a", true),
+            in_scene(2, at(9), "scene_b", true),
+            in_scene(3, None, "scene_b", true),
+            in_scene(4, at(5), "scene_b", false),
+            in_scene(5, at(3), "scene_b", true),
+        ];
+        let target =
+            |chapter_id, scene_id| select_autosave_target(&slots, chapter_id, scene_id).unwrap();
+
+        assert_eq!(
+            target("chapter_1", "scene_b"),
+            SaveSlotRef::Auto { slot: 2 },
+            "the newest valid slot of the scene wins over empty and older slots"
+        );
+        assert_eq!(
+            target("chapter_1", "scene_c"),
+            SaveSlotRef::Auto { slot: 3 }
+        );
+        assert_eq!(
+            target("chapter_2", "scene_a"),
+            SaveSlotRef::Auto { slot: 3 },
+            "scene IDs are chapter-scoped"
         );
     }
 
@@ -3460,7 +3547,8 @@ mod tests {
             .collect::<Vec<_>>();
         let mut targets = Vec::new();
         for tick in 1..=6 {
-            let target = select_autosave_target(&slots).unwrap();
+            let target =
+                select_autosave_target(&slots, "chapter_1", &format!("scene_{tick}")).unwrap();
             targets.push(slot_number(target));
             let index = usize::from(slot_number(target) - 1);
             slots[index] = selection_slot(

@@ -40,6 +40,8 @@
   let backTarget = $state<BackTarget | null>(null);
   let focusedItemKey = $state<CaseFileKey | null>(null);
   let panel = $state<HTMLElement>();
+  let list = $state<HTMLElement>();
+  let detail = $state<HTMLElement>();
   let model = $derived<CaseFileModel>(buildCaseFileModel(gameState));
   let selectedItem = $derived(
     selectedKey === null ? null : (model.itemsByKey.get(selectedKey) ?? null),
@@ -84,6 +86,16 @@
         focusAfterInvalidation(nextKey);
       }
     }
+  });
+
+  // Each column keeps its own scroll, so start a new section or item at the top.
+  $effect(() => {
+    void section;
+    if (list) list.scrollTop = 0;
+  });
+  $effect(() => {
+    void selectedKey;
+    if (detail) detail.scrollTop = 0;
   });
 
   const emptyText: Record<CaseFileSection, string> = {
@@ -214,7 +226,7 @@
     />
   </div>
 
-  <div class="case-file-list">
+  <div class="case-file-list" bind:this={list}>
     <CaseFileItemList
       {section}
       items={itemsFor(section)}
@@ -225,7 +237,7 @@
     />
   </div>
 
-  <div class="case-file-detail">
+  <div class="case-file-detail" bind:this={detail}>
     {#if backTarget !== null}
       <button type="button" {disabled} onclick={goBack}>返回上一項</button>
     {/if}
@@ -289,29 +301,120 @@
     display: grid;
     gap: 1rem;
     grid-template-columns:
-      minmax(9.5rem, 0.55fr) minmax(12rem, 0.8fr)
+      minmax(9rem, 0.55fr) minmax(11rem, 0.8fr)
       minmax(0, 1.65fr);
-    align-items: start;
+    grid-template-rows: minmax(0, 1fr);
+    height: 100%;
+    color: var(--bone);
+    font-family: var(--serif-jp);
   }
 
-  .case-file-rail {
-    position: sticky;
-    top: 0;
-    align-self: start;
+  /* List and detail scroll on their own, so picking a row never pushes its
+     details out of view. */
+  .case-file-rail,
+  .case-file-list,
+  .case-file-detail {
+    min-width: 0;
+    min-height: 0;
   }
 
   .case-file-list,
   .case-file-detail {
-    min-width: 0;
+    overflow-y: auto;
+    padding-right: 4px;
   }
 
-  @media (max-width: 900px) {
+  .case-file-detail {
+    padding: 0 4px 0 1rem;
+    border-left: 1px solid var(--rule);
+  }
+
+  /* Raw buttons in every column get the game menu's button look. */
+  .case-file-panel :global(button) {
+    box-sizing: border-box;
+    padding: 9px 12px;
+    border: 1px solid var(--rule-strong);
+    background: rgba(236, 228, 207, 0.04);
+    color: var(--bone);
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+  }
+
+  .case-file-panel :global(button:hover:not(:disabled)),
+  .case-file-panel :global(button:focus-visible) {
+    border-color: var(--crimson);
+    background: var(--crimson-soft);
+    outline: none;
+  }
+
+  .case-file-panel :global(button[role="tab"][aria-selected="true"]),
+  .case-file-panel :global(button[aria-current="true"]) {
+    border-color: var(--crimson);
+    background: var(--crimson-soft);
+    box-shadow: inset 3px 0 0 var(--crimson);
+  }
+
+  .case-file-panel :global(button:disabled) {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  .case-file-detail :global(h2) {
+    margin: 0 0 10px;
+    font-size: 18px;
+    line-height: 1.4;
+  }
+
+  .case-file-detail :global(h3) {
+    margin: 16px 0 6px;
+    color: var(--bone-faint);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+  }
+
+  .case-file-detail :global(p) {
+    margin: 0 0 8px;
+    font-size: 14px;
+    line-height: 1.7;
+  }
+
+  .case-file-detail :global(ul) {
+    display: grid;
+    gap: 6px;
+    margin: 0 0 8px;
+    padding: 0;
+    list-style: none;
+    font-size: 14px;
+  }
+
+  .case-file-detail :global(nav) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  /* Short enough that the text under the picture is still on screen. */
+  .case-file-detail :global(.case-file-record-image) {
+    display: block;
+    max-width: 100%;
+    max-height: min(26vh, 240px);
+    margin: 0 0 10px;
+    object-fit: contain;
+  }
+
+  @media (max-width: 720px) {
     .case-file-panel {
       grid-template-columns: 1fr;
+      grid-template-rows: none;
+      height: auto;
     }
 
-    .case-file-rail {
-      position: static;
+    .case-file-detail {
+      border-left: 0;
+      padding-left: 0;
     }
   }
 </style>

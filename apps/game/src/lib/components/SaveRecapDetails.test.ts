@@ -113,7 +113,7 @@ describe("SaveRecapDetails", () => {
 
     expect(screen.getByText(/第一章.*雨中的證言/)).toBeInTheDocument();
     expect(screen.getByText("律師事務所")).toBeInTheDocument();
-    expect(screen.getByText("沒有進行中的主要目標")).toBeInTheDocument();
+    expect(screen.queryByText("主要目標")).not.toBeInTheDocument();
     expect(screen.queryByTestId("saved-at")).not.toBeInTheDocument();
     expect(screen.queryAllByTestId("recap-summary-copy")).toHaveLength(0);
     expect(screen.queryByText(/沒有摘要|No summary/i)).not.toBeInTheDocument();

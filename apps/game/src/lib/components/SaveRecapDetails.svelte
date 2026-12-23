@@ -79,22 +79,24 @@
     {/if}
   </div>
 
-  <div class="recap-section objective-section">
-    <span class="recap-kicker">主要目標</span>
-    <strong class="recap-title objective-label">
-      {summary.activePrimaryObjectiveLabel ?? "沒有進行中的主要目標"}
-    </strong>
-    {#if summary.activePrimaryObjectiveSummary}
-      <p
-        class="summary-copy"
-        class:compact-clamp={density === "compact"}
-        class:expanded-copy={density === "expanded"}
-        data-testid="recap-summary-copy"
-      >
-        {summary.activePrimaryObjectiveSummary}
-      </p>
-    {/if}
-  </div>
+  {#if summary.activePrimaryObjectiveLabel}
+    <div class="recap-section objective-section">
+      <span class="recap-kicker">主要目標</span>
+      <strong class="recap-title objective-label">
+        {summary.activePrimaryObjectiveLabel}
+      </strong>
+      {#if summary.activePrimaryObjectiveSummary}
+        <p
+          class="summary-copy"
+          class:compact-clamp={density === "compact"}
+          class:expanded-copy={density === "expanded"}
+          data-testid="recap-summary-copy"
+        >
+          {summary.activePrimaryObjectiveSummary}
+        </p>
+      {/if}
+    </div>
+  {/if}
 </div>
 
 <style>

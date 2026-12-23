@@ -76,7 +76,7 @@
       <section class="slot-group" role="group" aria-label="自動存檔">
         <div class="group-heading">
           <h3>自動存檔</h3>
-          <p>自動存檔已滿時，將自動取代最舊的存檔。</p>
+          <p>每個場景佔一個自動存檔；已滿時取代最舊的。</p>
         </div>
         <div class="slot-grid">
           {#each autosaves as slot (`${slot.reference.type}-${slot.reference.slot}`)}

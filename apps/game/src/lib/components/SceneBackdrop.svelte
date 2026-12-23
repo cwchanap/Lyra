@@ -60,6 +60,12 @@
     min-height: 1px;
   }
 
+  /* Wraps at the left so the centre of the picture, where clocks, doors and
+     faces usually are, stays clear. */
+  .backdrop > :global(.stamp) {
+    max-width: min(46%, 36rem);
+  }
+
   .backdrop :global(img.background-image) {
     position: fixed;
     inset: 0;

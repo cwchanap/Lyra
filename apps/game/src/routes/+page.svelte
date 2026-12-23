@@ -218,8 +218,11 @@
   let continueFailure = $state<GameError | null>(null);
   let newGameFailure = $state<GameError | null>(null);
   let confirmingNewGameWithoutSaving = $state(false);
+  // New Game asks first when there is progress on disk to lose.
+  let confirmingNewGame = $state(false);
   let titleLayerOpen = $derived(
     titleBrowserOpen ||
+      confirmingNewGame ||
       titleLoadFailure !== null ||
       continueFailure !== null ||
       newGameFailure !== null ||
@@ -304,6 +307,9 @@
   let pendingDeleteSlot = $state<SaveSlotView | null>(null);
   let pendingManualSubmission = $state<SaveNameSubmission | null>(null);
   let manualSaveFailure = $state<GameError | null>(null);
+  // Short "saved" notice after a successful manual save.
+  let manualSaveNotice = $state(false);
+  let manualSaveNoticeTimer: ReturnType<typeof setTimeout> | undefined;
   let deleteFailure = $state<GameError | null>(null);
   let loadFailure = $state<{
     diagnostic: GameError;
@@ -932,6 +938,11 @@
     // that effect and can leave focus behind the failure modal, so only restore
     // focus after a successful save.
     if (!succeeded) return;
+    clearTimeout(manualSaveNoticeTimer);
+    manualSaveNotice = true;
+    manualSaveNoticeTimer = setTimeout(() => {
+      manualSaveNotice = false;
+    }, 2500);
     await tick();
     const presentTrigger = document.querySelector<HTMLElement>(
       "[data-interrogation-game-menu]",
@@ -1007,6 +1018,25 @@
     } catch (error) {
       newGameFailure = asGameError(error);
     }
+  }
+
+  async function requestNewGame(): Promise<void> {
+    const hasSave = titleDiscovery?.browser.slots.some(
+      (slot) => slot.status.type !== "empty",
+    );
+    if (!hasSave) {
+      // Still inside the click stack, which the opening video needs.
+      await handleStartGame();
+      return;
+    }
+    confirmingNewGame = true;
+  }
+
+  function cancelNewGameConfirmation(): void {
+    confirmingNewGame = false;
+    void tick().then(() =>
+      document.querySelector<HTMLElement>('[aria-label="開始新遊戲"]')?.focus(),
+    );
   }
 
   /**
@@ -1272,6 +1302,7 @@
 
   onDestroy(() => {
     acquisitionController.clear();
+    clearTimeout(manualSaveNoticeTimer);
   });
 
   $effect(() => {
@@ -1969,7 +2000,7 @@
     bind:this={openingPlayer}
   />
   <MainMenu
-    onNewGame={handleStartGame}
+    onNewGame={requestNewGame}
     onContinue={handleContinue}
     onLoad={() => {
       if (titleDiscovery) openTitleBrowser(titleDiscovery);
@@ -1983,6 +2014,18 @@
     inert={titleLayerOpen || openingActive || startingNewGame}
     suppressScroll={openingActive}
   />
+  {#if confirmingNewGame}
+    <div data-save-thumbnail-exclude="">
+      <SaveConfirmationDialog
+        kind="newGame"
+        onCancel={cancelNewGameConfirmation}
+        onConfirm={() => {
+          confirmingNewGame = false;
+          void handleStartGame();
+        }}
+      />
+    </div>
+  {/if}
   {#if startingNewGame && !titleLayerOpen && (openingSealed || !openingActive)}
     <!-- Black handoff cover: keeps the title invisible between the opening
          finishing and the loading/gameplay branches taking over. Turns on in
@@ -2171,6 +2214,16 @@
     {persistenceStore.persistenceStatus.diagnostic.message}
   </p>
 {/if}
+{#if gameState.value && manualSaveNotice}
+  <p
+    class="manual-save-notice"
+    role="status"
+    aria-label="儲存結果"
+    data-save-thumbnail-exclude=""
+  >
+    已儲存。
+  </p>
+{/if}
 {#if gameState.value && persistenceStore.thumbnailActivity.type === "unavailable"}
   <p
     class="thumbnail-warning"
@@ -2268,7 +2321,8 @@
     padding: 16px;
   }
   .persistence-health-warning,
-  .thumbnail-warning {
+  .thumbnail-warning,
+  .manual-save-notice {
     position: fixed;
     right: 18px;
     bottom: 18px;
@@ -2277,12 +2331,17 @@
     margin: 0;
     padding: 10px 14px;
     border: 1px solid var(--rule-strong);
-    background: var(--void);
+    background: var(--ink);
     color: var(--bone);
     pointer-events: none;
   }
   .thumbnail-warning {
     bottom: 70px;
+  }
+  .manual-save-notice {
+    top: 18px;
+    bottom: auto;
+    border-color: var(--cyan);
   }
   .persistence-overlay,
   .recovery-backdrop {
@@ -2305,7 +2364,7 @@
     width: min(560px, 100%);
     padding: 22px;
     border: 1px solid var(--rule-strong);
-    background: var(--void);
+    background: var(--ink);
     color: var(--bone);
   }
   .recovery-actions {

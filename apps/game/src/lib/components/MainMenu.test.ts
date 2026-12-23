@@ -327,7 +327,7 @@ describe("MainMenu", () => {
   });
 
   it("marks the hero quote as replaced only while a recap is shown", () => {
-    const heroQuote = () => screen.getByText("九十秒").parentElement;
+    const heroQuote = () => screen.getByText(/門沒有說謊/);
     const empty = render(MainMenu, {
       onNewGame: vi.fn(),
       discovery: titleDiscovery(),

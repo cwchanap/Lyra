@@ -67,6 +67,7 @@
         type="button"
         role="tab"
         aria-selected={active}
+        class:empty={counts[entry] === 0}
         aria-controls={`case-file-section-${entry}`}
         tabindex={index === rovingIndex ? 0 : -1}
         data-submenu-initial-focus={active ? "" : undefined}
@@ -78,7 +79,7 @@
         }}
       >
         {caseFileSectionLabels[entry]}
-        {counts[entry]} 項
+        <span class="count">{counts[entry]} 項</span>
       </button>
     {/each}
   </div>
@@ -91,7 +92,23 @@
   }
 
   button[role="tab"] {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
     width: 100%;
     text-align: left;
+  }
+
+  .count {
+    color: var(--bone-dim);
+    white-space: nowrap;
+  }
+
+  button.empty > * {
+    opacity: 0.45;
+  }
+
+  button.empty {
+    color: var(--bone-faint);
   }
 </style>

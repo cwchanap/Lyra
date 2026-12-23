@@ -125,7 +125,8 @@ describe("Case File packaged flow", () => {
     expect(layout!.railLeft).toBeLessThan(layout!.listLeft);
     expect(layout!.listLeft).toBeLessThan(layout!.detailLeft);
     expect(layout!.scrollOwnerOverflowY).toBe("auto");
-    expect(layout!.nestedScrollOwners).toBe(0);
+    // The list and the detail column each scroll on their own.
+    expect(layout!.nestedScrollOwners).toBe(2);
     expect(layout!.actionReachable).toBe(true);
 
     await browser.keys("Escape");
