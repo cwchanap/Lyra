@@ -57,9 +57,23 @@
 </section>
 
 <style>
+  ul {
+    display: grid;
+    gap: 0.35rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
   button {
     width: 100%;
     text-align: left;
+  }
+
+  p {
+    margin: 0;
+    color: var(--bone-dim);
+    font-size: 13px;
   }
 
   .statement-speaker,

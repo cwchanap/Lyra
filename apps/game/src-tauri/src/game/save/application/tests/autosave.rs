@@ -432,7 +432,7 @@ async fn prior_generation_high_revision_never_suppresses_new_generation_low_revi
 }
 
 #[tokio::test(start_paused = true)]
-async fn ordinary_recovery_points_rotate_and_record_generation_scoped_success() {
+async fn same_scene_recovery_points_reuse_the_slot_and_record_generation_scoped_success() {
     let fixture = application_fixture_at_revision(0);
     for revision in [8, 9] {
         set_revision(&fixture.persistence, revision);
@@ -453,10 +453,10 @@ async fn ordinary_recovery_points_rotate_and_record_generation_scoped_success() 
     let written = fixture.persistence.last_successful_write().unwrap();
     assert_eq!(written.session_generation, 1);
     assert_eq!(written.durable_revision, 9);
-    assert_eq!(written.slot, SaveSlotRef::Auto { slot: 2 });
+    assert_eq!(written.slot, SaveSlotRef::Auto { slot: 1 });
     assert_eq!(
         fixture.persistence.autosave_target(1),
-        Some(SaveSlotRef::Auto { slot: 2 })
+        Some(SaveSlotRef::Auto { slot: 1 })
     );
 }
 

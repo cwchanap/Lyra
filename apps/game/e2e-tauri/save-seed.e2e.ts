@@ -207,8 +207,8 @@ describe("save seed", () => {
       throw new Error("no autosave envelope exists");
     }
     // HPA-549: acknowledgements persist through the ordinary autosave path,
-    // which selects the oldest slot per write rather than pinning one target
-    // per acknowledgement. Assert the contract that matters: a fresh revision
+    // which reuses the scene's slot rather than pinning one target per
+    // acknowledgement. Assert the contract that matters: a fresh revision
     // landed and its snapshot carries no pending acquisition event.
     expect(secondAcknowledgementAutosave.envelope.saveId).not.toBe(
       firstAcknowledgementAutosave.envelope.saveId,

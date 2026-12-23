@@ -1,5 +1,4 @@
 import {
-  advanceDialogueOnce,
   assertSaveE2ePhase,
   clickButton,
   clickDialogButton,
@@ -12,6 +11,7 @@ import {
   getPackagedGameState,
   invokePackagedCommand,
   jsClick,
+  jumpToProductionScene,
   loadTitleSlot,
   openGameMenu,
   openTitleLoadBrowser,
@@ -61,6 +61,21 @@ const MANAGEMENT_PHASES = [
   SAVE_E2E_PHASE_NAMES.managementMissingThumbnail,
   SAVE_E2E_PHASE_NAMES.managementCorruptThumbnail,
 ] as const;
+
+const ROTATION_SCENE_IDS = [
+  "scene_0",
+  "scene_2",
+  "scene_5",
+  "scene_6",
+  "scene_10_5",
+  "scene_11",
+  "investigation_scene_1",
+  "investigation_scene_3",
+  "investigation_scene_7",
+  "investigation_scene_8",
+  "investigation_scene_9",
+  "investigation_scene_p1",
+];
 
 type ManagementControl = {
   seedDocumentIdentity?: string;
@@ -122,9 +137,11 @@ async function seedRotationAndOverwrite(): Promise<void> {
   await seedOwnedManualSlotWithThumbnail(1, anchors.unicodeSave.unicodeName);
   await seedOwnedManualSlotWithThumbnail(2, "管理流程手動存檔二");
 
+  // Each scene keeps one autosave slot, so rotation is driven by visiting
+  // different scenes.
   const observedRecoveryPoints = new Map<string, number>();
-  for (let attempt = 0; attempt < 12; attempt++) {
-    await advanceDialogueOnce();
+  for (const sceneId of ROTATION_SCENE_IDS) {
+    await jumpToProductionScene(sceneId);
     await browser.pause(700);
     await waitForPersistenceIdle();
     for (const slot of autosaveSlots()) {

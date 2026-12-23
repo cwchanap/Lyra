@@ -654,9 +654,9 @@
 
   .stale-card strong {
     overflow-wrap: anywhere;
-    font-family: var(--display-jp);
+    font-family: var(--serif-jp);
     font-size: 0.88rem;
-    font-weight: 400;
+    font-weight: 500;
   }
 
   .stale-card span {

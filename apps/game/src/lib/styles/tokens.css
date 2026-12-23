@@ -44,10 +44,15 @@
   --rule: rgba(236, 228, 207, 0.14);
   --rule-strong: rgba(236, 228, 207, 0.32);
 
-  --display-jp: "Dela Gothic One", "Noto Serif TC", serif;
+  /* Dela Gothic One is a Japanese face without some Traditional Chinese glyphs
+     (啡, 哪, 查); Noto Sans TC is loaded at 900 only, so those match its
+     weight instead of dropping to a thin serif mid-word. */
+  --display-jp: "Dela Gothic One", "Noto Sans TC", "Noto Serif TC", serif;
   --serif-jp: "Shippori Mincho", "Noto Serif TC", serif;
   --body-jp: "Shippori Mincho", "Noto Serif TC", serif;
-  --impact: "Antonio", "Dela Gothic One", sans-serif;
+  /* Latin and digits only: these labels are small, and a heavy display face
+     turns their CJK into blobs, so CJK falls through to the body face. */
+  --impact: "Antonio", "Shippori Mincho", "Noto Serif TC", sans-serif;
   --serif-it: "Cormorant Garamond", serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
 }

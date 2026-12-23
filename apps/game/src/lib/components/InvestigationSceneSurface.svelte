@@ -1387,15 +1387,16 @@
     text-align: center;
   }
 
+  /* Above the box: inside it the name covers the face, and a narrow box
+     would truncate it. */
   .character-name {
     position: absolute;
-    top: 10px;
-    right: 10px;
+    bottom: calc(100% + 8px);
+    left: 50%;
+    translate: -50%;
     z-index: 2;
     transform: translateY(-2px);
-    max-width: min(220px, calc(100% - 20px));
     padding: 6px 10px 5px;
-    overflow: hidden;
     background: rgba(10, 10, 16, 0.82);
     border: 1px solid transparent;
     color: var(--bone);
@@ -1404,7 +1405,6 @@
     letter-spacing: 0.08em;
     opacity: 0;
     pointer-events: none;
-    text-overflow: ellipsis;
     white-space: nowrap;
     transition:
       border-color 0.18s,

@@ -152,7 +152,7 @@ describe("SaveBrowser", () => {
       "4",
     );
     expect(
-      screen.getByText("自動存檔已滿時，將自動取代最舊的存檔。"),
+      screen.getByText("每個場景佔一個自動存檔；已滿時取代最舊的。"),
     ).toBeInTheDocument();
   });
 
@@ -199,7 +199,7 @@ describe("SaveBrowser", () => {
 
     expect(screen.queryByText(/自動存檔 1/)).not.toBeInTheDocument();
     expect(
-      screen.queryByText("自動存檔已滿時，將自動取代最舊的存檔。"),
+      screen.queryByText("每個場景佔一個自動存檔；已滿時取代最舊的。"),
     ).not.toBeInTheDocument();
     expect(screen.getAllByText(/手動存檔 \d/)).toHaveLength(3);
 

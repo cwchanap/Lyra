@@ -516,7 +516,6 @@
         <p class="eyebrow">分析工作台</p>
         <h1>本案分析</h1>
         <p class="rail-scene-title">{analysis.title}</p>
-        <p class="rail-summary">{analysis.summary}</p>
       </div>
 
       <nav class="board-navigation" aria-label="分析板導覽">
@@ -855,13 +854,6 @@
     font-family: var(--display-jp);
     font-size: 0.94rem;
     font-weight: 700;
-  }
-
-  .rail-summary {
-    color: var(--bone-dim);
-    font-family: var(--serif-jp);
-    font-size: 0.82rem;
-    line-height: 1.6;
   }
 
   .eyebrow {

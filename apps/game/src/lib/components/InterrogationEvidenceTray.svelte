@@ -724,6 +724,9 @@
 
   .record-visual {
     display: grid;
+    /* A definite row, so a tall image is cropped to the box instead of
+    stretching the row and showing only a strip. */
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
     width: 100%;
     height: 106px;
@@ -735,7 +738,7 @@
   .record-visual img {
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
   }
 
   .record-seal,
@@ -776,6 +779,9 @@
     min-height: 96px;
     padding: 14px 18px;
     overflow-y: auto;
+    /* Fixed: a panel that grows on hover or focus reflows the grid and moves
+    the tile under the pointer before it can be clicked. */
+    height: 128px;
     border: 1px solid rgba(236, 228, 207, 0.16);
     border-left: 2px solid rgba(236, 228, 207, 0.16);
     background: rgba(9, 9, 15, 0.72);
@@ -913,6 +919,7 @@
     .record-detail {
       max-height: 112px;
       min-height: 64px;
+      height: 96px;
     }
   }
 

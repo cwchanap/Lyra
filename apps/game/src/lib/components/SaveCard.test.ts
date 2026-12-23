@@ -169,7 +169,7 @@ describe("SaveCard", () => {
       mode: "titleLoad",
     });
 
-    expect(screen.getByText("沒有進行中的主要目標")).toBeInTheDocument();
+    expect(screen.queryByText("主要目標")).not.toBeInTheDocument();
     expect(screen.getByText("無法顯示預覽")).toBeInTheDocument();
   });
 

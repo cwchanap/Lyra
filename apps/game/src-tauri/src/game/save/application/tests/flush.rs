@@ -270,6 +270,79 @@ async fn blocking_flush_preserves_a_terminal_thumbnail_from_the_covered_autosave
 }
 
 #[tokio::test(start_paused = true)]
+async fn autosaves_keep_one_slot_and_one_image_per_scene() {
+    let fixture = application_fixture_at(3, 0);
+    let set_revision = |revision| {
+        let mut session = fixture.session.lock().unwrap();
+        session.engine.as_mut().unwrap().durable_revision = revision;
+    };
+    let written = || {
+        let receipt = fixture.persistence.last_successful_write().unwrap();
+        let envelope = crate::game::save::storage::read_save_envelope(
+            fixture.filesystem.as_ref(),
+            &fixture.persistence.root,
+            receipt.slot,
+            &receipt.save_id,
+        )
+        .unwrap();
+        (receipt, envelope)
+    };
+    let flush = || async {
+        fixture
+            .persistence
+            .flush_session(FlushOperation::ManualSave)
+            .await
+            .unwrap()
+    };
+
+    set_revision(1);
+    let request = fixture.persistence.notify_durable_commit(3, 1).unwrap();
+    fixture
+        .persistence
+        .submit_thumbnail(&request.ticket, &png_fixture(320, 180))
+        .unwrap();
+    flush().await;
+    let (first, _) = written();
+
+    set_revision(2);
+    flush().await;
+    let (second, envelope) = written();
+    assert_eq!(second.slot, first.slot, "same scene reuses its slot");
+    assert!(matches!(
+        envelope.thumbnail,
+        ThumbnailDescriptorV1::Available { ref object_id, .. } if *object_id == second.save_id
+    ));
+    crate::game::save::storage::read_save_thumbnail(
+        fixture.filesystem.as_ref(),
+        &fixture.persistence.root,
+        second.slot,
+        &second.save_id,
+    )
+    .unwrap();
+
+    fixture
+        .session
+        .lock()
+        .unwrap()
+        .engine
+        .as_mut()
+        .unwrap()
+        .jump_to_scene("chapter_1", "investigation_scene_1")
+        .unwrap();
+    flush().await;
+    let (third, envelope) = written();
+    assert_ne!(third.slot, second.slot, "a new scene leaves the old one");
+    assert_eq!(envelope.thumbnail, ThumbnailDescriptorV1::Unavailable);
+    crate::game::save::storage::read_save_envelope(
+        fixture.filesystem.as_ref(),
+        &fixture.persistence.root,
+        second.slot,
+        &second.save_id,
+    )
+    .unwrap();
+}
+
+#[tokio::test(start_paused = true)]
 async fn blocking_flush_discards_an_older_autosave_thumbnail() {
     let fixture = application_fixture_at(3, 0);
     fixture

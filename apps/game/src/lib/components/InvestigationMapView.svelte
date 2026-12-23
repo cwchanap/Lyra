@@ -314,6 +314,10 @@
   }
 
   .pin-label {
+    padding: 4px 8px;
+    border: 1px solid var(--rule-strong);
+    /* Solid: the labels sit over city lights. */
+    background: var(--ink);
     font-family: var(--serif-jp);
     font-size: 13px;
     letter-spacing: 0.08em;

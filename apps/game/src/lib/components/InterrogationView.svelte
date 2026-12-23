@@ -206,9 +206,9 @@
 
   .ql {
     min-width: 0;
-    font-family: var(--display-jp);
+    font-family: var(--serif-jp);
     font-size: 13.5px;
-    font-weight: 400;
+    font-weight: 500;
     line-height: 1.5;
     letter-spacing: 0.08em;
   }
@@ -242,7 +242,7 @@
     color: var(--crimson);
     cursor: pointer;
     font: inherit;
-    font-family: var(--display-jp);
+    font-family: var(--serif-jp);
     font-size: 13px;
     letter-spacing: 0.16em;
     clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);

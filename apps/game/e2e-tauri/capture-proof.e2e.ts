@@ -1167,7 +1167,8 @@ describe("packaged gameplay thumbnail proof", () => {
       autosaveIdsBefore,
       "interrogation no-thumbnail progress",
     );
-    expect(fresh.thumbnailType).toBe("unavailable");
+    // No new capture above: the slot keeps the image from entering the scene.
+    expect(fresh.thumbnailType).toBe("available");
 
     const newest = newestAutosaveSlot();
     if (!newest?.envelope || newest.envelope.saveId !== fresh.saveId) {

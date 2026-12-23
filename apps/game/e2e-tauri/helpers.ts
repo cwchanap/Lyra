@@ -3709,10 +3709,26 @@ export async function startCaptureProofAtScene(
   }, anchors.startButton);
   if (!started) throw new Error("capture proof start control missing");
 
-  await browser.waitUntil(async () => elementExists(advanceDialogueSelector), {
-    timeout: 30000,
-    timeoutMsg: "capture proof dialogue did not appear after start",
-  });
+  await browser.waitUntil(
+    async () => {
+      if (await elementExists(advanceDialogueSelector)) return true;
+      // With a save on disk, New Game asks for confirmation first.
+      await browser.execute((label: string) => {
+        Array.from(
+          document.querySelectorAll<HTMLButtonElement>(
+            "[role='dialog'] button",
+          ),
+        )
+          .find((candidate) => candidate.textContent?.trim() === label)
+          ?.click();
+      }, anchors.confirmNewGame);
+      return false;
+    },
+    {
+      timeout: 30000,
+      timeoutMsg: "capture proof dialogue did not appear after start",
+    },
+  );
   await browser.keys("Escape");
   await browser.waitUntil(
     async () =>
@@ -3856,9 +3872,22 @@ export async function startFromMenu(): Promise<void> {
     await browser.waitUntil(
       async () => {
         const status = await browser.execute(
-          (sel: string, label: string) => {
+          (sel: string, label: string, confirmLabel: string) => {
             if (document.querySelector(sel) !== null) {
               return { started: true, error: null };
+            }
+
+            // With a save on disk, New Game asks for confirmation first.
+            const confirm = Array.from(
+              document.querySelectorAll<HTMLButtonElement>(
+                "[role='dialog'] button",
+              ),
+            ).find(
+              (candidate) => candidate.textContent?.trim() === confirmLabel,
+            );
+            if (confirm) {
+              confirm.click();
+              return { started: false, error: null };
             }
 
             const error = document.querySelector(
@@ -3892,6 +3921,7 @@ export async function startFromMenu(): Promise<void> {
           },
           advanceDialogueSelector,
           anchors.startButton,
+          anchors.confirmNewGame,
         );
         if (status.error) {
           throw new Error(`New Game failed: ${status.error}`);

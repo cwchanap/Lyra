@@ -804,18 +804,22 @@ fn get_dialogue_locale(
     load_dialogue_locale(&assets_dir, &locale)
 }
 
+/// A dialogue step that stays in its scene autosaves without a new screenshot
+/// (capturing one costs over half a second per line); the autosave keeps the
+/// scene's image. Entering another scene captures one.
 fn dialogue_persistence_policy(
     source_chapter_id: &str,
     source_scene_id: &str,
     committed: &GameStateView,
 ) -> MutationPersistencePolicy {
-    match &committed.scene {
-        SceneView::Interrogation { id, .. }
-            if committed.chapter.id == source_chapter_id && id == source_scene_id =>
-        {
-            MutationPersistencePolicy::AutosaveIfAdvancedWithoutThumbnail
-        }
-        _ => MutationPersistencePolicy::AutosaveIfAdvanced,
+    let (SceneView::Linear { id, .. }
+    | SceneView::Investigation { id, .. }
+    | SceneView::Interrogation { id, .. }
+    | SceneView::Analysis { id, .. }) = &committed.scene;
+    if committed.chapter.id == source_chapter_id && id == source_scene_id {
+        MutationPersistencePolicy::AutosaveIfAdvancedWithoutThumbnail
+    } else {
+        MutationPersistencePolicy::AutosaveIfAdvanced
     }
 }
 
@@ -843,7 +847,7 @@ fn dialogue_step_core(
     step: impl FnOnce(&mut GameEngine) -> Result<GameStateView, GameError>,
 ) -> Result<GameplayCommandResultView, GameError> {
     // Scene IDs are chapter-scoped (see `StoryLocationIndex`), so the
-    // "same interrogation" check must compare the full (chapter_id, scene_id)
+    // "same scene" check must compare the full (chapter_id, scene_id)
     // identity. A dialogue step can exhaust a queue and call
     // `advance_scene`, which may move into the next chapter within this same
     // mutation; if the next scene reuses the source `scene_id`, comparing only
@@ -858,6 +862,11 @@ fn dialogue_step_core(
             let cell = &source_identity;
             move |committed| {
                 let (chapter_id, scene_id) = cell.take().unwrap_or_default();
+                // Clicking past a scene's first line before its screenshot is
+                // written must not leave the scene without one.
+                if state.persistence.capture_unwritten() {
+                    return MutationPersistencePolicy::AutosaveIfAdvanced;
+                }
                 dialogue_persistence_policy(&chapter_id, &scene_id, committed)
             }
         },
@@ -3753,7 +3762,7 @@ mod tests {
         }
 
         #[test]
-        fn ordinary_dialogue_advance_still_requests_thumbnail() {
+        fn ordinary_dialogue_advance_within_a_scene_autosaves_without_thumbnail() {
             let mut scene = investigation_scene_with_intro("scene", vec![]);
             scene.sublocations[0].transition_dialogue = vec![DialogueItem::Line {
                 speaker: "narrator".into(),
@@ -3764,22 +3773,52 @@ mod tests {
             engine.enter_sublocation("room").unwrap();
             let app = mutation_app_with_engine(engine);
             let expected = live_queue_token(&app);
+            let before = app.session.lock().unwrap().durable_revision().unwrap();
 
             let result = advance_dialogue_core(&app, expected).unwrap();
+
+            assert!(result.thumbnail_capture.is_none());
+            assert!(app.session.lock().unwrap().durable_revision().unwrap() > before);
+        }
+
+        #[tokio::test]
+        async fn dialogue_advance_captures_again_while_a_screenshot_is_unwritten() {
+            let mut scene = investigation_scene_with_intro("scene", vec![]);
+            scene.sublocations[0].transition_dialogue = vec![
+                DialogueItem::Line {
+                    speaker: "narrator".into(),
+                    text: "first".into(),
+                    portrait: None,
+                },
+                DialogueItem::Line {
+                    speaker: "narrator".into(),
+                    text: "second".into(),
+                    portrait: None,
+                },
+            ];
+            let app = mutation_app_with_engine(empty_engine_with_scene(scene, 1));
+            let entry = run_gameplay_mutation(
+                &app,
+                MutationPersistencePolicy::AutosaveIfAdvanced,
+                |engine| engine.enter_sublocation("room"),
+            )
+            .unwrap();
+            assert!(entry.thumbnail_capture.is_some());
+
+            let result = advance_dialogue_core(&app, live_queue_token(&app)).unwrap();
 
             assert!(result.thumbnail_capture.is_some());
         }
 
         #[test]
-        fn dialogue_policy_skips_only_same_interrogation_scene_progress() {
+        fn dialogue_policy_skips_only_same_scene_progress() {
             let scene = two_line_question_scene();
             let interrogation_id = scene.id.clone();
             let interrogation = empty_engine_with_interrogation_scene(scene, 1)
                 .view()
                 .unwrap();
 
-            // Same chapter + same scene: suppress the thumbnail (still inside
-            // the same interrogation's dialogue progress).
+            // Same chapter + same scene: suppress the thumbnail.
             assert!(matches!(
                 dialogue_persistence_policy("chapter_1", &interrogation_id, &interrogation),
                 MutationPersistencePolicy::AutosaveIfAdvancedWithoutThumbnail

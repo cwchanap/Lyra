@@ -684,15 +684,14 @@ describe("InvestigationSceneSurface", () => {
     const source = surfaceSource();
     const nameRule = cssRule(source, ".character-name");
 
-    expect(nameRule).toContain("top: 10px");
-    expect(nameRule).toContain("right: 10px");
+    expect(nameRule).toContain("bottom: calc(100% + 8px)");
+    expect(nameRule).toContain("left: 50%");
+    expect(nameRule).toContain("white-space: nowrap");
+    expect(nameRule).not.toContain("text-overflow");
     expect(nameRule).toContain("z-index: 2");
     expect(nameRule).toContain("font-size: 18px");
     expect(nameRule).toContain("opacity: 0");
     expect(nameRule).toContain("transform: translateY(-2px)");
-    expect(nameRule).not.toContain("left: 50%");
-    expect(nameRule).not.toContain("bottom: 10px");
-    expect(nameRule).not.toContain("bottom: -28px");
     expect(source).toContain(
       ".character-target:hover:not(:disabled) .character-name",
     );

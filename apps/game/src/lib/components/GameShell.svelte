@@ -109,6 +109,7 @@
       : "SUB\u00a0MENU",
   );
   let previouslyFocusedElement: HTMLElement | null = null;
+  let mainElement: HTMLElement | undefined;
   // Claims registered before the menu opened are covered by it, not part of
   // its submenu. Only claims registered after this watermark may consume
   // Escape while a submenu is active.
@@ -210,7 +211,10 @@
     void openGameMenu(focusOrigin);
   }
 
-  function closeGameMenu() {
+  // Escape is the keyboard way out: during dialogue it hands focus to the
+  // advance button, because a refocused 遊戲選單 trigger would make the next
+  // Space reopen the menu instead of advancing.
+  function closeGameMenu({ byEscape = false } = {}) {
     if (!open) {
       return;
     }
@@ -222,7 +226,13 @@
     previouslyFocusedElement = null;
 
     void tick().then(() => {
-      if (elementToRestore?.isConnected) {
+      const advanceButton =
+        byEscape && gameState.mode.type === "dialogue"
+          ? mainElement?.querySelector<HTMLButtonElement>(".advance-button")
+          : null;
+      if (advanceButton) {
+        advanceButton.focus();
+      } else if (elementToRestore?.isConnected) {
         elementToRestore.focus();
       }
     });
@@ -404,7 +414,7 @@
           closeMenuPanel();
           return;
         }
-        closeGameMenu();
+        closeGameMenu({ byEscape: true });
         return;
       }
 
@@ -523,7 +533,11 @@
     <div class="rule"></div>
   {/if}
 
-  <main data-save-thumbnail-layout="main" inert={open || gameplayInert}>
+  <main
+    data-save-thumbnail-layout="main"
+    inert={open || gameplayInert}
+    bind:this={mainElement}
+  >
     {#if analysisPresentation && gameState.mode.type === "dialogue"}
       <div class="analysis-dialogue-menu">
         <MenuTrigger {disabled} onOpen={tryOpenGameMenu} />
@@ -587,7 +601,7 @@
               bind:this={resumeButton}
               type="button"
               class="primary"
-              onclick={closeGameMenu}
+              onclick={() => closeGameMenu()}
             >
               <span>繼續調查</span>
               <span class="en">RESUME</span>

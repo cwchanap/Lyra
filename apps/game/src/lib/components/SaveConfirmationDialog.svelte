@@ -13,19 +13,21 @@
         type: "overwrite" | "delete";
         expectation: OccupiedSlotExpectationView;
       }
-    | { type: "load"; observedSaveId: string };
+    | { type: "load"; observedSaveId: string }
+    | { type: "newGame" };
 
   let {
     kind,
-    slot,
+    slot = null,
     currentSummary = null,
     pendingDisplayName = null,
     pending = false,
     onConfirm,
     onCancel,
   }: {
-    kind: "overwrite" | "delete" | "load";
-    slot: SaveSlotView;
+    kind: "overwrite" | "delete" | "load" | "newGame";
+    /** The affected save; every kind except newGame has one. */
+    slot?: SaveSlotView | null;
     currentSummary?: SaveSummaryView | null;
     pendingDisplayName?: string | null;
     pending?: boolean;
@@ -41,24 +43,30 @@
   let previousPending = false;
 
   const slotLabel = $derived(
-    `${slot.reference.type === "auto" ? "自動存檔" : "手動存檔"} ${slot.reference.slot}`,
+    slot
+      ? `${slot.reference.type === "auto" ? "自動存檔" : "手動存檔"} ${slot.reference.slot}`
+      : "",
   );
   const title = $derived(
-    kind === "overwrite"
-      ? `覆寫${slotLabel}`
-      : kind === "delete"
-        ? `刪除${slotLabel}`
-        : `載入${slotLabel}`,
+    kind === "newGame"
+      ? "開始新遊戲"
+      : kind === "overwrite"
+        ? `覆寫${slotLabel}`
+        : kind === "delete"
+          ? `刪除${slotLabel}`
+          : `載入${slotLabel}`,
   );
   const confirmLabel = $derived(
-    kind === "overwrite"
-      ? "確認覆寫"
-      : kind === "delete"
-        ? "確認刪除"
-        : "確認載入",
+    kind === "newGame"
+      ? "確認開始"
+      : kind === "overwrite"
+        ? "確認覆寫"
+        : kind === "delete"
+          ? "確認刪除"
+          : "確認載入",
   );
   const loadSaveId = $derived(
-    slot.status.type === "valid" ? slot.status.metadata.saveId : null,
+    slot?.status.type === "valid" ? slot.status.metadata.saveId : null,
   );
 
   $effect(() => {
@@ -76,12 +84,12 @@
 
   function occupiedExpectation(): OccupiedSlotExpectationView {
     const saveId =
-      slot.status.type === "valid"
+      slot?.status.type === "valid"
         ? slot.status.metadata.saveId
-        : slot.status.type === "invalid"
+        : slot?.status.type === "invalid"
           ? (slot.status.metadata?.saveId ?? null)
           : null;
-    return { saveId, modifiedAt: slot.modifiedAt };
+    return { saveId, modifiedAt: slot?.modifiedAt ?? null };
   }
 
   function cancel(): void {
@@ -91,6 +99,10 @@
 
   function confirm(event: MouseEvent): void {
     if (pending) return;
+    if (kind === "newGame") {
+      onConfirm({ type: "newGame" }, event.currentTarget as HTMLElement);
+      return;
+    }
     if (kind === "load") {
       if (!loadSaveId) return;
       onConfirm(
@@ -136,13 +148,18 @@
   <div
     bind:this={dialog}
     class="dialog"
+    class:compact={!slot}
     role="dialog"
     tabindex="-1"
     aria-modal="true"
     aria-labelledby="save-confirmation-title"
   >
     <h2 id="save-confirmation-title">{title}</h2>
-    {#if kind === "load"}
+    {#if kind === "newGame"}
+      <p class="warning">
+        新遊戲的進度會逐漸取代現有的自動存檔；手動存檔會保留。
+      </p>
+    {:else if kind === "load"}
       <p class="warning">目前未儲存的進度將先嘗試儲存。</p>
     {:else if kind === "delete"}
       <p class="warning">刪除後將無法復原這個存檔。</p>
@@ -150,27 +167,29 @@
       <p class="warning">這個位置已有存檔。確認後將以目前進度取代。</p>
     {/if}
 
-    <div class:comparison={kind === "overwrite"} class="content">
-      <section aria-label="現有存檔">
-        <h3>{kind === "overwrite" ? "現有存檔" : "選取的存檔"}</h3>
-        <SaveCard {slot} mode="manualSave" interactive={false} />
-      </section>
-
-      {#if kind === "overwrite" && currentSummary}
-        <section class="current" aria-label="目前遊戲">
-          <h3>目前遊戲</h3>
-          {#if pendingDisplayName}
-            <strong>{pendingDisplayName}</strong>
-          {/if}
-          <span>{currentSummary.chapterTitle}</span>
-          <span>{currentSummary.sceneTitle}</span>
-          <span
-            >{currentSummary.activePrimaryObjectiveLabel ??
-              "沒有進行中的主要目標"}</span
-          >
+    {#if slot}
+      <div class:comparison={kind === "overwrite"} class="content">
+        <section aria-label="現有存檔">
+          <h3>{kind === "overwrite" ? "現有存檔" : "選取的存檔"}</h3>
+          <SaveCard {slot} mode="manualSave" interactive={false} />
         </section>
-      {/if}
-    </div>
+
+        {#if kind === "overwrite" && currentSummary}
+          <section class="current" aria-label="目前遊戲">
+            <h3>目前遊戲</h3>
+            {#if pendingDisplayName}
+              <strong>{pendingDisplayName}</strong>
+            {/if}
+            <span>{currentSummary.chapterTitle}</span>
+            <span>{currentSummary.sceneTitle}</span>
+            <span
+              >{currentSummary.activePrimaryObjectiveLabel ??
+                "沒有進行中的主要目標"}</span
+            >
+          </section>
+        {/if}
+      </div>
+    {/if}
 
     <div class="actions">
       <button
@@ -212,6 +231,10 @@
     border: 1px solid var(--rule-strong, #59636b);
     background: var(--void, #080b0e);
     color: var(--bone, #e8e0d1);
+  }
+
+  .dialog.compact {
+    width: min(480px, 100%);
   }
 
   h2,

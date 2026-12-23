@@ -70,6 +70,7 @@ export const anchors = {
   continueGame: "繼續遊戲",
   loadGame: "載入遊戲",
   newGame: "開始新遊戲",
+  confirmNewGame: "確認開始",
   saveGame: "儲存遊戲",
   returnToTitle: "返回標題畫面",
   exitGame: "結束偵查",

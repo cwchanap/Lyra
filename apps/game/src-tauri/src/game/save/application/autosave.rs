@@ -1,7 +1,10 @@
 use super::*;
 use crate::game::save::capture::capture_checkpoint;
 use crate::game::save::schema::{suggested_display_name, SaveSlotRef};
-use crate::game::save::storage::{clean_orphaned_save_files, select_autosave_target};
+use crate::game::save::storage::{
+    clean_orphaned_save_files, read_scene_thumbnail, select_autosave_target,
+};
+use crate::game::save::thumbnail::ValidatedThumbnailCandidate;
 use crate::game::GameError;
 use std::sync::Arc;
 use tokio::time::Instant;
@@ -104,7 +107,7 @@ impl ApplicationPersistence {
         if !self.pending_matches(&pending) {
             return;
         }
-        let capture = match self
+        let mut capture = match self
             .capture_checkpoint_under_operation_gate(AutosaveWriteJob {
                 session_generation: pending.session_generation,
                 durable_revision: pending.durable_revision,
@@ -127,7 +130,7 @@ impl ApplicationPersistence {
                 return;
             }
         };
-        let target = match select_autosave_target(capture.slots()) {
+        let target = match self.target_autosave(&mut capture) {
             Ok(target) => target,
             Err(error) => {
                 self.record_background_failure(
@@ -242,6 +245,33 @@ impl ApplicationPersistence {
             checkpoint,
             content_revision,
         ))
+    }
+
+    /// Selects the slot for `capture`. A write without a new screenshot keeps
+    /// the one that slot already stores for the same scene.
+    fn target_autosave(&self, capture: &mut AutosaveCapture) -> Result<SaveSlotRef, GameError> {
+        let summary = &capture
+            .checkpoint
+            .as_ref()
+            .ok_or_else(GameError::save_write_failed)?
+            .summary;
+        let target =
+            select_autosave_target(&capture.slots, &summary.chapter_id, &summary.scene_id)?;
+        if !capture.job.thumbnail_available() {
+            let kept = read_scene_thumbnail(
+                self.fs.as_ref(),
+                &self.root,
+                &capture.slots,
+                target,
+                &summary.chapter_id,
+                &summary.scene_id,
+            )
+            .and_then(|png| ValidatedThumbnailCandidate::from_png(png).ok());
+            if let Some(candidate) = kept {
+                capture.job.thumbnail = CaptureTerminalResult::Available(candidate);
+            }
+        }
+        Ok(target)
     }
 
     pub(crate) async fn register_autosave(
@@ -395,17 +425,18 @@ impl ApplicationPersistence {
             return Ok((receipt, false));
         }
         let write_result = async {
-            let capture = self
+            let mut capture = self
                 .capture_checkpoint_under_operation_gate(AutosaveWriteJob {
                     session_generation,
                     durable_revision,
                     thumbnail,
                 })
                 .await?;
+            // The session's last slot is not reused blindly: right after a
+            // scene change it still holds the previous scene.
             let target = match preferred_target {
-                Some(target @ SaveSlotRef::Auto { .. }) => target,
                 Some(SaveSlotRef::Manual { .. }) => return Err(GameError::save_write_failed()),
-                None => select_autosave_target(capture.slots())?,
+                Some(SaveSlotRef::Auto { .. }) | None => self.target_autosave(&mut capture)?,
             };
             let save_id = Uuid::new_v4().hyphenated().to_string();
             let expected_receipt = AutosaveWriteReceipt {
@@ -507,6 +538,17 @@ impl ApplicationPersistence {
                 None
             }
         }
+    }
+
+    /// Whether the pending autosave still has to write a new screenshot, which
+    /// a thumbnail-less commit would now drop.
+    pub(crate) fn capture_unwritten(&self) -> bool {
+        self.state.lock().ok().is_some_and(|state| {
+            state
+                .pending_autosave
+                .as_ref()
+                .is_some_and(|pending| pending.thumbnail_capture_required)
+        })
     }
 
     pub(crate) fn notify_durable_commit_without_thumbnail(
