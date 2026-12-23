@@ -104,7 +104,7 @@ describe("MainMenu", () => {
   it("keeps the placeholder footer text when no replay entry is provided", () => {
     render(MainMenu, { onNewGame: vi.fn(), onExit: vi.fn() });
 
-    expect(screen.getByText("— Episode Zero · Continue? —")).not.toBeNull();
+    expect(screen.getByText("— Continue? —")).not.toBeNull();
     expect(screen.queryByRole("button", { name: "重看開場動畫" })).toBeNull();
   });
 
@@ -115,7 +115,7 @@ describe("MainMenu", () => {
       onReplay: vi.fn(),
     });
 
-    expect(screen.queryByText("— Episode Zero · Continue? —")).toBeNull();
+    expect(screen.queryByText("— Continue? —")).toBeNull();
     expect(
       screen.getByRole("button", { name: "重看開場動畫" }),
     ).toHaveTextContent("OPENING");
@@ -324,6 +324,30 @@ describe("MainMenu", () => {
     expect(recap).not.toHaveTextContent("不應顯示的較舊章節");
     expect(screen.getByTestId("save-recap-details")).toHaveClass("expanded");
     expect(mocks.readSaveThumbnail).not.toHaveBeenCalled();
+  });
+
+  it("marks the hero quote as replaced only while a recap is shown", () => {
+    const heroQuote = () => screen.getByText("九十秒").parentElement;
+    const empty = render(MainMenu, {
+      onNewGame: vi.fn(),
+      discovery: titleDiscovery(),
+    });
+    expect(heroQuote()).toHaveClass("hero-caption");
+    expect(heroQuote()).not.toHaveClass("recap-shown");
+    empty.unmount();
+
+    const discovery = titleDiscovery();
+    discovery.browser.slots[5] = {
+      reference: { type: "manual", slot: 1 },
+      modifiedAt: "2026-07-27T13:00:00Z",
+      status: validStatus(),
+    };
+    discovery.continueCandidate = { type: "manual", slot: 1 };
+    render(MainMenu, { onNewGame: vi.fn(), discovery });
+    expect(
+      screen.getByRole("region", { name: "繼續遊戲摘要" }),
+    ).toBeInTheDocument();
+    expect(heroQuote()).toHaveClass("recap-shown");
   });
 
   it("retains readable invalid recap copy while Continue follows its diagnostic path", async () => {

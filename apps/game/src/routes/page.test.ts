@@ -4611,9 +4611,7 @@ describe("+page chapter-opening replay slice", () => {
     render(Page);
     await waitForStoreSettled();
 
-    expect(
-      await screen.findByText("— Episode Zero · Continue? —"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("— Continue? —")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "重看開場動畫" })).toBeNull();
   });
 });
