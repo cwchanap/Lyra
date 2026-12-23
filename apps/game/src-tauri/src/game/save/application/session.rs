@@ -73,7 +73,7 @@ pub(crate) struct SessionPersistence {
     pub(crate) written_revision: Option<u64>,
     pub(crate) autosave_target: Option<SaveSlotRef>,
     /// `(chapter_id, scene_id)` of the last autosave screenshot requested in
-    /// this session.
+    /// this session; cleared when a flush drops it before it arrived.
     pub(crate) screenshot_scene: Option<(String, String)>,
     pub(crate) exit_flush_requested: bool,
 }

@@ -263,11 +263,11 @@
 - **Default Wrong:** **神谷澪**：這放不進那一刻，換一個。 {#L074}
 - **Wrong Reply:** **相馬律**：不是靠印象定他，我得找那張把他放進後場的東西。 {#L075}
 
-##### Line: 工單由增田簽核 {#summary_workorder_signer}
+##### Line: 工單由增田核准 {#summary_workorder_signer}
 
-**神谷澪**：那張維護工單，簽核的是增田本人，不是北見。 {#L119}
+**神谷澪**：那張維護工單，核准的是增田本人，不是北見。 {#L119}
 
-- **On Wrong Evidence:** **神谷澪**：簽核欄寫的是增田，卷宗裡清清楚楚。這一句不用爭。 {#L120}
+- **On Wrong Evidence:** **神谷澪**：核准欄寫的是增田，卷宗裡清清楚楚。這一句不用爭。 {#L120}
 
 ##### Line: 不能證明北見殺人 {#summary_cannot_prove_kitami}
 

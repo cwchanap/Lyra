@@ -3920,6 +3920,23 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn a_screenshot_dropped_unsubmitted_by_a_flush_is_requested_again() {
+            let (_fixture, _saves, app) = writable_fixture_app();
+            start_game_with_persistence_core(&app).await.unwrap();
+            let first = advance_dialogue_core(&app, live_queue_token(&app)).unwrap();
+            assert!(first.thumbnail_capture.is_some());
+            // Save/Load opens before the capture is submitted.
+            app.persistence
+                .flush_session(FlushOperation::InGameLoad)
+                .await
+                .unwrap();
+
+            let second = advance_dialogue_core(&app, live_queue_token(&app)).unwrap();
+
+            assert!(second.thumbnail_capture.is_some());
+        }
+
+        #[tokio::test]
         async fn first_line_after_a_load_requests_the_scene_screenshot_once() {
             let (_fixture, _saves, app) = writable_fixture_app();
             start_game_with_persistence_core(&app).await.unwrap();

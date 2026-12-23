@@ -358,9 +358,17 @@ impl ApplicationPersistence {
                 durable_revision,
             });
         };
-        let (thumbnail, thumbnail_capture_required) = self
+        let (thumbnail, thumbnail_capture_required, unanswered) = self
             .cancel_pending_autosave_covered_by_flush(session_generation, flush_revision)?
-            .unwrap_or((CaptureTerminalResult::Unavailable, true));
+            .unwrap_or((CaptureTerminalResult::Unavailable, true, false));
+        // A screenshot dropped before it arrived is asked for again by the
+        // next dialogue line. A failed one is not.
+        if unanswered {
+            let mut session = session_state.lock().map_err(|_| GameError::unavailable())?;
+            if session.persistence.generation == session_generation {
+                session.persistence.screenshot_scene = None;
+            }
+        }
 
         #[cfg(feature = "e2e")]
         if operation == super::FlushOperation::Exit {
@@ -703,7 +711,7 @@ impl ApplicationPersistence {
         &self,
         session_generation: u64,
         durable_revision: u64,
-    ) -> Result<Option<(CaptureTerminalResult, bool)>, GameError> {
+    ) -> Result<Option<(CaptureTerminalResult, bool, bool)>, GameError> {
         let (thumbnail, subscribers) = {
             let mut state = self.lock_state()?;
             let covered = state.pending_autosave.as_ref().is_some_and(|pending| {
@@ -721,6 +729,7 @@ impl ApplicationPersistence {
                 .tickets
                 .remove(&pending.ticket)
                 .and_then(|mut record| record.terminal.take());
+            let unanswered = pending.thumbnail_capture_required && terminal.is_none();
             let thumbnail = if pending.durable_revision == durable_revision {
                 terminal.unwrap_or(CaptureTerminalResult::Unavailable)
             } else {
@@ -731,7 +740,7 @@ impl ApplicationPersistence {
                 state.latest_by_intent.remove(&CaptureIntent::Autosave);
             }
             (
-                Some((thumbnail, thumbnail_capture_required)),
+                Some((thumbnail, thumbnail_capture_required, unanswered)),
                 set_thumbnail_activity(&mut state, ThumbnailActivityView::Idle),
             )
         };

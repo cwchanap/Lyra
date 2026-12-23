@@ -1396,7 +1396,7 @@
 
   /* Short windows (down to the 800x600 minimum): keep the two columns and
      tighten them, so all six entries are on screen at launch. */
-  @media (min-width: 761px) and (max-height: 700px) {
+  @media (min-width: 761px) and (max-height: 780px) {
     .menu {
       padding-block: 16px;
       gap: 12px;
