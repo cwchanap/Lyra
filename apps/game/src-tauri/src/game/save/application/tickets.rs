@@ -48,13 +48,34 @@ impl ApplicationPersistence {
         let mut state = self.lock_state()?;
         let record = live_record_mut(&mut state, ticket, now)?;
         let (result, activity) = match candidate {
-            Ok(candidate) => (
-                Ok(()),
+            Ok(candidate) => {
+                if let ThumbnailCapturePurpose::Autosave {
+                    session_generation, ..
+                } = record.purpose
+                {
+                    let is_active_pending = state
+                        .pending_autosave
+                        .as_ref()
+                        .is_some_and(|pending| pending.ticket == ticket);
+                    if is_active_pending {
+                        if let Some((chapter_id, scene_id)) = state.pending_autosave_scene.clone() {
+                            state.carried_scene_thumbnail = Some(CarriedSceneThumbnail {
+                                session_generation,
+                                chapter_id,
+                                scene_id,
+                                thumbnail: candidate.clone(),
+                            });
+                        }
+                    }
+                }
                 (
-                    CaptureTerminalResult::Available(candidate),
-                    ThumbnailActivityView::Idle,
-                ),
-            ),
+                    Ok(()),
+                    (
+                        CaptureTerminalResult::Available(candidate),
+                        ThumbnailActivityView::Idle,
+                    ),
+                )
+            }
             Err(error) => (
                 Err(error),
                 (
@@ -63,6 +84,10 @@ impl ApplicationPersistence {
                 ),
             ),
         };
+        let record = state
+            .tickets
+            .get_mut(ticket)
+            .ok_or_else(GameError::stale_thumbnail_ticket)?;
         record.terminal = Some(activity.0);
         let view = activity.1;
         let subscribers = set_thumbnail_activity(&mut state, view.clone());

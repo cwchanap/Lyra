@@ -104,38 +104,93 @@ async function runCommand<T>(
   }
 }
 
+let activeAutosaveTicket: string | null = null;
+let activeAutosaveCapture: Promise<void> | null = null;
+
+function isSameScene(
+  left: GameStateView | null,
+  right: GameStateView,
+): boolean {
+  return (
+    left !== null &&
+    left.chapter.id === right.chapter.id &&
+    left.scene.id === right.scene.id
+  );
+}
+
 async function finishThumbnailCapture(
   result: GameplayCommandResultView,
   committedIdentity: GameStateView,
+  mode: "autosave" | "prepared",
 ): Promise<void> {
   const request = result.thumbnailCapture;
   if (!request) return;
-  await tick();
-  if (gameState.value !== committedIdentity) return;
-
-  let captureResult;
-  try {
-    captureResult = await gameplayThumbnailCapture.capture(request);
-  } catch (error) {
-    console.warn("[Persistence] Thumbnail capture failed", error);
-    if (gameState.value !== committedIdentity) return;
-    try {
-      await reportSaveThumbnailFailure(request.ticket);
-    } catch (reportError) {
-      console.warn(
-        "[Persistence] Thumbnail failure report failed",
-        reportError,
-      );
+  const ticket = request.ticket;
+  const committedSessionEpoch = presentationState.sessionEpoch;
+  const isStillCurrent = (): boolean => {
+    if (mode === "prepared") {
+      return gameState.value === committedIdentity;
     }
-    return;
+    return (
+      activeAutosaveTicket === ticket &&
+      presentationState.sessionEpoch === committedSessionEpoch &&
+      isSameScene(gameState.value, committedIdentity)
+    );
+  };
+  await tick();
+  if (!isStillCurrent()) return;
+
+  let captureResult: Awaited<
+    ReturnType<typeof gameplayThumbnailCapture.capture>
+  > | null = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const attemptIdentity = gameState.value;
+    try {
+      captureResult = await gameplayThumbnailCapture.capture(request);
+    } catch (error) {
+      if (
+        mode === "autosave" &&
+        attempt === 0 &&
+        isStillCurrent() &&
+        gameState.value !== attemptIdentity
+      ) {
+        await tick();
+        if (!isStillCurrent()) return;
+        continue;
+      }
+      console.warn("[Persistence] Thumbnail capture failed", error);
+      if (!isStillCurrent()) return;
+      try {
+        await reportSaveThumbnailFailure(ticket);
+      } catch (reportError) {
+        console.warn(
+          "[Persistence] Thumbnail failure report failed",
+          reportError,
+        );
+      }
+      return;
+    }
+
+    if (captureResult.type === "available") break;
+    if (
+      mode === "autosave" &&
+      attempt === 0 &&
+      isStillCurrent() &&
+      gameState.value !== attemptIdentity
+    ) {
+      await tick();
+      if (!isStillCurrent()) return;
+      continue;
+    }
+    break;
   }
 
-  if (gameState.value !== committedIdentity) return;
+  if (!captureResult || !isStillCurrent()) return;
   try {
     if (captureResult.type === "available") {
-      await submitSaveThumbnail(request.ticket, captureResult.bytes);
+      await submitSaveThumbnail(ticket, captureResult.bytes);
     } else {
-      await reportSaveThumbnailFailure(request.ticket);
+      await reportSaveThumbnailFailure(ticket);
     }
   } catch (error) {
     console.warn("[Persistence] Thumbnail submission failed", error);
@@ -147,21 +202,39 @@ async function applyGameplayCommandResult(
   onApplied?: (state: GameStateView) => void,
 ): Promise<GameStateView> {
   const request = result.thumbnailCapture;
-  if (request) pinThumbnailCaptureDeadline(request);
+  if (request) {
+    pinThumbnailCaptureDeadline(request);
+    activeAutosaveTicket = request.ticket;
+  } else if (!isSameScene(gameState.value, result.state)) {
+    activeAutosaveTicket = null;
+  }
   gameState.value = result.state;
   const committedIdentity = gameState.value;
   onApplied?.(result.state);
   await tick();
-  // Thumbnail capture/submission is detached so the inFlight guard can be
-  // released after the committed state and frame synchronization complete.
-  // The committedIdentity check inside finishThumbnailCapture prevents stale
-  // captures from affecting later state.
-  void finishThumbnailCapture(
-    { ...result, thumbnailCapture: request },
-    committedIdentity,
-  ).catch((error) => {
-    console.warn("[Persistence] Detached thumbnail capture failed", error);
-  });
+  if (request) {
+    // Thumbnail capture/submission is detached so the inFlight guard can be
+    // released after the committed state and frame synchronization complete.
+    // Same-scene updates keep the active ticket alive so Rust can rebind it
+    // across rapid advances without overlapping captures.
+    const capturePromise = finishThumbnailCapture(
+      { ...result, thumbnailCapture: request },
+      committedIdentity,
+      "autosave",
+    )
+      .catch((error) => {
+        console.warn("[Persistence] Detached thumbnail capture failed", error);
+      })
+      .finally(() => {
+        if (activeAutosaveCapture === capturePromise) {
+          activeAutosaveCapture = null;
+        }
+        if (activeAutosaveTicket === request.ticket) {
+          activeAutosaveTicket = null;
+        }
+      });
+    activeAutosaveCapture = capturePromise;
+  }
   return result.state;
 }
 
@@ -189,6 +262,7 @@ export async function loadE2eCheckpointThroughClient(
           id: selectedId,
         }),
       applyState: async (state) => {
+        activeAutosaveTicket = null;
         presentationState.sessionEpoch += 1;
         gameState.error = null;
         await applyGameplayCommandResult({
@@ -222,6 +296,9 @@ async function dispatchGameCommand(
     const previous = gameState.value;
     const v = await runCommand<GameplayCommandResultView>(command, args);
     if (v) {
+      if (command === "start_game" || command === "reset_game") {
+        activeAutosaveTicket = null;
+      }
       result = await applyGameplayCommandResult(v, (next) => {
         // Audio is a non-essential side effect of a successful game-state update:
         // the new state is already committed. An unexpected throw from SFX
@@ -310,10 +387,19 @@ async function dispatchPersistenceTransition(
   gameState.inFlight = true;
   gameState.loading = true;
   try {
+    if (
+      gameState.value !== null &&
+      command !== "start_game_without_saving" &&
+      command !== "load_save_discarding_current" &&
+      activeAutosaveCapture
+    ) {
+      await settleActiveAutosaveThumbnailCapture();
+    }
     const result = await invokePersistenceCommand<GameplayCommandResultView>(
       command,
       args,
     );
+    activeAutosaveTicket = null;
     if (resetPresentation) presentationState.sessionEpoch += 1;
     gameState.error = null;
     return await applyGameplayCommandResult(result);
@@ -374,6 +460,9 @@ async function dispatchReturnToTitle(
   }
   gameState.inFlight = true;
   try {
+    if (command === "return_to_title" && activeAutosaveCapture) {
+      await settleActiveAutosaveThumbnailCapture();
+    }
     return await invokePersistenceCommand<SaveBrowserOpenResultView>(
       command,
       args,
@@ -395,6 +484,13 @@ export function returnPersistedToTitleWithoutSaving(
   });
 }
 
+export async function settleActiveAutosaveThumbnailCapture(): Promise<void> {
+  while (activeAutosaveCapture) {
+    const pending = activeAutosaveCapture;
+    await pending;
+  }
+}
+
 export async function settlePreparedThumbnailCapture(
   request: GameplayCommandResultView["thumbnailCapture"],
 ): Promise<void> {
@@ -404,10 +500,12 @@ export async function settlePreparedThumbnailCapture(
   await finishThumbnailCapture(
     { state: committedIdentity, thumbnailCapture: request },
     committedIdentity,
+    "prepared",
   );
 }
 
 export function resetFrontendForTitle(): void {
+  activeAutosaveTicket = null;
   presentationState.sessionEpoch += 1;
   gameState.value = null;
   gameState.error = null;
@@ -422,6 +520,7 @@ export async function resetGame() {
 
 export function returnToMainMenu() {
   if (gameState.inFlight) return;
+  activeAutosaveTicket = null;
   gameState.value = null;
   gameState.error = null;
   gameState.loading = false;

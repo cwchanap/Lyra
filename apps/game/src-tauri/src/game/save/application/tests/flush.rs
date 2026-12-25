@@ -378,6 +378,58 @@ async fn blocking_flush_discards_an_older_autosave_thumbnail() {
     assert_eq!(envelope.thumbnail, ThumbnailDescriptorV1::Unavailable);
 }
 
+#[tokio::test(start_paused = true)]
+async fn blocking_flush_recovers_carried_png_after_worker_claims_ticket() {
+    let fixture = application_fixture_at(3, 0);
+    fixture
+        .session
+        .lock()
+        .unwrap()
+        .engine
+        .as_mut()
+        .unwrap()
+        .durable_revision = 1;
+    let scene = ("chapter_1".to_owned(), "scene".to_owned());
+    let request = fixture
+        .persistence
+        .notify_durable_commit_for_scene(3, 1, scene)
+        .unwrap();
+    fixture
+        .persistence
+        .submit_thumbnail(&request.ticket, &png_fixture(320, 180))
+        .unwrap();
+    // Simulate the background worker having already removed the ticket record
+    // before the blocking flush runs.
+    fixture
+        .persistence
+        .state
+        .lock()
+        .unwrap()
+        .tickets
+        .remove(&request.ticket);
+
+    assert!(matches!(
+        fixture
+            .persistence
+            .flush_session(FlushOperation::ReturnToTitle)
+            .await
+            .unwrap(),
+        FlushOutcome::Written { .. }
+    ));
+    let receipt = fixture.persistence.last_successful_write().unwrap();
+    let envelope = crate::game::save::storage::read_save_envelope(
+        fixture.filesystem.as_ref(),
+        &fixture.persistence.root,
+        receipt.slot,
+        &receipt.save_id,
+    )
+    .unwrap();
+    assert!(matches!(
+        envelope.thumbnail,
+        ThumbnailDescriptorV1::Available { .. }
+    ));
+}
+
 fn test_engine(revision: u64) -> crate::game::GameEngine {
     let mut engine = empty_engine_with_scene(investigation_scene_with_intro("scene", vec![]), 1);
     engine.durable_revision = revision;

@@ -325,6 +325,7 @@ impl AutosavePreparedWrite {
 pub(crate) struct AutosaveCommittedWrite {
     receipt: AutosaveWriteReceipt,
     cleanup_diagnostic: Option<GameError>,
+    thumbnail_available: bool,
 }
 
 impl AutosaveCommittedWrite {
@@ -350,7 +351,15 @@ impl AutosaveCommittedWrite {
         Ok(Self {
             receipt: expected,
             cleanup_diagnostic,
+            thumbnail_available: matches!(
+                envelope.thumbnail,
+                ThumbnailDescriptorV1::Available { .. }
+            ),
         })
+    }
+
+    pub(crate) fn thumbnail_available(&self) -> bool {
+        self.thumbnail_available
     }
 
     pub(crate) fn into_parts(self) -> (AutosaveWriteReceipt, Option<GameError>) {
@@ -558,6 +567,14 @@ impl FailureTokenSource {
     }
 }
 
+#[derive(Clone)]
+pub(crate) struct CarriedSceneThumbnail {
+    pub(crate) session_generation: u64,
+    pub(crate) chapter_id: String,
+    pub(crate) scene_id: String,
+    pub(crate) thumbnail: ValidatedThumbnailCandidate,
+}
+
 pub(super) struct PersistenceState {
     pub(crate) tickets: HashMap<String, TicketRecord>,
     pub(crate) latest_by_intent: HashMap<CaptureIntent, String>,
@@ -569,6 +586,8 @@ pub(super) struct PersistenceState {
     pub(crate) next_session_generation: u64,
     pub(crate) discovery_generation: u64,
     pub(crate) pending_autosave: Option<PendingAutosave>,
+    pub(crate) pending_autosave_scene: Option<(String, String)>,
+    pub(crate) carried_scene_thumbnail: Option<CarriedSceneThumbnail>,
     pub(crate) last_successful_write: Option<AutosaveWriteReceipt>,
     pub(crate) failed_write: Option<BackgroundWriteFailure>,
     pub(crate) cleanup_failure: Option<CleanupFailure>,
@@ -592,6 +611,8 @@ impl Default for PersistenceState {
             next_session_generation: 0,
             discovery_generation: 0,
             pending_autosave: None,
+            pending_autosave_scene: None,
+            carried_scene_thumbnail: None,
             last_successful_write: None,
             failed_write: None,
             cleanup_failure: None,
