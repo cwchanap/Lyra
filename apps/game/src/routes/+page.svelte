@@ -658,6 +658,7 @@
   async function openGameBrowser(
     mode: Extract<SaveBrowserMode, "gameLoad" | "manualSave">,
   ): Promise<void> {
+    if (gameState.inFlight) return;
     const staleDiscardToken = gameLoadDiscardFailureToken;
     if (staleDiscardToken) {
       const cancelled = await cancelPersistenceChallenge(

@@ -1391,9 +1391,15 @@ describe("same-scene autosave capture continuity and settlement", () => {
       type: "available";
       bytes: Uint8Array;
     }) => void;
+    let finishReturnSubmit!: (result: { type: "idle" }) => void;
     mocks.capture.mockReturnValueOnce(
       new Promise((resolve) => {
         finishReturnCapture = resolve;
+      }),
+    );
+    mocks.submitSaveThumbnail.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishReturnSubmit = resolve;
       }),
     );
     mocks.invoke.mockResolvedValueOnce(
@@ -1417,11 +1423,17 @@ describe("same-scene autosave capture continuity and settlement", () => {
     expect(mocks.invokePersistenceCommand).not.toHaveBeenCalled();
 
     finishReturnCapture({ type: "available", bytes: new Uint8Array([1, 2]) });
-    await returning;
-    expect(mocks.submitSaveThumbnail).toHaveBeenCalledWith(
-      "ticket-return",
-      new Uint8Array([1, 2]),
+    await vi.waitFor(() =>
+      expect(mocks.submitSaveThumbnail).toHaveBeenCalledWith(
+        "ticket-return",
+        new Uint8Array([1, 2]),
+      ),
     );
+    await Promise.resolve();
+    expect(mocks.invokePersistenceCommand).not.toHaveBeenCalled();
+
+    finishReturnSubmit({ type: "idle" });
+    await returning;
     expect(mocks.invokePersistenceCommand).toHaveBeenCalledWith(
       "return_to_title",
       undefined,
@@ -1433,9 +1445,15 @@ describe("same-scene autosave capture continuity and settlement", () => {
       type: "available";
       bytes: Uint8Array;
     }) => void;
+    let finishLoadSubmit!: (result: { type: "idle" }) => void;
     mocks.capture.mockReturnValueOnce(
       new Promise((resolve) => {
         finishLoadCapture = resolve;
+      }),
+    );
+    mocks.submitSaveThumbnail.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishLoadSubmit = resolve;
       }),
     );
     mocks.invoke.mockResolvedValueOnce(
@@ -1458,6 +1476,16 @@ describe("same-scene autosave capture continuity and settlement", () => {
     await Promise.resolve();
     expect(mocks.invokePersistenceCommand).not.toHaveBeenCalled();
     finishLoadCapture({ type: "available", bytes: new Uint8Array([3, 4]) });
+    await vi.waitFor(() =>
+      expect(mocks.submitSaveThumbnail).toHaveBeenCalledWith(
+        "ticket-load",
+        new Uint8Array([3, 4]),
+      ),
+    );
+    await Promise.resolve();
+    expect(mocks.invokePersistenceCommand).not.toHaveBeenCalled();
+
+    finishLoadSubmit({ type: "idle" });
     await loading;
     expect(mocks.invokePersistenceCommand).toHaveBeenCalledWith("load_save", {
       reference: { type: "manual", slot: 1 },
@@ -1667,5 +1695,52 @@ describe("same-scene autosave capture continuity and settlement", () => {
 
     expect(mocks.submitSaveThumbnail).not.toHaveBeenCalled();
     expect(mocks.reportSaveThumbnailFailure).not.toHaveBeenCalled();
+  });
+
+  it("proceeds with return_to_title after the bounded settle deadline if thumbnail submission hangs", async () => {
+    vi.useFakeTimers();
+    try {
+      const request = { ticket: "ticket-hung-submit", timeoutMs: 5000 };
+      const client = await loadGameClient(state("initial"));
+      let markSubmitStarted!: () => void;
+      const submitStarted = new Promise<void>((resolve) => {
+        markSubmitStarted = resolve;
+      });
+      mocks.capture.mockResolvedValueOnce({
+        type: "available",
+        bytes: new Uint8Array([7, 8, 9]),
+      });
+      mocks.submitSaveThumbnail.mockImplementationOnce(() => {
+        markSubmitStarted();
+        return new Promise(() => {});
+      });
+      mocks.invoke.mockResolvedValueOnce(wrapped(state("shared"), request));
+      mocks.invokePersistenceCommand.mockResolvedValueOnce({
+        browser: { discovery: { type: "available" }, slots: [] },
+        continueCandidate: null,
+        preflight: { type: "ready" },
+      });
+
+      await client.advanceDialogue({
+        sceneId: "scene_initial",
+        queueGen: 1,
+        cursor: 0,
+      });
+      await submitStarted;
+
+      const returning = client.returnPersistedToTitle();
+      await vi.advanceTimersByTimeAsync(5999);
+      expect(mocks.invokePersistenceCommand).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      await returning;
+      expect(mocks.invokePersistenceCommand).toHaveBeenCalledWith(
+        "return_to_title",
+        undefined,
+      );
+      expect(client.gameState.inFlight).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

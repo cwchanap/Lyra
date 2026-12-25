@@ -10,6 +10,13 @@ use std::sync::Arc;
 use tokio::time::Instant;
 use uuid::Uuid;
 
+struct CancelledPendingAutosave {
+    thumbnail: CaptureTerminalResult,
+    thumbnail_capture_required: bool,
+    unanswered: bool,
+    pending_scene: Option<(String, String)>,
+}
+
 impl ApplicationPersistence {
     pub(crate) fn schedule_autosave(&self, pending: PendingAutosave) -> Result<(), GameError> {
         let persistence = self.clone();
@@ -364,9 +371,19 @@ impl ApplicationPersistence {
                 durable_revision,
             });
         };
-        let (thumbnail, thumbnail_capture_required, unanswered) = self
+        let CancelledPendingAutosave {
+            thumbnail,
+            thumbnail_capture_required,
+            unanswered,
+            pending_scene,
+        } = self
             .cancel_pending_autosave_covered_by_flush(session_generation, flush_revision)?
-            .unwrap_or((CaptureTerminalResult::Unavailable, true, false));
+            .unwrap_or(CancelledPendingAutosave {
+                thumbnail: CaptureTerminalResult::Unavailable,
+                thumbnail_capture_required: true,
+                unanswered: false,
+                pending_scene: None,
+            });
         // A screenshot dropped before it arrived is asked for again by the
         // next dialogue line. A failed one is not.
         if unanswered {
@@ -390,6 +407,7 @@ impl ApplicationPersistence {
                 preferred_target,
                 thumbnail,
                 thumbnail_capture_required,
+                pending_scene,
             )
             .await?;
 
@@ -427,6 +445,7 @@ impl ApplicationPersistence {
         preferred_target: Option<SaveSlotRef>,
         thumbnail: CaptureTerminalResult,
         thumbnail_capture_required: bool,
+        pending_scene: Option<(String, String)>,
     ) -> Result<(AutosaveWriteReceipt, bool), GameError> {
         let _operation_gate = self
             .acquire_operation_gate()
@@ -478,11 +497,12 @@ impl ApplicationPersistence {
         }
         .await;
         if let Err(error) = &write_result {
-            self.record_background_failure(
+            self.record_background_failure_inner(
                 session_generation,
                 durable_revision,
                 thumbnail_capture_required,
                 error.clone(),
+                pending_scene,
             );
         }
         write_result
@@ -569,6 +589,7 @@ impl ApplicationPersistence {
                 .is_some_and(|pending| pending.ticket == request.ticket)
             {
                 state.pending_autosave_scene = Some(scene);
+                state.failed_autosave_scene = None;
                 state.carried_scene_thumbnail = None;
             }
         }
@@ -739,13 +760,13 @@ impl ApplicationPersistence {
             return None;
         }
 
-        // Case 3: pending unwritten capture belongs to a different scene.
-        let different_scene_capture_unwritten = state.pending_autosave.as_ref().is_some_and(|p| {
+        // Case 3: pending write belongs to a different scene (including a
+        // Case 2 carried write whose thumbnail_capture_required is false).
+        let different_scene_pending = state.pending_autosave.as_ref().is_some_and(|p| {
             p.session_generation == session_generation
-                && p.thumbnail_capture_required
                 && state.pending_autosave_scene.as_ref() != Some(&scene)
         });
-        if different_scene_capture_unwritten {
+        if different_scene_pending {
             drop(state);
             return self.notify_durable_commit_for_scene(
                 session_generation,
@@ -761,6 +782,7 @@ impl ApplicationPersistence {
                 || c.scene_id != scene.1
         }) {
             state.carried_scene_thumbnail = None;
+            state.failed_autosave_scene = None;
         }
         drop(state);
         self.notify_durable_commit_without_thumbnail(session_generation, durable_revision);
@@ -963,7 +985,7 @@ impl ApplicationPersistence {
         &self,
         session_generation: u64,
         durable_revision: u64,
-    ) -> Result<Option<(CaptureTerminalResult, bool, bool)>, GameError> {
+    ) -> Result<Option<CancelledPendingAutosave>, GameError> {
         let (thumbnail, subscribers) = {
             let mut state = self.lock_state()?;
             let covered = state.pending_autosave.as_ref().is_some_and(|pending| {
@@ -971,6 +993,27 @@ impl ApplicationPersistence {
                     && pending.durable_revision <= durable_revision
             });
             if !covered {
+                if state.pending_autosave.is_none() {
+                    if let (Some((fg, fr, chapter_id, scene_id)), Some(carried)) =
+                        (&state.failed_autosave_scene, &state.carried_scene_thumbnail)
+                    {
+                        if *fg == session_generation
+                            && *fr == durable_revision
+                            && carried.session_generation == session_generation
+                            && carried.chapter_id == *chapter_id
+                            && carried.scene_id == *scene_id
+                        {
+                            return Ok(Some(CancelledPendingAutosave {
+                                thumbnail: CaptureTerminalResult::Available(
+                                    carried.thumbnail.clone(),
+                                ),
+                                thumbnail_capture_required: false,
+                                unanswered: false,
+                                pending_scene: Some((chapter_id.clone(), scene_id.clone())),
+                            }));
+                        }
+                    }
+                }
                 return Ok(None);
             }
             let pending = state
@@ -1006,7 +1049,12 @@ impl ApplicationPersistence {
                 state.latest_by_intent.remove(&CaptureIntent::Autosave);
             }
             (
-                Some((thumbnail, thumbnail_capture_required, unanswered)),
+                Some(CancelledPendingAutosave {
+                    thumbnail,
+                    thumbnail_capture_required,
+                    unanswered,
+                    pending_scene,
+                }),
                 set_thumbnail_activity(&mut state, ThumbnailActivityView::Idle),
             )
         };
@@ -1187,6 +1235,14 @@ impl ApplicationPersistence {
             {
                 state.failed_write = None;
             }
+            if completed_is_current
+                && state
+                    .failed_autosave_scene
+                    .as_ref()
+                    .is_some_and(|(g, r, _, _)| (*g, *r) <= receipt_identity)
+            {
+                state.failed_autosave_scene = None;
+            }
             if let Some(diagnostic) = cleanup_diagnostic {
                 state.cleanup_failure = Some(CleanupFailure { diagnostic });
             }
@@ -1239,6 +1295,13 @@ impl ApplicationPersistence {
                 .is_some_and(|failed| failed.identity <= receipt_identity)
             {
                 state.failed_write = None;
+            }
+            if state
+                .failed_autosave_scene
+                .as_ref()
+                .is_some_and(|(g, r, _, _)| (*g, *r) <= receipt_identity)
+            {
+                state.failed_autosave_scene = None;
             }
             if let Some(diagnostic) = cleanup_diagnostic {
                 state.cleanup_failure = Some(CleanupFailure { diagnostic });
@@ -1328,18 +1391,37 @@ impl ApplicationPersistence {
         thumbnail_capture_required: bool,
         error: GameError,
     ) {
+        self.record_background_failure_inner(
+            session_generation,
+            durable_revision,
+            thumbnail_capture_required,
+            error,
+            None,
+        );
+    }
+
+    fn record_background_failure_inner(
+        &self,
+        session_generation: u64,
+        durable_revision: u64,
+        thumbnail_capture_required: bool,
+        error: GameError,
+        pending_scene_override: Option<(String, String)>,
+    ) {
         let publication = if let Ok(mut state) = self.state.lock() {
             if session_generation < state.next_session_generation {
                 return;
             }
             let failed = (session_generation, durable_revision);
-            if state.pending_autosave.as_ref().is_some_and(|pending| {
+            let cleared_pending_scene = if state.pending_autosave.as_ref().is_some_and(|pending| {
                 pending.session_generation == session_generation
                     && pending.durable_revision == durable_revision
             }) {
                 state.pending_autosave = None;
-                state.pending_autosave_scene = None;
-            }
+                state.pending_autosave_scene.take()
+            } else {
+                None
+            };
             if state
                 .failed_write
                 .as_ref()
@@ -1350,6 +1432,12 @@ impl ApplicationPersistence {
                     diagnostic: error.clone(),
                     thumbnail_capture_required,
                 });
+                if let Some((chapter_id, scene_id)) =
+                    cleared_pending_scene.or(pending_scene_override)
+                {
+                    state.failed_autosave_scene =
+                        Some((session_generation, durable_revision, chapter_id, scene_id));
+                }
                 let view = PersistenceHealthView::Degraded { diagnostic: error };
                 let subscribers = set_persistence_health(&mut state, view.clone());
                 Some((view, subscribers))

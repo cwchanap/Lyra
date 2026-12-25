@@ -104,8 +104,10 @@ async function runCommand<T>(
   }
 }
 
+const AUTOSAVE_SETTLE_IPC_GRACE_MS = 1000;
 let activeAutosaveTicket: string | null = null;
 let activeAutosaveCapture: Promise<void> | null = null;
+let activeAutosaveSettleDeadline: number | null = null;
 
 function isSameScene(
   left: GameStateView | null,
@@ -223,12 +225,17 @@ async function applyGameplayCommandResult(
       .finally(() => {
         if (activeAutosaveCapture === capturePromise) {
           activeAutosaveCapture = null;
+          activeAutosaveSettleDeadline = null;
         }
         if (activeAutosaveTicket === request.ticket) {
           activeAutosaveTicket = null;
         }
       });
     activeAutosaveCapture = capturePromise;
+    activeAutosaveSettleDeadline =
+      Date.now() +
+      Math.max(0, request.timeoutMs) +
+      AUTOSAVE_SETTLE_IPC_GRACE_MS;
   }
   return result.state;
 }
@@ -482,7 +489,21 @@ export function returnPersistedToTitleWithoutSaving(
 export async function settleActiveAutosaveThumbnailCapture(): Promise<void> {
   while (activeAutosaveCapture) {
     const pending = activeAutosaveCapture;
-    await pending;
+    const remainingMs =
+      activeAutosaveSettleDeadline === null
+        ? 0
+        : activeAutosaveSettleDeadline - Date.now();
+    if (remainingMs <= 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = await Promise.race([
+      pending.then(() => false),
+      new Promise<true>((resolve) => {
+        timer = setTimeout(() => resolve(true), remainingMs);
+      }),
+    ]).finally(() => {
+      if (timer !== undefined) clearTimeout(timer);
+    });
+    if (timedOut) return;
   }
 }
 

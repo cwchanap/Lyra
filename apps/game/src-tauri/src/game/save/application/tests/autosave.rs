@@ -1436,6 +1436,52 @@ async fn notify_without_thumbnail_for_scene_clears_carried_thumbnail_from_previo
     );
 }
 
+#[tokio::test(start_paused = true)]
+async fn notify_without_thumbnail_for_scene_requests_fresh_capture_after_carried_same_scene_write()
+{
+    use crate::game::test_support::png_fixture;
+
+    let fixture = application_fixture_at_revision(0);
+    let scene_a = ("chapter_1".to_owned(), "scene_a".to_owned());
+    let scene_b = ("chapter_1".to_owned(), "scene_b".to_owned());
+    let r1 = fixture
+        .persistence
+        .notify_durable_commit_for_scene(1, 1, scene_a.clone())
+        .unwrap();
+    fixture
+        .persistence
+        .submit_thumbnail(&r1.ticket, &png_fixture(320, 180))
+        .unwrap();
+
+    // Same-scene no-thumbnail commit enters Case 2 (thumbnail_capture_required = false).
+    assert!(fixture
+        .persistence
+        .notify_durable_commit_without_thumbnail_for_scene(1, 2, scene_a)
+        .is_none());
+    assert!(
+        !fixture
+            .persistence
+            .state
+            .lock()
+            .unwrap()
+            .pending_autosave
+            .as_ref()
+            .unwrap()
+            .thumbnail_capture_required
+    );
+
+    // Switching scenes before the Case 2 write finishes must still request a fresh capture.
+    let r3 = fixture
+        .persistence
+        .notify_durable_commit_without_thumbnail_for_scene(1, 3, scene_b.clone())
+        .expect("scene change after Case 2 carried write must request a fresh capture");
+
+    assert_ne!(r3.ticket, r1.ticket);
+    let state = fixture.persistence.state.lock().unwrap();
+    assert_eq!(state.pending_autosave_scene, Some(scene_b));
+    assert!(state.carried_scene_thumbnail.is_none());
+}
+
 // ---------------------------------------------------------------------------
 // execute_blocking_flush with manual preferred target
 // ---------------------------------------------------------------------------

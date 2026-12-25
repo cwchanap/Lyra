@@ -612,6 +612,7 @@
                 aria-label="儲存遊戲"
                 data-focus-target="save-game"
                 onclick={onSaveGame}
+                {disabled}
               >
                 <span>儲存遊戲</span>
                 <span class="en">SAVE&nbsp;GAME</span>
@@ -623,6 +624,7 @@
                 aria-label="載入遊戲"
                 data-focus-target="load-game"
                 onclick={onLoadGame}
+                {disabled}
               >
                 <span>載入遊戲</span>
                 <span class="en">LOAD&nbsp;GAME</span>
