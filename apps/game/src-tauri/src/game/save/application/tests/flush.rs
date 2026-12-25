@@ -430,6 +430,133 @@ async fn blocking_flush_recovers_carried_png_after_worker_claims_ticket() {
     ));
 }
 
+#[tokio::test(start_paused = true)]
+async fn blocking_flush_recovers_carried_png_after_failed_write_at_same_revision() {
+    let fixture = application_fixture_at(3, 0);
+    fixture
+        .session
+        .lock()
+        .unwrap()
+        .engine
+        .as_mut()
+        .unwrap()
+        .durable_revision = 1;
+    let scene = ("chapter_1".to_owned(), "scene".to_owned());
+    let request = fixture
+        .persistence
+        .notify_durable_commit_for_scene(3, 1, scene)
+        .unwrap();
+    fixture
+        .persistence
+        .submit_thumbnail(&request.ticket, &png_fixture(320, 180))
+        .unwrap();
+
+    // Background write failure clears pending_autosave and pending_autosave_scene
+    // while carried_scene_thumbnail remains stored.
+    fixture.persistence.record_background_failure(
+        3,
+        1,
+        true,
+        crate::game::GameError::save_write_failed(),
+    );
+    assert!(fixture
+        .persistence
+        .state
+        .lock()
+        .unwrap()
+        .pending_autosave
+        .is_none());
+
+    assert!(matches!(
+        fixture
+            .persistence
+            .flush_session(FlushOperation::ReturnToTitle)
+            .await
+            .unwrap(),
+        FlushOutcome::Written { .. }
+    ));
+    let receipt = fixture.persistence.last_successful_write().unwrap();
+    let envelope = crate::game::save::storage::read_save_envelope(
+        fixture.filesystem.as_ref(),
+        &fixture.persistence.root,
+        receipt.slot,
+        &receipt.save_id,
+    )
+    .unwrap();
+    assert!(matches!(
+        envelope.thumbnail,
+        ThumbnailDescriptorV1::Available { .. }
+    ));
+    assert!(fixture
+        .persistence
+        .state
+        .lock()
+        .unwrap()
+        .failed_autosave_scene
+        .is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn blocking_flush_retry_recovers_carried_png_after_failed_flush() {
+    let fixture = application_fixture_at(3, 0);
+    fixture
+        .session
+        .lock()
+        .unwrap()
+        .engine
+        .as_mut()
+        .unwrap()
+        .durable_revision = 1;
+    let scene = ("chapter_1".to_owned(), "scene".to_owned());
+    let request = fixture
+        .persistence
+        .notify_durable_commit_for_scene(3, 1, scene)
+        .unwrap();
+    fixture
+        .persistence
+        .submit_thumbnail(&request.ticket, &png_fixture(320, 180))
+        .unwrap();
+
+    // First blocking flush cancels pending_autosave then fails inside execute_blocking_flush.
+    fixture.session.lock().unwrap().persistence.autosave_target =
+        Some(SaveSlotRef::Manual { slot: 1 });
+    assert!(fixture
+        .persistence
+        .flush_session(FlushOperation::ReturnToTitle)
+        .await
+        .is_err());
+
+    // Retrying at the same revision with autosave target cleared must still recover the carried PNG.
+    fixture.session.lock().unwrap().persistence.autosave_target = None;
+    assert!(matches!(
+        fixture
+            .persistence
+            .flush_session(FlushOperation::ReturnToTitle)
+            .await
+            .unwrap(),
+        FlushOutcome::Written { .. }
+    ));
+    let receipt = fixture.persistence.last_successful_write().unwrap();
+    let envelope = crate::game::save::storage::read_save_envelope(
+        fixture.filesystem.as_ref(),
+        &fixture.persistence.root,
+        receipt.slot,
+        &receipt.save_id,
+    )
+    .unwrap();
+    assert!(matches!(
+        envelope.thumbnail,
+        ThumbnailDescriptorV1::Available { .. }
+    ));
+    assert!(fixture
+        .persistence
+        .state
+        .lock()
+        .unwrap()
+        .failed_autosave_scene
+        .is_none());
+}
+
 fn test_engine(revision: u64) -> crate::game::GameEngine {
     let mut engine = empty_engine_with_scene(investigation_scene_with_intro("scene", vec![]), 1);
     engine.durable_revision = revision;

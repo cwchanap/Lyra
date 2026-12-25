@@ -1791,6 +1791,8 @@ describe("GameShell", () => {
       render(GameShellHarness, {
         gameState: state(),
         onCloseCase: vi.fn(),
+        onSaveGame: vi.fn(),
+        onLoadGame: vi.fn(),
         disabled: true,
         open: true,
       });
@@ -1799,7 +1801,15 @@ describe("GameShell", () => {
       const closeCase = within(dialog).getByRole("button", {
         name: "返回標題畫面",
       });
+      const saveGame = within(dialog).getByRole("button", {
+        name: "儲存遊戲",
+      });
+      const loadGame = within(dialog).getByRole("button", {
+        name: "載入遊戲",
+      });
       expect(closeCase).toBeDisabled();
+      expect(saveGame).toBeDisabled();
+      expect(loadGame).toBeDisabled();
     } catch (error) {
       reportAsyncTestFailure(testName, error);
     }

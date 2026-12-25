@@ -243,6 +243,7 @@ impl ApplicationPersistence {
         state.latest_by_intent.clear();
         state.pending_autosave = None;
         state.pending_autosave_scene = None;
+        state.failed_autosave_scene = None;
         state.carried_scene_thumbnail = None;
         state.last_successful_write = None;
         state.failed_write = None;

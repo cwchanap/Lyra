@@ -1849,6 +1849,7 @@ describe("+page in-game persistence browser", () => {
       type: "available";
       bytes: Uint8Array;
     }) => void;
+    let finishSubmit!: (result: { type: "idle" }) => void;
     const captureSpy = vi
       .spyOn(gameplayThumbnailCapture, "capture")
       .mockReturnValueOnce(
@@ -1866,7 +1867,11 @@ describe("+page in-game persistence browser", () => {
           thumbnailCapture: { ticket: "ticket-in-flight", timeoutMs: 5000 },
         };
       }
-      if (command === "submit_save_thumbnail") return { type: "idle" };
+      if (command === "submit_save_thumbnail") {
+        return new Promise<{ type: "idle" }>((resolve) => {
+          finishSubmit = resolve;
+        });
+      }
       if (command === "list_saves") return titleDiscovery();
       if (command === "list_scenes") return sceneNavigationIndex;
       if (command === "get_persistence_status") return { type: "healthy" };
@@ -1891,6 +1896,11 @@ describe("+page in-game persistence browser", () => {
       expect(calls).not.toContain("list_saves");
 
       finishCapture({ type: "available", bytes: new Uint8Array([1, 2, 3]) });
+      await waitFor(() => expect(calls).toContain("submit_save_thumbnail"));
+      await Promise.resolve();
+      expect(calls).not.toContain("list_saves");
+
+      finishSubmit({ type: "idle" });
       await screen.findByRole("region", { name: "存檔瀏覽器" });
 
       const submitIndex = calls.indexOf("submit_save_thumbnail");
