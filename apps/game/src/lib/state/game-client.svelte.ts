@@ -13,6 +13,7 @@ import {
 import {
   gameplayThumbnailCapture,
   pinThumbnailCaptureDeadline,
+  thumbnailCaptureDeadline,
 } from "$lib/persistence/thumbnail-capture";
 import {
   coordinateE2eCheckpointLoad,
@@ -136,6 +137,7 @@ async function finishThumbnailCapture(
   const ticket = request.ticket;
   const committedSessionEpoch = presentationState.sessionEpoch;
   const isStillCurrent = (): boolean => {
+    if (performance.now() >= thumbnailCaptureDeadline(request)) return false;
     if (mode === "prepared") {
       return gameState.value === committedIdentity;
     }
