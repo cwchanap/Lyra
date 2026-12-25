@@ -1236,6 +1236,206 @@ async fn same_scene_advance_after_in_flight_write_started_carries_png_across_sta
     ));
 }
 
+#[tokio::test(start_paused = true)]
+async fn notify_without_thumbnail_for_scene_ignores_stale_session_generation() {
+    let fixture = application_fixture_at_revision(0);
+    let scene = ("chapter_1".to_owned(), "scene".to_owned());
+    fixture
+        .persistence
+        .state
+        .lock()
+        .unwrap()
+        .next_session_generation = 2;
+
+    assert!(fixture
+        .persistence
+        .notify_durable_commit_without_thumbnail_for_scene(1, 1, scene)
+        .is_none());
+
+    let state = fixture.persistence.state.lock().unwrap();
+    assert!(state.pending_autosave.is_none());
+    assert!(state.failed_write.is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn notify_without_thumbnail_for_scene_rejects_regressing_revision_and_unchanged_failed_revision(
+) {
+    let scene = ("chapter_1".to_owned(), "scene".to_owned());
+
+    // Sub-case A: regressing revision must not overwrite newer pending autosave.
+    let fixture = application_fixture_at_revision(0);
+    assert!(fixture
+        .persistence
+        .notify_durable_commit_without_thumbnail_for_scene(1, 2, scene.clone())
+        .is_none());
+    assert!(fixture
+        .persistence
+        .notify_durable_commit_without_thumbnail_for_scene(1, 1, scene.clone())
+        .is_none());
+    assert_eq!(
+        fixture
+            .persistence
+            .state
+            .lock()
+            .unwrap()
+            .pending_autosave
+            .as_ref()
+            .map(|pending| pending.durable_revision),
+        Some(2)
+    );
+
+    // Sub-case B: unchanged failed revision stays Degraded with no pending autosave.
+    let failed_fixture = application_fixture_at_revision(0);
+    failed_fixture.persistence.record_background_failure(
+        1,
+        2,
+        false,
+        GameError::save_write_failed(),
+    );
+    assert!(failed_fixture
+        .persistence
+        .notify_durable_commit_without_thumbnail_for_scene(1, 2, scene)
+        .is_none());
+    assert!(failed_fixture
+        .persistence
+        .state
+        .lock()
+        .unwrap()
+        .pending_autosave
+        .is_none());
+    assert!(matches!(
+        failed_fixture.persistence.persistence_health(),
+        PersistenceHealthView::Degraded { .. }
+    ));
+}
+
+#[tokio::test(start_paused = true)]
+async fn notify_without_thumbnail_for_scene_clears_capturing_activity_when_carrying_png_past_expired_ticket(
+) {
+    use crate::game::save::application::CaptureTerminalResult;
+    use crate::game::test_support::png_fixture;
+
+    let fixture = application_fixture_at_revision(0);
+    let scene = ("chapter_1".to_owned(), "scene".to_owned());
+    let activities = Arc::new(Mutex::new(Vec::new()));
+    let activities_clone = Arc::clone(&activities);
+    fixture.persistence.subscribe(
+        |_| {},
+        move |view| activities_clone.lock().unwrap().push(view),
+    );
+
+    let r1 = fixture
+        .persistence
+        .notify_durable_commit_for_scene(1, 1, scene.clone())
+        .unwrap();
+    fixture
+        .persistence
+        .submit_thumbnail(&r1.ticket, &png_fixture(320, 180))
+        .unwrap();
+
+    // Issue a non-terminal autosave ticket without clearing carried_scene_thumbnail,
+    // then expire its deadline so Case 1 skips rebinding while record.terminal is None.
+    let r2 = fixture.persistence.notify_durable_commit(1, 2).unwrap();
+    assert_eq!(
+        fixture.persistence.thumbnail_activity(),
+        ThumbnailActivityView::Capturing
+    );
+    {
+        let mut state = fixture.persistence.state.lock().unwrap();
+        state.tickets.get_mut(&r2.ticket).unwrap().deadline_at = tokio::time::Instant::now();
+    }
+
+    assert!(fixture
+        .persistence
+        .notify_durable_commit_without_thumbnail_for_scene(1, 3, scene)
+        .is_none());
+    assert_eq!(
+        fixture.persistence.thumbnail_activity(),
+        ThumbnailActivityView::Idle
+    );
+    assert_eq!(
+        activities.lock().unwrap().last().cloned(),
+        Some(ThumbnailActivityView::Idle)
+    );
+    let state = fixture.persistence.state.lock().unwrap();
+    let pending = state.pending_autosave.as_ref().unwrap();
+    assert_eq!(pending.durable_revision, 3);
+    assert!(matches!(
+        state
+            .tickets
+            .get(&pending.ticket)
+            .and_then(|record| record.terminal.as_ref()),
+        Some(CaptureTerminalResult::Available(_))
+    ));
+}
+
+#[tokio::test(start_paused = true)]
+async fn notify_without_thumbnail_for_scene_starts_fresh_capture_when_pending_capture_is_different_scene(
+) {
+    let fixture = application_fixture_at_revision(0);
+    let r1 = fixture
+        .persistence
+        .notify_durable_commit_for_scene(1, 1, ("chapter_1".to_owned(), "scene_a".to_owned()))
+        .unwrap();
+
+    let r2 = fixture
+        .persistence
+        .notify_durable_commit_without_thumbnail_for_scene(
+            1,
+            2,
+            ("chapter_1".to_owned(), "scene_b".to_owned()),
+        )
+        .expect("different scene should issue a fresh capture ticket");
+
+    assert_ne!(r2.ticket, r1.ticket);
+    assert_eq!(
+        fixture
+            .persistence
+            .state
+            .lock()
+            .unwrap()
+            .pending_autosave_scene,
+        Some(("chapter_1".to_owned(), "scene_b".to_owned()))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn notify_without_thumbnail_for_scene_clears_carried_thumbnail_from_previous_scene() {
+    use crate::game::test_support::png_fixture;
+
+    let fixture = application_fixture_at_revision(0);
+    let r1 = fixture
+        .persistence
+        .notify_durable_commit_for_scene(1, 1, ("chapter_1".to_owned(), "scene_a".to_owned()))
+        .unwrap();
+    fixture
+        .persistence
+        .submit_thumbnail(&r1.ticket, &png_fixture(320, 180))
+        .unwrap();
+    {
+        let mut state = fixture.persistence.state.lock().unwrap();
+        state.pending_autosave = None;
+        state.pending_autosave_scene = None;
+        assert!(state.carried_scene_thumbnail.is_some());
+    }
+
+    assert!(fixture
+        .persistence
+        .notify_durable_commit_without_thumbnail_for_scene(
+            1,
+            2,
+            ("chapter_1".to_owned(), "scene_b".to_owned()),
+        )
+        .is_none());
+
+    let state = fixture.persistence.state.lock().unwrap();
+    assert!(state.carried_scene_thumbnail.is_none());
+    assert_eq!(
+        state.pending_autosave_scene,
+        Some(("chapter_1".to_owned(), "scene_b".to_owned()))
+    );
+}
+
 // ---------------------------------------------------------------------------
 // execute_blocking_flush with manual preferred target
 // ---------------------------------------------------------------------------
