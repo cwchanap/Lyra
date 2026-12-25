@@ -557,6 +557,77 @@ async fn blocking_flush_retry_recovers_carried_png_after_failed_flush() {
         .is_none());
 }
 
+#[tokio::test(start_paused = true)]
+async fn blocking_flush_does_not_attribute_older_pending_scene_to_newer_failed_revision() {
+    let fixture = application_fixture_at(3, 0);
+    fixture
+        .session
+        .lock()
+        .unwrap()
+        .engine
+        .as_mut()
+        .unwrap()
+        .durable_revision = 1;
+    let scene_a = ("chapter_1".to_owned(), "scene_a".to_owned());
+    let request = fixture
+        .persistence
+        .notify_durable_commit_for_scene(3, 1, scene_a)
+        .unwrap();
+    fixture
+        .persistence
+        .submit_thumbnail(&request.ticket, &png_fixture(320, 180))
+        .unwrap();
+
+    // Advance durable revision to 2 without registering a rev-2 pending entry
+    // (simulating a newer revision covered by the flush).
+    fixture
+        .session
+        .lock()
+        .unwrap()
+        .engine
+        .as_mut()
+        .unwrap()
+        .durable_revision = 2;
+
+    // First blocking flush cancels rev 1's pending autosave and fails on rev 2.
+    fixture.session.lock().unwrap().persistence.autosave_target =
+        Some(SaveSlotRef::Manual { slot: 1 });
+    assert!(fixture
+        .persistence
+        .flush_session(FlushOperation::ReturnToTitle)
+        .await
+        .is_err());
+
+    // Rev 1's scene must NOT be recorded as failed_autosave_scene for rev 2.
+    assert!(fixture
+        .persistence
+        .state
+        .lock()
+        .unwrap()
+        .failed_autosave_scene
+        .is_none());
+
+    // Retrying rev 2 must NOT attach scene_a's carried PNG.
+    fixture.session.lock().unwrap().persistence.autosave_target = None;
+    assert!(matches!(
+        fixture
+            .persistence
+            .flush_session(FlushOperation::ReturnToTitle)
+            .await
+            .unwrap(),
+        FlushOutcome::Written { .. }
+    ));
+    let receipt = fixture.persistence.last_successful_write().unwrap();
+    let envelope = crate::game::save::storage::read_save_envelope(
+        fixture.filesystem.as_ref(),
+        &fixture.persistence.root,
+        receipt.slot,
+        &receipt.save_id,
+    )
+    .unwrap();
+    assert_eq!(envelope.thumbnail, ThumbnailDescriptorV1::Unavailable);
+}
+
 fn test_engine(revision: u64) -> crate::game::GameEngine {
     let mut engine = empty_engine_with_scene(investigation_scene_with_intro("scene", vec![]), 1);
     engine.durable_revision = revision;

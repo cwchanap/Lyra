@@ -109,6 +109,12 @@ let activeAutosaveTicket: string | null = null;
 let activeAutosaveCapture: Promise<void> | null = null;
 let activeAutosaveSettleDeadline: number | null = null;
 
+function clearActiveAutosaveCapture(): void {
+  activeAutosaveTicket = null;
+  activeAutosaveCapture = null;
+  activeAutosaveSettleDeadline = null;
+}
+
 function isSameScene(
   left: GameStateView | null,
   right: GameStateView,
@@ -203,7 +209,7 @@ async function applyGameplayCommandResult(
     pinThumbnailCaptureDeadline(request);
     activeAutosaveTicket = request.ticket;
   } else if (!isSameScene(gameState.value, result.state)) {
-    activeAutosaveTicket = null;
+    clearActiveAutosaveCapture();
   }
   gameState.value = result.state;
   const committedIdentity = gameState.value;
@@ -264,7 +270,7 @@ export async function loadE2eCheckpointThroughClient(
           id: selectedId,
         }),
       applyState: async (state) => {
-        activeAutosaveTicket = null;
+        clearActiveAutosaveCapture();
         presentationState.sessionEpoch += 1;
         gameState.error = null;
         await applyGameplayCommandResult({
@@ -299,7 +305,7 @@ async function dispatchGameCommand(
     const v = await runCommand<GameplayCommandResultView>(command, args);
     if (v) {
       if (command === "start_game" || command === "reset_game") {
-        activeAutosaveTicket = null;
+        clearActiveAutosaveCapture();
       }
       result = await applyGameplayCommandResult(v, (next) => {
         // Audio is a non-essential side effect of a successful game-state update:
@@ -401,7 +407,7 @@ async function dispatchPersistenceTransition(
       command,
       args,
     );
-    activeAutosaveTicket = null;
+    clearActiveAutosaveCapture();
     if (resetPresentation) presentationState.sessionEpoch += 1;
     gameState.error = null;
     return await applyGameplayCommandResult(result);
@@ -521,7 +527,7 @@ export async function settlePreparedThumbnailCapture(
 }
 
 export function resetFrontendForTitle(): void {
-  activeAutosaveTicket = null;
+  clearActiveAutosaveCapture();
   presentationState.sessionEpoch += 1;
   gameState.value = null;
   gameState.error = null;
@@ -536,7 +542,7 @@ export async function resetGame() {
 
 export function returnToMainMenu() {
   if (gameState.inFlight) return;
-  activeAutosaveTicket = null;
+  clearActiveAutosaveCapture();
   gameState.value = null;
   gameState.error = null;
   gameState.loading = false;
