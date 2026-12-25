@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   capture: vi.fn(),
   invokePersistenceCommand: vi.fn(),
   pinThumbnailCaptureDeadline: vi.fn(),
+  thumbnailCaptureDeadline: vi.fn(),
   reportSaveThumbnailFailure: vi.fn(),
   submitSaveThumbnail: vi.fn(),
   tick: vi.fn(),
@@ -61,6 +62,7 @@ vi.mock("$lib/persistence/commands", () => ({
 vi.mock("$lib/persistence/thumbnail-capture", () => ({
   gameplayThumbnailCapture: { capture: mocks.capture },
   pinThumbnailCaptureDeadline: mocks.pinThumbnailCaptureDeadline,
+  thumbnailCaptureDeadline: mocks.thumbnailCaptureDeadline,
 }));
 
 vi.mock("svelte", async (importOriginal) => {
@@ -133,6 +135,9 @@ beforeEach(() => {
   mocks.pinThumbnailCaptureDeadline
     .mockReset()
     .mockImplementation((request) => request);
+  mocks.thumbnailCaptureDeadline
+    .mockReset()
+    .mockReturnValue(Number.POSITIVE_INFINITY);
   mocks.reportSaveThumbnailFailure
     .mockReset()
     .mockResolvedValue({ type: "idle" });
@@ -1836,6 +1841,124 @@ describe("same-scene autosave capture continuity and settlement", () => {
       expect(client.gameState.inFlight).toBe(false);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("skips retrying and failure reporting after a same-scene advance overlaps a capture timeout", async () => {
+    const first = state("shared");
+    const second = state("shared");
+    const request = { ticket: "ticket-timeout-overlap", timeoutMs: 5000 };
+    const client = await loadGameClient(state("initial"));
+    let now = 100;
+    const nowSpy = vi.spyOn(performance, "now").mockImplementation(() => now);
+    mocks.thumbnailCaptureDeadline.mockReturnValue(5100);
+    let finishFirst!: (result: { type: "unavailable"; reason: string }) => void;
+    mocks.capture.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishFirst = resolve;
+      }),
+    );
+    mocks.invoke
+      .mockResolvedValueOnce(wrapped(first, request))
+      .mockResolvedValueOnce(wrapped(second, null));
+
+    try {
+      await client.advanceDialogue({
+        sceneId: "scene_initial",
+        queueGen: 1,
+        cursor: 0,
+      });
+      await vi.waitFor(() => expect(mocks.capture).toHaveBeenCalledTimes(1));
+
+      await client.advanceDialogue({
+        sceneId: "scene_shared",
+        queueGen: 1,
+        cursor: 1,
+      });
+
+      now = 5100;
+      finishFirst({ type: "unavailable", reason: "renderDeadlineExpired" });
+      await client.settleActiveAutosaveThumbnailCapture();
+
+      expect(mocks.capture).toHaveBeenCalledTimes(1);
+      expect(mocks.submitSaveThumbnail).not.toHaveBeenCalled();
+      expect(mocks.reportSaveThumbnailFailure).not.toHaveBeenCalled();
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("skips submitting an available capture once the pinned deadline has passed", async () => {
+    const request = { ticket: "ticket-late-available", timeoutMs: 5000 };
+    const client = await loadGameClient(state("initial"));
+    let now = 100;
+    const nowSpy = vi.spyOn(performance, "now").mockImplementation(() => now);
+    mocks.thumbnailCaptureDeadline.mockReturnValue(5100);
+    let finishCapture!: (result: {
+      type: "available";
+      bytes: Uint8Array;
+    }) => void;
+    mocks.capture.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishCapture = resolve;
+      }),
+    );
+    mocks.invoke.mockResolvedValueOnce(wrapped(state("shared"), request));
+
+    try {
+      await client.advanceDialogue({
+        sceneId: "scene_initial",
+        queueGen: 1,
+        cursor: 0,
+      });
+      await vi.waitFor(() => expect(mocks.capture).toHaveBeenCalledTimes(1));
+
+      now = 5100;
+      finishCapture({ type: "available", bytes: new Uint8Array([1, 2, 3]) });
+      await client.settleActiveAutosaveThumbnailCapture();
+
+      expect(mocks.submitSaveThumbnail).not.toHaveBeenCalled();
+      expect(mocks.reportSaveThumbnailFailure).not.toHaveBeenCalled();
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("skips reporting a thrown capture failure once the pinned deadline has passed", async () => {
+    const request = { ticket: "ticket-late-throw", timeoutMs: 5000 };
+    const client = await loadGameClient(state("initial"));
+    let now = 100;
+    const nowSpy = vi.spyOn(performance, "now").mockImplementation(() => now);
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mocks.thumbnailCaptureDeadline.mockReturnValue(5100);
+    let rejectCapture!: (reason?: unknown) => void;
+    mocks.capture.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        rejectCapture = reject;
+      }),
+    );
+    mocks.invoke.mockResolvedValueOnce(wrapped(state("shared"), request));
+
+    try {
+      await client.advanceDialogue({
+        sceneId: "scene_initial",
+        queueGen: 1,
+        cursor: 0,
+      });
+      await vi.waitFor(() => expect(mocks.capture).toHaveBeenCalledTimes(1));
+
+      now = 5100;
+      rejectCapture(new Error("capture timed out"));
+      await client.settleActiveAutosaveThumbnailCapture();
+
+      expect(mocks.reportSaveThumbnailFailure).not.toHaveBeenCalled();
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[Persistence] Thumbnail capture failed",
+        expect.any(Error),
+      );
+    } finally {
+      warnSpy.mockRestore();
+      nowSpy.mockRestore();
     }
   });
 });
