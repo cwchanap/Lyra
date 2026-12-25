@@ -29,3 +29,7 @@ tauri-plugin-mcp-bridge = { version = "0.12", optional = true }
 # platforms fall back to the plain child kill plus a bounded drain wait).
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# Keep file:line panic backtraces without full variable/type debug information.
+[profile.dev]
+debug = "line-tables-only"
