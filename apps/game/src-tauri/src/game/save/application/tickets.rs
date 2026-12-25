@@ -47,49 +47,45 @@ impl ApplicationPersistence {
         let candidate = ValidatedThumbnailCandidate::from_png(png.to_vec());
         let mut state = self.lock_state()?;
         let record = live_record_mut(&mut state, ticket, now)?;
-        let (result, activity) = match candidate {
+        let (result, terminal, view, carried_candidate) = match candidate {
             Ok(candidate) => {
-                if let ThumbnailCapturePurpose::Autosave {
-                    session_generation, ..
-                } = record.purpose
-                {
-                    let is_active_pending = state
-                        .pending_autosave
-                        .as_ref()
-                        .is_some_and(|pending| pending.ticket == ticket);
-                    if is_active_pending {
-                        if let Some((chapter_id, scene_id)) = state.pending_autosave_scene.clone() {
-                            state.carried_scene_thumbnail = Some(CarriedSceneThumbnail {
-                                session_generation,
-                                chapter_id,
-                                scene_id,
-                                thumbnail: candidate.clone(),
-                            });
-                        }
-                    }
-                }
+                let carried = match record.purpose {
+                    ThumbnailCapturePurpose::Autosave {
+                        session_generation, ..
+                    } => Some((session_generation, candidate.clone())),
+                    _ => None,
+                };
                 (
                     Ok(()),
-                    (
-                        CaptureTerminalResult::Available(candidate),
-                        ThumbnailActivityView::Idle,
-                    ),
+                    CaptureTerminalResult::Available(candidate),
+                    ThumbnailActivityView::Idle,
+                    carried,
                 )
             }
             Err(error) => (
                 Err(error),
-                (
-                    CaptureTerminalResult::Unavailable,
-                    capture_unavailable_activity(),
-                ),
+                CaptureTerminalResult::Unavailable,
+                capture_unavailable_activity(),
+                None,
             ),
         };
-        let record = state
-            .tickets
-            .get_mut(ticket)
-            .ok_or_else(GameError::stale_thumbnail_ticket)?;
-        record.terminal = Some(activity.0);
-        let view = activity.1;
+        record.terminal = Some(terminal);
+        if let Some((session_generation, carried)) = carried_candidate {
+            let is_active_pending = state
+                .pending_autosave
+                .as_ref()
+                .is_some_and(|pending| pending.ticket == ticket);
+            if is_active_pending {
+                if let Some((chapter_id, scene_id)) = state.pending_autosave_scene.clone() {
+                    state.carried_scene_thumbnail = Some(CarriedSceneThumbnail {
+                        session_generation,
+                        chapter_id,
+                        scene_id,
+                        thumbnail: carried,
+                    });
+                }
+            }
+        }
         let subscribers = set_thumbnail_activity(&mut state, view.clone());
         drop(state);
         publish_activity(&subscribers, &view);

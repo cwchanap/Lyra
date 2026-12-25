@@ -145,20 +145,27 @@ async function finishThumbnailCapture(
   > | null = null;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const attemptIdentity = gameState.value;
+    let thrownError: unknown = null;
+    let threw = false;
     try {
       captureResult = await gameplayThumbnailCapture.capture(request);
     } catch (error) {
-      if (
-        mode === "autosave" &&
-        attempt === 0 &&
-        isStillCurrent() &&
-        gameState.value !== attemptIdentity
-      ) {
-        await tick();
-        if (!isStillCurrent()) return;
-        continue;
-      }
-      console.warn("[Persistence] Thumbnail capture failed", error);
+      threw = true;
+      thrownError = error;
+    }
+    if (!threw && captureResult?.type === "available") break;
+    if (
+      mode === "autosave" &&
+      attempt === 0 &&
+      isStillCurrent() &&
+      gameState.value !== attemptIdentity
+    ) {
+      await tick();
+      if (!isStillCurrent()) return;
+      continue;
+    }
+    if (threw) {
+      console.warn("[Persistence] Thumbnail capture failed", thrownError);
       if (!isStillCurrent()) return;
       try {
         await reportSaveThumbnailFailure(ticket);
@@ -169,18 +176,6 @@ async function finishThumbnailCapture(
         );
       }
       return;
-    }
-
-    if (captureResult.type === "available") break;
-    if (
-      mode === "autosave" &&
-      attempt === 0 &&
-      isStillCurrent() &&
-      gameState.value !== attemptIdentity
-    ) {
-      await tick();
-      if (!isStillCurrent()) return;
-      continue;
     }
     break;
   }

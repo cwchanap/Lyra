@@ -1487,4 +1487,185 @@ describe("same-scene autosave capture continuity and settlement", () => {
       { failureToken: "bypass-token" },
     );
   });
+
+  it("retries once when capture throws after a same-scene state mutation", async () => {
+    const first = state("shared");
+    const second = state("shared");
+    const request = { ticket: "ticket-throw-retry", timeoutMs: 5000 };
+    const client = await loadGameClient(state("initial"));
+    let rejectFirst!: (reason?: unknown) => void;
+    mocks.capture
+      .mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          rejectFirst = reject;
+        }),
+      )
+      .mockResolvedValueOnce({
+        type: "available",
+        bytes: new Uint8Array([9, 8, 7]),
+      });
+    mocks.invoke
+      .mockResolvedValueOnce(wrapped(first, request))
+      .mockResolvedValueOnce(wrapped(second, null));
+
+    await client.advanceDialogue({
+      sceneId: "scene_initial",
+      queueGen: 1,
+      cursor: 0,
+    });
+    await vi.waitFor(() => expect(mocks.capture).toHaveBeenCalledTimes(1));
+    await client.advanceDialogue({
+      sceneId: "scene_shared",
+      queueGen: 1,
+      cursor: 1,
+    });
+
+    rejectFirst(new Error("transient render error"));
+    await client.settleActiveAutosaveThumbnailCapture();
+
+    expect(mocks.capture).toHaveBeenCalledTimes(2);
+    expect(mocks.submitSaveThumbnail).toHaveBeenCalledExactlyOnceWith(
+      "ticket-throw-retry",
+      new Uint8Array([9, 8, 7]),
+    );
+    expect(mocks.reportSaveThumbnailFailure).not.toHaveBeenCalled();
+  });
+
+  it("skips failure reporting when capture throws after the session is reset", async () => {
+    const request = { ticket: "ticket-throw-reset", timeoutMs: 5000 };
+    const client = await loadGameClient(state("initial"));
+    let rejectCapture!: (reason?: unknown) => void;
+    mocks.capture.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        rejectCapture = reject;
+      }),
+    );
+    mocks.invoke.mockResolvedValueOnce(wrapped(state("shared"), request));
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      await client.advanceDialogue({
+        sceneId: "scene_initial",
+        queueGen: 1,
+        cursor: 0,
+      });
+      await vi.waitFor(() => expect(mocks.capture).toHaveBeenCalledTimes(1));
+      client.resetFrontendForTitle();
+
+      rejectCapture(new Error("capture aborted"));
+      await client.settleActiveAutosaveThumbnailCapture();
+
+      expect(mocks.reportSaveThumbnailFailure).not.toHaveBeenCalled();
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[Persistence] Thumbnail capture failed",
+        expect.any(Error),
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("exits before capturing when invalidated before the initial tick completes", async () => {
+    const request = { ticket: "ticket-pre-tick", timeoutMs: 5000 };
+    const client = await loadGameClient(state("initial"));
+    let finishInitialTick!: () => void;
+    mocks.tick.mockResolvedValueOnce(undefined).mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishInitialTick = resolve;
+      }),
+    );
+    mocks.invoke.mockResolvedValueOnce(wrapped(state("shared"), request));
+
+    await client.advanceDialogue({
+      sceneId: "scene_initial",
+      queueGen: 1,
+      cursor: 0,
+    });
+    client.resetFrontendForTitle();
+    finishInitialTick();
+    await client.settleActiveAutosaveThumbnailCapture();
+
+    expect(mocks.capture).not.toHaveBeenCalled();
+    expect(mocks.submitSaveThumbnail).not.toHaveBeenCalled();
+    expect(mocks.reportSaveThumbnailFailure).not.toHaveBeenCalled();
+  });
+
+  it("exits without a second capture when invalidated during the retry tick", async () => {
+    const first = state("shared");
+    const second = state("shared");
+    const request = { ticket: "ticket-retry-tick", timeoutMs: 5000 };
+    const client = await loadGameClient(state("initial"));
+    let finishFirst!: (result: { type: "unavailable"; reason: string }) => void;
+    let finishRetryTick!: () => void;
+    mocks.tick
+      .mockResolvedValueOnce(undefined) // applyGameplayCommandResult #1
+      .mockResolvedValueOnce(undefined) // finishThumbnailCapture initial tick
+      .mockResolvedValueOnce(undefined) // applyGameplayCommandResult #2
+      .mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          finishRetryTick = resolve;
+        }),
+      );
+    mocks.capture.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishFirst = resolve;
+      }),
+    );
+    mocks.invoke
+      .mockResolvedValueOnce(wrapped(first, request))
+      .mockResolvedValueOnce(wrapped(second, null));
+
+    await client.advanceDialogue({
+      sceneId: "scene_initial",
+      queueGen: 1,
+      cursor: 0,
+    });
+    await vi.waitFor(() => expect(mocks.capture).toHaveBeenCalledTimes(1));
+    await client.advanceDialogue({
+      sceneId: "scene_shared",
+      queueGen: 1,
+      cursor: 1,
+    });
+
+    finishFirst({ type: "unavailable", reason: "mid-capture mutation" });
+    await vi.waitFor(() => expect(mocks.tick).toHaveBeenCalledTimes(4));
+    client.resetFrontendForTitle();
+    finishRetryTick();
+    await client.settleActiveAutosaveThumbnailCapture();
+
+    expect(mocks.capture).toHaveBeenCalledTimes(1);
+    expect(mocks.submitSaveThumbnail).not.toHaveBeenCalled();
+    expect(mocks.reportSaveThumbnailFailure).not.toHaveBeenCalled();
+  });
+
+  it("clears activeAutosaveTicket when startGame replaces the session in the same scene", async () => {
+    const request = { ticket: "ticket-before-start", timeoutMs: 5000 };
+    const client = await loadGameClient(state("initial"));
+    let finishCapture!: (result: {
+      type: "available";
+      bytes: Uint8Array;
+    }) => void;
+    mocks.capture.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishCapture = resolve;
+      }),
+    );
+    mocks.invoke
+      .mockResolvedValueOnce(wrapped(state("shared"), request))
+      .mockResolvedValueOnce(wrapped(state("shared"), null));
+
+    await client.advanceDialogue({
+      sceneId: "scene_initial",
+      queueGen: 1,
+      cursor: 0,
+    });
+    await vi.waitFor(() => expect(mocks.capture).toHaveBeenCalledTimes(1));
+
+    await client.startGame();
+    finishCapture({ type: "available", bytes: new Uint8Array([4, 5, 6]) });
+    await client.settleActiveAutosaveThumbnailCapture();
+
+    expect(mocks.submitSaveThumbnail).not.toHaveBeenCalled();
+    expect(mocks.reportSaveThumbnailFailure).not.toHaveBeenCalled();
+  });
 });

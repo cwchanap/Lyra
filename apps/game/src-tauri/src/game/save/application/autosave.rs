@@ -648,24 +648,14 @@ impl ApplicationPersistence {
             };
             state.pending_autosave = Some(new_pending.clone());
             state.pending_autosave_scene = Some(scene);
+            let health_subscribers =
+                set_persistence_health(&mut state, PersistenceHealthView::Pending);
             drop(state);
             // Wake any worker waiting on the old revision so it exits via
             // staleThumbnailTicket without consuming the rebound ticket.
             self.ticket_updates.notify_waiters();
-            let scheduled = self
-                .publish_persistence_health_for_session(
-                    session_generation,
-                    PersistenceHealthView::Pending,
-                )
-                .and_then(|()| self.schedule_autosave(new_pending));
-            if let Err(error) = scheduled {
-                self.record_schedule_failure(
-                    session_generation,
-                    durable_revision,
-                    Some(&ticket),
-                    error,
-                );
-            }
+            publish_health(&health_subscribers, &PersistenceHealthView::Pending);
+            let _ = self.schedule_autosave(new_pending);
             return None;
         }
 
@@ -737,25 +727,15 @@ impl ApplicationPersistence {
             } else {
                 (Vec::new(), None)
             };
+            let health_subscribers =
+                set_persistence_health(&mut state, PersistenceHealthView::Pending);
             drop(state);
             if let Some(activity) = activity {
                 publish_activity(&activity_subscribers, &activity);
             }
             self.ticket_updates.notify_waiters();
-            let scheduled = self
-                .publish_persistence_health_for_session(
-                    session_generation,
-                    PersistenceHealthView::Pending,
-                )
-                .and_then(|()| self.schedule_autosave(new_pending));
-            if let Err(error) = scheduled {
-                self.record_schedule_failure_without_thumbnail(
-                    session_generation,
-                    durable_revision,
-                    Some(&ticket),
-                    error,
-                );
-            }
+            publish_health(&health_subscribers, &PersistenceHealthView::Pending);
+            let _ = self.schedule_autosave(new_pending);
             return None;
         }
 
