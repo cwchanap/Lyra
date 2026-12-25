@@ -37,6 +37,7 @@ import {
   STORY_CLEARED_STORAGE_KEY,
   __resetStoryClearanceWarningLatches,
 } from "$lib/state/story-clearance";
+import { gameplayThumbnailCapture } from "$lib/persistence/thumbnail-capture";
 import Page from "./+page.svelte";
 
 const mocks = vi.hoisted(() => ({
@@ -1841,6 +1842,64 @@ describe("+page in-game persistence browser", () => {
       within(browser).queryByRole("group", { name: "自動存檔" }),
     ).toBeNull();
     expect(rootMenu).toBeInTheDocument();
+  });
+
+  it("waits for an in-flight autosave thumbnail capture before calling list_saves", async () => {
+    let finishCapture!: (result: {
+      type: "available";
+      bytes: Uint8Array;
+    }) => void;
+    const captureSpy = vi
+      .spyOn(gameplayThumbnailCapture, "capture")
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishCapture = resolve;
+        }),
+      );
+    const next = currentState();
+    const calls: string[] = [];
+    mocks.invoke.mockImplementation(async (command: string) => {
+      calls.push(command);
+      if (command === "advance_dialogue") {
+        return {
+          state: next,
+          thumbnailCapture: { ticket: "ticket-in-flight", timeoutMs: 5000 },
+        };
+      }
+      if (command === "submit_save_thumbnail") return { type: "idle" };
+      if (command === "list_saves") return titleDiscovery();
+      if (command === "list_scenes") return sceneNavigationIndex;
+      if (command === "get_persistence_status") return { type: "healthy" };
+      if (command === "get_thumbnail_activity") return { type: "idle" };
+      if (command === "get_exit_status") return { type: "idle" };
+      return {};
+    });
+
+    try {
+      const user = userEvent.setup();
+      render(Page);
+      await advanceDialogue({ sceneId: "scene_1", queueGen: 1, cursor: 0 });
+      await waitFor(() => expect(captureSpy).toHaveBeenCalledTimes(1));
+
+      await user.keyboard("{Escape}");
+      const rootMenu = await screen.findByRole("dialog", { name: "遊戲選單" });
+      await user.click(
+        within(rootMenu).getByRole("button", { name: "儲存遊戲" }),
+      );
+
+      expect(screen.getByRole("status")).toHaveTextContent("讀取存檔中…");
+      expect(calls).not.toContain("list_saves");
+
+      finishCapture({ type: "available", bytes: new Uint8Array([1, 2, 3]) });
+      await screen.findByRole("region", { name: "存檔瀏覽器" });
+
+      const submitIndex = calls.indexOf("submit_save_thumbnail");
+      const listIndex = calls.indexOf("list_saves");
+      expect(submitIndex).toBeGreaterThanOrEqual(0);
+      expect(listIndex).toBeGreaterThan(submitIndex);
+    } finally {
+      captureSpy.mockRestore();
+    }
   });
 
   it("offers only Retry and Cancel when Manual Save preflight flush fails", async () => {

@@ -29,6 +29,7 @@
     listScenes,
     jumpToScene,
     presentationState,
+    settleActiveAutosaveThumbnailCapture,
     settlePreparedThumbnailCapture,
   } from "$lib/state/game-client.svelte";
   import { canReexamineCaseRecords, shouldShowCaseFile } from "$lib/state/mode";
@@ -671,6 +672,8 @@
     gameBrowserLoading = true;
     gameBrowserPreflightFailure = null;
     try {
+      await settleActiveAutosaveThumbnailCapture();
+      if (generation !== gameBrowserRequestGeneration) return;
       const result =
         await invokePersistenceCommand<SaveBrowserOpenResultView>("list_saves");
       if (generation !== gameBrowserRequestGeneration) return;

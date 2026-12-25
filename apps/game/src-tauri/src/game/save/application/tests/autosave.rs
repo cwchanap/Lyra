@@ -1171,6 +1171,71 @@ fn record_stale_write_clears_matching_pending() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn same_scene_advance_after_in_flight_write_started_carries_png_across_stale_discard() {
+    use crate::game::save::schema::ThumbnailDescriptorV1;
+    use crate::game::test_support::png_fixture;
+
+    let fixture = application_fixture_at_revision(0);
+    set_revision(&fixture.persistence, 1);
+    let scene = ("chapter_1".to_owned(), "scene".to_owned());
+    fixture.filesystem.pause_staging();
+
+    let request = fixture
+        .persistence
+        .notify_durable_commit_for_scene(1, 1, scene.clone())
+        .unwrap();
+    fixture
+        .persistence
+        .submit_thumbnail(&request.ticket, &png_fixture(320, 180))
+        .unwrap();
+    std::thread::sleep(AUTOSAVE_DEBOUNCE + Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(2), fixture.filesystem.wait_for_stage())
+        .await
+        .unwrap();
+
+    // Advance in the same scene while revision 1's write is paused mid-stage.
+    set_revision(&fixture.persistence, 2);
+    assert!(fixture
+        .persistence
+        .notify_durable_commit_without_thumbnail_for_scene(1, 2, scene)
+        .is_none());
+
+    fixture.filesystem.release_staging();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if fixture
+                .persistence
+                .last_successful_write()
+                .is_some_and(|receipt| receipt.durable_revision == 2)
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("revision 2 autosave should commit after revision 1 discards as stale");
+
+    // Stale rev 1 discards all 3 staged files (thumbnail, available envelope,
+    // and fallback unavailable envelope); rev 2 installs its thumbnail and
+    // available envelope (2 installs) and discards its 1 unselected fallback.
+    assert_eq!(fixture.filesystem.discarded_count(), 4);
+    assert_eq!(fixture.filesystem.installed_count(), 2);
+    let receipt = fixture.persistence.last_successful_write().unwrap();
+    let envelope = crate::game::save::storage::read_save_envelope(
+        fixture.filesystem.as_ref(),
+        &fixture.persistence.root,
+        receipt.slot,
+        &receipt.save_id,
+    )
+    .unwrap();
+    assert!(matches!(
+        envelope.thumbnail,
+        ThumbnailDescriptorV1::Available { .. }
+    ));
+}
+
 // ---------------------------------------------------------------------------
 // execute_blocking_flush with manual preferred target
 // ---------------------------------------------------------------------------

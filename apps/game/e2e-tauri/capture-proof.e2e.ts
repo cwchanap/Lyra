@@ -12,6 +12,7 @@ import {
   ensureMinimumWindowViewport,
   getPackagedGameState,
   jumpToProductionScene,
+  openGameMenu,
   resetCaptureProofStorage,
   saveManualSlot,
   startCaptureProofAtScene,
@@ -1491,5 +1492,147 @@ describe("packaged gameplay thumbnail proof", () => {
     expect(
       pixels.newestPortraitMatchRatio - pixels.leavingPortraitMatchRatio,
     ).toBeGreaterThan(0.05);
+  });
+
+  it("preserves autosave thumbnail across rapid same-scene dialogue advances and immediate Load Game flush", async () => {
+    await waitForPersistenceIdle();
+    await resetCaptureProofStorage();
+
+    const started = await browser.execute((label: string) => {
+      document.getAnimations?.().forEach((animation) => {
+        try {
+          animation.finish();
+        } catch {
+          // The menu remains directly clickable even if one animation cannot finish.
+        }
+      });
+      const button = Array.from(document.querySelectorAll("button")).find(
+        (candidate) => (candidate.textContent ?? "").includes(label),
+      );
+      button?.click();
+      return button !== undefined;
+    }, anchors.startButton);
+    if (!started) {
+      throw new Error("rapid autosave proof start control missing");
+    }
+
+    await browser.waitUntil(
+      async () => {
+        if (await elementExists(advanceDialogueSelector)) return true;
+        // With a save on disk, New Game asks for confirmation first.
+        await browser.execute((label: string) => {
+          Array.from(
+            document.querySelectorAll<HTMLButtonElement>(
+              "[role='dialog'] button",
+            ),
+          )
+            .find((candidate) => candidate.textContent?.trim() === label)
+            ?.click();
+        }, anchors.confirmNewGame);
+        return false;
+      },
+      {
+        timeout: 30000,
+        timeoutMsg: "rapid autosave proof dialogue did not appear after start",
+      },
+    );
+    await browser.waitUntil(
+      async () => elementExists(anchors.captureProof.probe),
+      {
+        timeout: 10000,
+        timeoutMsg: "packaged capture proof probe did not mount",
+      },
+    );
+
+    const initialState = await getPackagedGameState();
+    expect(initialState.mode.type).toBe("dialogue");
+    const initialSceneId = initialState.scene.id;
+    const captureBefore = await captureWrapperStatus();
+    const autosaveIdsBefore = autosaveSaveIds();
+
+    for (let step = 0; step < 4; step += 1) {
+      const before = await getPackagedGameState();
+      if (before.mode.type !== "dialogue") {
+        throw new Error(
+          `rapid autosave proof left dialogue at step ${step}: mode=${before.mode.type}`,
+        );
+      }
+      const cursorBefore = before.mode.queueToken.cursor;
+      const clicked = await advanceDialogueOnce();
+      if (!clicked) {
+        throw new Error(
+          `rapid autosave proof advance control disappeared at step ${step}`,
+        );
+      }
+      await waitForPackagedGameState(
+        (next) =>
+          next.scene.id === initialSceneId &&
+          next.mode.type === "dialogue" &&
+          next.mode.queueToken.cursor !== cursorBefore,
+        30000,
+        `rapid autosave proof step ${step} did not advance dialogue cursor`,
+      );
+    }
+
+    // Open Load Game (not Save Game, which hides the autosave section)
+    // immediately so the frontend must settle the in-flight autosave capture
+    // before list_saves runs its blocking flush.
+    await openGameMenu();
+    await clickButton(anchors.loadGame);
+    await browser.waitUntil(
+      async () => elementExists('[aria-label="存檔瀏覽器"]'),
+      {
+        timeout: 30000,
+        timeoutMsg: "Load Game browser did not open after rapid advances",
+      },
+    );
+    await waitForPersistenceIdle();
+
+    const fresh = await waitForFreshNativeAutosave(
+      autosaveIdsBefore,
+      "rapid same-scene advances before Load Game",
+    );
+    expect(fresh.thumbnailType).toBe("available");
+    const newest = newestAutosaveSlot();
+    expect(newest?.envelope?.summary.sceneId).toBe(initialSceneId);
+    const slotMatch = /^autosave-(\d+)$/.exec(fresh.fixedSlotName);
+    if (!slotMatch) {
+      throw new Error(`unexpected autosave slot name: ${fresh.fixedSlotName}`);
+    }
+    const slotNumber = slotMatch[1];
+
+    const captureAfter = await captureWrapperStatus();
+    expect(captureAfter.available).toBe(captureBefore.available + 1);
+    expect(captureAfter.calls).toBeGreaterThanOrEqual(captureBefore.calls + 1);
+    expect(captureAfter.calls).toBeLessThanOrEqual(captureBefore.calls + 2);
+    expect(captureAfter.lastClosedReason).toBe("");
+
+    const cardSelector = `article[data-slot-type="auto"][data-slot-number="${slotNumber}"]`;
+    await browser.waitUntil(
+      async () =>
+        browser.execute((selector: string) => {
+          const card = document.querySelector(selector);
+          const img = card?.querySelector<HTMLImageElement>(
+            ".thumbnail-frame img",
+          );
+          return Boolean(
+            img &&
+            img.complete &&
+            img.naturalWidth > 0 &&
+            img.naturalHeight > 0,
+          );
+        }, cardSelector),
+      {
+        timeout: 30000,
+        timeoutMsg: `autosave card ${cardSelector} did not render a decoded thumbnail image`,
+      },
+    );
+    const cardText = await browser.execute(
+      (selector: string) => document.querySelector(selector)?.textContent ?? "",
+      cardSelector,
+    );
+    expect(cardText).not.toContain(anchors.previewUnavailable);
+
+    await closePersistenceBrowserToGameplay();
   });
 });
