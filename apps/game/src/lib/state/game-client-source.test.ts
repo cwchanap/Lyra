@@ -1163,6 +1163,12 @@ describe("loadE2eCheckpointThroughClient packaged checkpoint bridge", () => {
 });
 
 describe("same-scene autosave capture continuity and settlement", () => {
+  async function flushMicrotasks(turns = 10): Promise<void> {
+    for (let index = 0; index < turns; index += 1) {
+      await Promise.resolve();
+    }
+  }
+
   it("keeps an in-flight autosave capture alive across same-scene null-capture advances", async () => {
     const first = state("shared");
     const second = { ...state("shared"), dialogueHistory: [] };
@@ -1281,7 +1287,7 @@ describe("same-scene autosave capture continuity and settlement", () => {
     // startGameWithoutSaving replaces the session without waiting for the old capture.
     await client.startGameWithoutSaving("token-1");
     finishCapture({ type: "available", bytes: new Uint8Array([3, 4, 5]) });
-    await client.settleActiveAutosaveThumbnailCapture();
+    await flushMicrotasks();
 
     expect(mocks.submitSaveThumbnail).not.toHaveBeenCalled();
     expect(mocks.reportSaveThumbnailFailure).not.toHaveBeenCalled();
@@ -1311,7 +1317,7 @@ describe("same-scene autosave capture continuity and settlement", () => {
     client.resetFrontendForTitle();
     client.gameState.value = state("shared");
     finishSecond({ type: "available", bytes: new Uint8Array([6, 7, 8]) });
-    await client.settleActiveAutosaveThumbnailCapture();
+    await flushMicrotasks();
 
     expect(mocks.submitSaveThumbnail).not.toHaveBeenCalled();
     expect(mocks.reportSaveThumbnailFailure).not.toHaveBeenCalled();
@@ -1581,7 +1587,7 @@ describe("same-scene autosave capture continuity and settlement", () => {
       client.resetFrontendForTitle();
 
       rejectCapture(new Error("capture aborted"));
-      await client.settleActiveAutosaveThumbnailCapture();
+      await flushMicrotasks();
 
       expect(mocks.reportSaveThumbnailFailure).not.toHaveBeenCalled();
       expect(warnSpy).toHaveBeenCalledWith(
@@ -1611,7 +1617,7 @@ describe("same-scene autosave capture continuity and settlement", () => {
     });
     client.resetFrontendForTitle();
     finishInitialTick();
-    await client.settleActiveAutosaveThumbnailCapture();
+    await flushMicrotasks();
 
     expect(mocks.capture).not.toHaveBeenCalled();
     expect(mocks.submitSaveThumbnail).not.toHaveBeenCalled();
@@ -1659,7 +1665,7 @@ describe("same-scene autosave capture continuity and settlement", () => {
     await vi.waitFor(() => expect(mocks.tick).toHaveBeenCalledTimes(4));
     client.resetFrontendForTitle();
     finishRetryTick();
-    await client.settleActiveAutosaveThumbnailCapture();
+    await flushMicrotasks();
 
     expect(mocks.capture).toHaveBeenCalledTimes(1);
     expect(mocks.submitSaveThumbnail).not.toHaveBeenCalled();
@@ -1691,7 +1697,7 @@ describe("same-scene autosave capture continuity and settlement", () => {
 
     await client.startGame();
     finishCapture({ type: "available", bytes: new Uint8Array([4, 5, 6]) });
-    await client.settleActiveAutosaveThumbnailCapture();
+    await flushMicrotasks();
 
     expect(mocks.submitSaveThumbnail).not.toHaveBeenCalled();
     expect(mocks.reportSaveThumbnailFailure).not.toHaveBeenCalled();
@@ -1735,6 +1741,95 @@ describe("same-scene autosave capture continuity and settlement", () => {
       await vi.advanceTimersByTimeAsync(1);
       await returning;
       expect(mocks.invokePersistenceCommand).toHaveBeenCalledWith(
+        "return_to_title",
+        undefined,
+      );
+      expect(client.gameState.inFlight).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not wait for an abandoned settle deadline after resetFrontendForTitle", async () => {
+    vi.useFakeTimers();
+    try {
+      const request = { ticket: "ticket-hung-before-reset", timeoutMs: 5000 };
+      const client = await loadGameClient(state("initial"));
+      let markCaptureStarted!: () => void;
+      const captureStarted = new Promise<void>((resolve) => {
+        markCaptureStarted = resolve;
+      });
+      mocks.capture.mockImplementationOnce(() => {
+        markCaptureStarted();
+        return new Promise(() => {});
+      });
+      mocks.invoke.mockResolvedValueOnce(wrapped(state("shared"), request));
+      mocks.invokePersistenceCommand.mockResolvedValueOnce({
+        browser: { discovery: { type: "available" }, slots: [] },
+        continueCandidate: null,
+        preflight: { type: "ready" },
+      });
+
+      await client.advanceDialogue({
+        sceneId: "scene_initial",
+        queueGen: 1,
+        cursor: 0,
+      });
+      await captureStarted;
+
+      client.resetFrontendForTitle();
+
+      await client.returnPersistedToTitle();
+      expect(mocks.invokePersistenceCommand).toHaveBeenCalledExactlyOnceWith(
+        "return_to_title",
+        undefined,
+      );
+      expect(client.gameState.inFlight).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not wait for an abandoned settle deadline after a cross-scene null-capture update", async () => {
+    vi.useFakeTimers();
+    try {
+      const request = {
+        ticket: "ticket-hung-before-scene-change",
+        timeoutMs: 5000,
+      };
+      const client = await loadGameClient(state("initial"));
+      let markCaptureStarted!: () => void;
+      const captureStarted = new Promise<void>((resolve) => {
+        markCaptureStarted = resolve;
+      });
+      mocks.capture.mockImplementationOnce(() => {
+        markCaptureStarted();
+        return new Promise(() => {});
+      });
+      mocks.invoke
+        .mockResolvedValueOnce(wrapped(state("scene_a"), request))
+        .mockResolvedValueOnce(wrapped(state("scene_b"), null));
+      mocks.invokePersistenceCommand.mockResolvedValueOnce({
+        browser: { discovery: { type: "available" }, slots: [] },
+        continueCandidate: null,
+        preflight: { type: "ready" },
+      });
+
+      await client.advanceDialogue({
+        sceneId: "scene_initial",
+        queueGen: 1,
+        cursor: 0,
+      });
+      await captureStarted;
+
+      await client.advanceDialogue({
+        sceneId: "scene_scene_a",
+        queueGen: 1,
+        cursor: 1,
+      });
+
+      await client.returnPersistedToTitle();
+      expect(mocks.invokePersistenceCommand).toHaveBeenCalledExactlyOnceWith(
         "return_to_title",
         undefined,
       );

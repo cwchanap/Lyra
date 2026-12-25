@@ -18,20 +18,18 @@ struct CancelledPendingAutosave {
 }
 
 impl ApplicationPersistence {
-    pub(crate) fn schedule_autosave(&self, pending: PendingAutosave) -> Result<(), GameError> {
+    pub(crate) fn schedule_autosave(&self, pending: PendingAutosave) {
         let persistence = self.clone();
         #[cfg(test)]
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             handle.spawn(async move {
                 persistence.await_pending_autosave(pending).await;
             });
-            return Ok(());
         }
         #[cfg(not(test))]
         tauri::async_runtime::spawn(async move {
             persistence.await_pending_autosave(pending).await;
         });
-        Ok(())
     }
 
     pub(crate) fn enqueue_orphan_cleanup(&self) -> Result<(), GameError> {
@@ -544,17 +542,37 @@ impl ApplicationPersistence {
         session_generation: u64,
         durable_revision: u64,
     ) -> Option<ThumbnailCaptureRequestView> {
+        self.notify_durable_commit_inner(session_generation, durable_revision, None)
+    }
+
+    pub(crate) fn notify_durable_commit_for_scene(
+        &self,
+        session_generation: u64,
+        durable_revision: u64,
+        scene: (String, String),
+    ) -> Option<ThumbnailCaptureRequestView> {
+        self.notify_durable_commit_inner(session_generation, durable_revision, Some(scene))
+    }
+
+    fn notify_durable_commit_inner(
+        &self,
+        session_generation: u64,
+        durable_revision: u64,
+        scene: Option<(String, String)>,
+    ) -> Option<ThumbnailCaptureRequestView> {
         let purpose = ThumbnailCapturePurpose::Autosave {
             session_generation,
             durable_revision,
         };
         match self.issue_thumbnail(purpose.clone()) {
             Ok(request) => {
-                if let Err(error) = self.prepare_autosave(
+                if let Err(error) = self.prepare_autosave_inner(
                     purpose,
                     request.ticket.clone(),
                     request.deadline_at,
                     false,
+                    true,
+                    scene,
                     true,
                 ) {
                     self.record_schedule_failure(
@@ -573,27 +591,6 @@ impl ApplicationPersistence {
                 None
             }
         }
-    }
-
-    pub(crate) fn notify_durable_commit_for_scene(
-        &self,
-        session_generation: u64,
-        durable_revision: u64,
-        scene: (String, String),
-    ) -> Option<ThumbnailCaptureRequestView> {
-        let request = self.notify_durable_commit(session_generation, durable_revision)?;
-        if let Ok(mut state) = self.state.lock() {
-            if state
-                .pending_autosave
-                .as_ref()
-                .is_some_and(|pending| pending.ticket == request.ticket)
-            {
-                state.pending_autosave_scene = Some(scene);
-                state.failed_autosave_scene = None;
-                state.carried_scene_thumbnail = None;
-            }
-        }
-        Some(request)
     }
 
     pub(crate) fn notify_durable_commit_without_thumbnail_for_scene(
@@ -673,10 +670,12 @@ impl ApplicationPersistence {
                 set_persistence_health(&mut state, PersistenceHealthView::Pending);
             drop(state);
             // Wake any worker waiting on the old revision so it exits via
-            // staleThumbnailTicket without consuming the rebound ticket.
+            // staleThumbnailTicket (if inside wait_for_terminal_thumbnail) or
+            // !pending_matches (if still debouncing) without consuming the
+            // rebound ticket.
             self.ticket_updates.notify_waiters();
             publish_health(&health_subscribers, &PersistenceHealthView::Pending);
-            let _ = self.schedule_autosave(new_pending);
+            self.schedule_autosave(new_pending);
             return None;
         }
 
@@ -756,7 +755,7 @@ impl ApplicationPersistence {
             }
             self.ticket_updates.notify_waiters();
             publish_health(&health_subscribers, &PersistenceHealthView::Pending);
-            let _ = self.schedule_autosave(new_pending);
+            self.schedule_autosave(new_pending);
             return None;
         }
 
@@ -775,25 +774,15 @@ impl ApplicationPersistence {
             );
         }
 
-        // Case 4: no live or carried same-scene capture.
-        if state.carried_scene_thumbnail.as_ref().is_some_and(|c| {
-            c.session_generation != session_generation
-                || c.chapter_id != scene.0
-                || c.scene_id != scene.1
-        }) {
-            state.carried_scene_thumbnail = None;
-            state.failed_autosave_scene = None;
-        }
+        // Case 4: no live or carried same-scene capture. Install the pending
+        // entry and scene atomically inside prepare_autosave_inner (clearing
+        // any mismatched carried/failed scene in the same critical section).
         drop(state);
-        self.notify_durable_commit_without_thumbnail(session_generation, durable_revision);
-        if let Ok(mut state) = self.state.lock() {
-            if state.pending_autosave.as_ref().is_some_and(|pending| {
-                pending.session_generation == session_generation
-                    && pending.durable_revision == durable_revision
-            }) {
-                state.pending_autosave_scene = Some(scene);
-            }
-        }
+        self.notify_durable_commit_without_thumbnail_inner(
+            session_generation,
+            durable_revision,
+            Some(scene),
+        );
         None
     }
 
@@ -801,6 +790,19 @@ impl ApplicationPersistence {
         &self,
         session_generation: u64,
         durable_revision: u64,
+    ) -> Option<ThumbnailCaptureRequestView> {
+        self.notify_durable_commit_without_thumbnail_inner(
+            session_generation,
+            durable_revision,
+            None,
+        )
+    }
+
+    fn notify_durable_commit_without_thumbnail_inner(
+        &self,
+        session_generation: u64,
+        durable_revision: u64,
+        scene: Option<(String, String)>,
     ) -> Option<ThumbnailCaptureRequestView> {
         let purpose = ThumbnailCapturePurpose::Autosave {
             session_generation,
@@ -819,9 +821,15 @@ impl ApplicationPersistence {
                 return None;
             }
         };
-        if let Err(error) =
-            self.prepare_autosave(purpose, ticket.clone(), deadline_at, false, false)
-        {
+        if let Err(error) = self.prepare_autosave_inner(
+            purpose,
+            ticket.clone(),
+            deadline_at,
+            false,
+            false,
+            scene,
+            false,
+        ) {
             self.record_schedule_failure_without_thumbnail(
                 session_generation,
                 durable_revision,
@@ -1053,7 +1061,9 @@ impl ApplicationPersistence {
                     thumbnail,
                     thumbnail_capture_required,
                     unanswered,
-                    pending_scene,
+                    pending_scene: (pending.durable_revision == durable_revision)
+                        .then_some(pending_scene)
+                        .flatten(),
                 }),
                 set_thumbnail_activity(&mut state, ThumbnailActivityView::Idle),
             )
@@ -1115,6 +1125,28 @@ impl ApplicationPersistence {
         allow_unchanged_retry: bool,
         thumbnail_capture_required: bool,
     ) -> Result<(), GameError> {
+        self.prepare_autosave_inner(
+            purpose,
+            ticket,
+            capture_deadline,
+            allow_unchanged_retry,
+            thumbnail_capture_required,
+            None,
+            false,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn prepare_autosave_inner(
+        &self,
+        purpose: ThumbnailCapturePurpose,
+        ticket: String,
+        capture_deadline: Instant,
+        allow_unchanged_retry: bool,
+        thumbnail_capture_required: bool,
+        scene: Option<(String, String)>,
+        clear_carried_and_failed_scene: bool,
+    ) -> Result<(), GameError> {
         let (session_generation, durable_revision) = match purpose {
             ThumbnailCapturePurpose::Autosave {
                 session_generation,
@@ -1162,13 +1194,38 @@ impl ApplicationPersistence {
                 capture_deadline,
             };
             state.pending_autosave = Some(pending.clone());
+            if let Some(scene) = scene {
+                if clear_carried_and_failed_scene {
+                    state.failed_autosave_scene = None;
+                    state.carried_scene_thumbnail = None;
+                } else {
+                    if state.carried_scene_thumbnail.as_ref().is_some_and(|c| {
+                        c.session_generation != session_generation
+                            || c.chapter_id != scene.0
+                            || c.scene_id != scene.1
+                    }) {
+                        state.carried_scene_thumbnail = None;
+                    }
+                    if state
+                        .failed_autosave_scene
+                        .as_ref()
+                        .is_some_and(|(g, _, ch, sc)| {
+                            *g != session_generation || ch != &scene.0 || sc != &scene.1
+                        })
+                    {
+                        state.failed_autosave_scene = None;
+                    }
+                }
+                state.pending_autosave_scene = Some(scene);
+            }
             pending
         };
         self.publish_persistence_health_for_session(
             session_generation,
             PersistenceHealthView::Pending,
         )?;
-        self.schedule_autosave(pending)
+        self.schedule_autosave(pending);
+        Ok(())
     }
 
     pub(crate) fn pending_matches(&self, pending: &PendingAutosave) -> bool {
